@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>동굴 탐험대</title>
+<style>
+  :root { --ink: #fff; --dim: rgba(255,255,255,.68); --panel: rgba(14,17,30,.8); --gold: #ffd23a; --red: #ff4d5e; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #07080f; color: var(--ink); font-family: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .panel { background: var(--panel); border-radius: 16px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  button { font: inherit; color: #fff; border: 0; border-radius: 10px; cursor: pointer; }
+  #title { position: fixed; left: 14px; top: 54px; padding: 9px 16px 10px; font-size: 24px; font-weight: 900; letter-spacing: .5px; }
+  #title span { color: var(--gold); }
+  #title small { display: block; font-size: 13px; font-weight: 600; color: var(--dim); margin-top: 1px; letter-spacing: 0; }
+  #depth { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); padding: 8px 18px; font-size: 17px; font-weight: 800; white-space: nowrap; display: none; }
+  #depth.on { display: block; }
+  #depth em { font-style: normal; color: var(--dim); font-weight: 600; margin-left: 10px; font-size: 14px; }
+  #side { position: fixed; right: 14px; top: 14px; width: 252px; padding: 14px 14px 12px; }
+  #side.hide { display: none; }
+  #qr { display: block; width: 112px; height: 112px; padding: 7px; background: #fff; border-radius: 12px; margin: 0 auto 6px; }
+  #url { text-align: center; font-size: 15px; font-weight: 700; margin-bottom: 10px; word-break: break-all; }
+  #plist { list-style: none; margin: 0 0 10px; padding: 0; font-size: 14.5px; }
+  #plist li { display: flex; align-items: center; gap: 7px; padding: 3px 0; min-width: 0; white-space: nowrap; }
+  #plist i { width: 13px; height: 13px; border-radius: 50%; flex: none; }
+  #plist span { overflow: hidden; text-overflow: ellipsis; }
+  #plist em { font-style: normal; color: var(--dim); font-size: 12px; margin-left: auto; font-variant-numeric: tabular-nums; }
+  #plist em.slow { color: var(--red); }
+  #plist .off { opacity: .45; }
+  #plist .empty { color: var(--dim); }
+  #plist button { padding: 1px 7px; font-size: 12px; background: rgba(255,255,255,.14); color: var(--dim); }
+  .row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 14.5px; }
+  .row b { min-width: 20px; text-align: center; font-size: 17px; }
+  .row .sp { flex: 1; }
+  .step { width: 32px; height: 32px; background: rgba(255,255,255,.16); font-size: 19px; font-weight: 800; }
+  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
+  .btns button { padding: 8px 4px; font-size: 13px; font-weight: 700; background: rgba(255,255,255,.13); }
+  .btns button.on { background: #3d7dff; }
+  #hint { margin: 6px 0 0; color: var(--dim); font-size: 12px; line-height: 1.45; }
+  #hint b { color: #fff; }
+  #sideBtn { position: fixed; right: 14px; top: 14px; padding: 7px 12px; font-size: 13px; background: var(--panel); color: var(--dim); display: none; }
+  #sideBtn.on { display: block; }
+  #tune { position: fixed; right: 280px; top: 14px; width: 330px; padding: 14px 16px 12px; display: none; font-size: 13.5px; }
+  #tune.on { display: block; }
+  #tune h2 { margin: 0 0 2px; font-size: 16px; }
+  #tune p { margin: 0 0 8px; color: var(--dim); font-size: 12px; line-height: 1.4; }
+  #tune .t { display: grid; grid-template-columns: 118px 1fr 46px; align-items: center; gap: 8px; padding: 2px 0; }
+  #tune .t b { text-align: right; font-variant-numeric: tabular-nums; }
+  #tune .t.chg b { color: var(--gold); }
+  #tune input { width: 100%; accent-color: #5b9bff; }
+  #tune .f { display: flex; gap: 8px; align-items: center; margin-top: 8px; color: var(--dim); font-size: 12.5px; line-height: 1.4; }
+  #tune .f button { margin-left: auto; padding: 6px 10px; font-size: 12.5px; background: rgba(255,255,255,.14); white-space: nowrap; flex: none; }
+  #feed { position: fixed; left: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; pointer-events: none; }
+  #feed div { padding: 7px 14px; font-size: 16px; font-weight: 700; background: var(--panel); border-radius: 999px; animation: in .2s; }
+  #feed b { font-weight: 800; }
+  @keyframes in { from { transform: translateX(-30px); opacity: 0; } }
+  #load { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); padding: 7px 16px; font-size: 13px; color: var(--dim); display: none; }
+  #load.on { display: block; }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div class="panel" id="title">동굴 <span>탐험대</span><small>1단계 · 시험 동굴</small></div>
+<div class="panel" id="depth"></div>
+<div class="panel" id="side">
+  <img id="qr" alt="QR" src="/qr.svg">
+  <div id="url"></div>
+  <ul id="plist"></ul>
+  <div class="row">시범 봇 <span class="sp"></span><button class="step" id="botm">−</button><b id="botn">0</b><button class="step" id="botp">+</button></div>
+  <div class="btns"><button id="kbBtn">키보드로 참가</button><button id="resetBtn">모두 처음 자리로</button></div>
+  <div class="btns"><button id="tuneBtn">조작감 조절</button><button id="muteBtn">소리 끄기</button></div>
+  <p id="hint">폰으로 QR을 찍고 들어오세요. <b>키보드로 참가</b>를 누르면 이 화면에서 <b>방향키 + 스페이스</b>로도 해 볼 수 있어요. 소리는 화면을 한 번 누르면 켜져요. 이 안내판은 <b>H</b>로 접어요. <b>G</b>를 켜고 동굴을 누르면 키보드 탐험가가 그 자리로 가요.</p>
+</div>
+<button id="sideBtn">안내판 펴기 (H)</button>
+<div class="panel" id="tune">
+  <h2>조작감 조절</h2>
+  <p>켜 둔 채 바꿔 가며 해 보는 시험용 값이에요. 마음에 드는 값을 알려 주면 기본값으로 넣을게요. 서버를 끄면 기본값으로 돌아가요.</p>
+  <div id="tuneRows"></div>
+  <div class="f"><span id="tuneInfo"></span><button id="tuneReset">기본값으로</button></div>
+</div>
+<div id="feed"></div>
+<div class="panel" id="load">동굴을 그리는 중…</div>
+
+<script src="/hub.js"></script>
+<script src="/sim.js"></script>
+<script type="module">
+import { createCaveArt } from '/js/caveart.js';
+import { drawExplorer, star } from '/js/explorer.js';
+import { sfx } from '/js/sfx.js';
+
+const S = window.CaveSim;
+const $ = (id) => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+const VIEW_MIN = 28, VIEW_MAX = 40; // 화면에 보이는 너비 (m): 기본 28, 흩어지면 40까지
+const DELAY = 0.014;                // 서버에서 받은 모습을 이만큼 늦춰 사이를 메워 그림 (끊겨 보이지 않게)
+
+let state = null, cave = null, art = null, tuneRange = null, tuneDef = null;
+const people = new Map();           // id → { name, color, bot, up, rtt, best }
+const actors = new Map();           // id → 그릴 때 쓰는 모습 (위치 · 걸음 · 눌림)
+const parts = [];                   // 먼지 · 별 같은 조각들
+let debug = false, shake = 0;
+
+addEventListener('pointerdown', sfx.on); addEventListener('keydown', sfx.on);
+
+// ---------- 화면 크기 ----------
+let DPR = 1, VW = 0, VH = 0, vignette = null;
+function resize() {
+  DPR = Math.min(2, devicePixelRatio || 1);
+  VW = cv.width = Math.round(innerWidth * DPR); VH = cv.height = Math.round(innerHeight * DPR);
+  vignette = document.createElement('canvas'); vignette.width = 256; vignette.height = 144;
+  const g = vignette.getContext('2d'), gr = g.createRadialGradient(128, 72, 40, 128, 72, 160);
+  gr.addColorStop(0, 'rgba(4,5,12,0)'); gr.addColorStop(0.6, 'rgba(4,5,12,.12)'); gr.addColorStop(1, 'rgba(4,5,12,.62)');
+  g.fillStyle = gr; g.fillRect(0, 0, 256, 144);
+  if (cave) { const q = artQ(); if (!art || Math.abs(q - art.Q) / art.Q > 0.25) art = createCaveArt(cave, S, q); }
+}
+const artQ = () => Math.max(40, Math.min(96, Math.round(VW / VIEW_MIN)));
+addEventListener('resize', resize); resize();
+
+// ---------- 서버에서 받은 모습 사이를 메우기 ----------
+// 서버는 초당 120번 계산해서 보내는데, 도착 간격이 고르지 않아요. 받은 것들을 잠깐(14ms) 늦춰서 그 사이를 이어 그려요.
+const frames = [];
+let clockOff = Infinity; // (받은 시각 − 서버 시계)가 가장 작았을 때 = 지연 없이 온 경우
+function onFrame(m) {
+  const at = performance.now(), d = at - m.T * 1000;
+  if (frames.length && (m.T < frames[frames.length - 1].T || d - clockOff > 400)) { frames.length = 0; clockOff = d; } // 서버가 다시 켜졌거나 한참 멈췄다 옴
+  clockOff = Math.min(clockOff + 0.02, d);
+  const map = new Map(); for (const a of m.p) map.set(a[0], a);
+  frames.push({ T: m.T, p: map }); if (frames.length > 90) frames.shift();
+}
+function sample(now) {
+  if (!frames.length) return null;
+  const Tr = (now - clockOff) / 1000 - DELAY;
+  let i = frames.length - 1; while (i > 0 && frames[i].T > Tr) i--;
+  const A = frames[i], B = frames[Math.min(frames.length - 1, i + 1)];
+  const out = [];
+  const k = B.T > A.T ? Math.max(0, Math.min(1, (Tr - A.T) / (B.T - A.T))) : 0;
+  const ext = B === A ? Math.max(0, Math.min(0.05, Tr - A.T)) : 0; // 새 소식이 늦으면 가던 대로 조금 더 감
+  for (const [id, b] of B.p) {
+    const a = A.p.get(id) || b;
+    let x, y;
+    if (Math.abs(b[1] - a[1]) > 1.5 || Math.abs(b[2] - a[2]) > 1.5) { x = b[1]; y = b[2]; } // 순간이동(처음 자리로)은 바로
+    else { x = a[1] + (b[1] - a[1]) * k + b[3] * ext; y = a[2] + (b[2] - a[2]) * k + b[4] * ext * ((b[5] & 3) ? 0 : 1); }
+    const n = k > 0.5 ? b : a;
+    out.push({ id, x, y, vx: n[3], vy: n[4], fl: n[5], stun: n[6], rev: n[7] });
+  }
+  return out;
+}
+
+// ---------- 화면 글자 ----------
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+const tag = (id) => { const p = people.get(id); return p ? `<b style="color:${p.color}">${esc(p.name)}</b>` : '<b>?</b>'; };
+function feed(html) { const d = document.createElement('div'); d.innerHTML = html; $('feed').appendChild(d); setTimeout(() => d.remove(), 6000); while ($('feed').children.length > 5) $('feed').firstChild.remove(); }
+const secs = (t) => t.toFixed(1) + '초';
+function paintState() {
+  const s = state; if (!s) return;
+  $('url').textContent = s.url.replace(/^http:\/\//, '').replace(/\/$/, '');
+  $('plist').innerHTML = s.players.length ? s.players.map((p) => `<li class="${p.up ? '' : 'off'}"><i style="background:${p.color}"></i><span>${esc(p.name)}</span>${p.best ? `<em>${secs(p.best)}</em>` : ''}<em class="${p.rtt > 80 ? 'slow' : ''}" ${p.best ? 'style="margin-left:6px"' : ''}>${p.bot ? '봇' : p.up ? (p.rtt ? p.rtt + 'ms' : '') : '끊김'}</em>${p.bot || p.up ? '' : `<button data-kick="${p.id}">빼기</button>`}</li>`).join('') : '<li class="empty">아직 아무도 없어요</li>';
+  $('botn').textContent = s.bots;
+  paintTune();
+}
+$('plist').addEventListener('click', (e) => { const id = e.target && e.target.dataset && e.target.dataset.kick; if (id) send({ t: 'kick', id: Number(id) }); });
+
+// 조작감 조절: 값마다 막대 하나. 바꾸면 서버의 계산에 바로 먹힘
+const TUNE_NAMES = { WALK: ['걷는 속도', 'm/s'], JUMP_H: ['점프 높이', 'm'], JUMP_T: ['올라가는 시간', '초'], FALL_G: ['떨어지는 세기', ''], COYOTE: ['늦게 눌러도 뜀', '초'], BUFFER: ['미리 눌러도 뜀', '초'], LEDGE: ['턱 올려 주기', 'm'], AIR_ACC: ['공중에서 방향', ''], CLIMB: ['사다리 속도', 'm/s'] };
+function buildTune() {
+  $('tuneRows').innerHTML = Object.keys(tuneRange).map((k) => { const [a, b, st] = tuneRange[k], nm = TUNE_NAMES[k] || [k, '']; return `<label class="t" data-k="${k}"><span>${nm[0]}</span><input type="range" min="${a}" max="${b}" step="${st}"><b></b></label>`; }).join('');
+  for (const el of $('tuneRows').querySelectorAll('input')) el.oninput = () => send({ t: 'tune', k: el.parentNode.dataset.k, v: Number(el.value) });
+}
+function paintTune() {
+  if (!state || !tuneRange || !$('tuneRows').children.length) return;
+  for (const row of $('tuneRows').children) {
+    const k = row.dataset.k, v = state.tune[k], inp = row.querySelector('input');
+    if (document.activeElement !== inp) inp.value = v;
+    row.querySelector('b').textContent = String(Math.round(v * 100) / 100);
+    row.classList.toggle('chg', Math.abs(v - tuneDef[k]) > 1e-9);
+  }
+  $('tuneInfo').innerHTML = `지금 점프: 높이 ${state.jump.height.toFixed(2)}m<br>거리 ${state.jump.dist.toFixed(1)}m · 공중에 ${state.jump.time.toFixed(2)}초`;
+}
+$('tuneBtn').onclick = () => { $('tune').classList.toggle('on'); $('tuneBtn').classList.toggle('on', $('tune').classList.contains('on')); };
+$('tuneReset').onclick = () => send({ t: 'tuneReset' });
+$('botm').onclick = () => state && send({ t: 'bots', n: Math.max(0, state.bots - 1) });
+$('botp').onclick = () => state && send({ t: 'bots', n: Math.min(state.max - 1, state.bots + 1) });
+$('resetBtn').onclick = () => send({ t: 'reset' });
+$('muteBtn').onclick = () => { sfx.mute(!sfx.muted); $('muteBtn').textContent = sfx.muted ? '소리 켜기' : '소리 끄기'; };
+function toggleSide() { const h = $('side').classList.toggle('hide'); $('sideBtn').classList.toggle('on', h); if (h) { $('tune').classList.remove('on'); $('tuneBtn').classList.remove('on'); } }
+$('sideBtn').onclick = toggleSide;
+
+// ---------- 서버 ----------
+let ws = null, retry = 0;
+function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
+function connect() {
+  ws = new WebSocket('ws://' + location.host + '/ws');
+  ws.onopen = () => { retry = 0; send({ t: 'host' }); };
+  ws.onmessage = (ev) => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.t === 'f') return onFrame(m);
+    if (m.t === 'ev') return onEvents(m.e);
+    if (m.t === 'cave') {
+      cave = S.parseCave(m.cave); tuneRange = m.tuneRange; tuneDef = m.tuneDef;
+      art = createCaveArt(cave, S, artQ()); buildTune(); paintTune();
+      cam.x = cave.spawns[0].x + 8; cam.y = cave.spawns[0].y - 3; cam.vw = VIEW_MIN;
+      return;
+    }
+    if (m.t === 'state') {
+      const had = new Set(people.keys());
+      state = m; people.clear(); for (const p of m.players) { people.set(p.id, p); if (!had.has(p.id) && had.size + m.players.length > 0 && state) joined(p); }
+      paintState();
+    }
+  };
+  ws.onclose = () => { retry = Math.min(retry + 1, 6); setTimeout(connect, 500 * retry); };
+  ws.onerror = () => { try { ws.close(); } catch { /* 무시 */ } };
+}
+let firstState = true;
+function joined(p) { if (firstState) return; if (!p.bot) { feed(`${tag(p.id)} 들어옴`); sfx.join(); } }
+connect();
+setTimeout(() => { firstState = false; }, 1500);
+
+// ---------- 이 화면에서 키보드로 참가 (폰 없이 해 볼 때) ----------
+let kb = null;
+function kbToggle() {
+  if (kb) { try { kb.ws.send(JSON.stringify({ t: 'leave' })); kb.ws.close(); } catch { /* 무시 */ } kb = null; $('kbBtn').classList.remove('on'); $('kbBtn').textContent = '키보드로 참가'; return; }
+  const w = new WebSocket('ws://' + location.host + '/ws'); kb = { ws: w, x: 0, y: 0 };
+  let key = ''; for (let i = 0; i < 20; i++) key += 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)];
+  w.onopen = () => w.send(JSON.stringify({ t: 'join', key: 'kb' + key, name: '키보드' }));
+  w.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch { return; } if (m.t === 'you' && kb && kb.ws === w) kb.id = m.id; };
+  w.onclose = () => { if (kb && kb.ws === w) { kb = null; $('kbBtn').classList.remove('on'); $('kbBtn').textContent = '키보드로 참가'; } };
+  $('kbBtn').classList.add('on'); $('kbBtn').textContent = '키보드 빼기';
+}
+$('kbBtn').onclick = (e) => { kbToggle(); e.target.blur(); };
+const keys = {};
+function kbStick() {
+  if (!kb || kb.ws.readyState !== 1) return;
+  const x = (keys.ArrowRight || keys.d ? 1 : 0) - (keys.ArrowLeft || keys.a ? 1 : 0), y = (keys.ArrowDown || keys.s ? 1 : 0) - (keys.ArrowUp || keys.w ? 1 : 0);
+  if (x !== kb.x || y !== kb.y) { kb.x = x; kb.y = y; kb.ws.send(JSON.stringify({ t: 'in', x, y })); }
+}
+addEventListener('keydown', (e) => {
+  if (e.target && e.target.tagName === 'INPUT') return;
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (k === 'h' && !e.repeat) return toggleSide();
+  if (k === 'g' && !e.repeat) { debug = !debug; return; }
+  if (!kb || kb.ws.readyState !== 1) return;
+  if (k === ' ') { e.preventDefault(); if (!e.repeat) kb.ws.send(JSON.stringify({ t: 'j' })); return; }
+  if (k === 'r' && !e.repeat) { kb.ws.send(JSON.stringify({ t: 're' })); return; }
+  keys[k] = true; kbStick();
+  if (k.startsWith('Arrow')) e.preventDefault();
+});
+// 판정 보기(G)를 켠 채 동굴을 누르면 키보드 탐험가를 그 자리로 옮김 (코스 중간부터 해 볼 때)
+let lastView = null;
+cv.addEventListener('pointerdown', (e) => {
+  if (!debug || !lastView || !kb || !kb.id) return;
+  send({ t: 'place', id: kb.id, x: lastView.x + e.clientX * DPR / lastView.s, y: lastView.y + e.clientY * DPR / lastView.s + 0.45 });
+});
+addEventListener('keyup', (e) => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; keys[k] = false; kbStick(); });
+addEventListener('blur', () => { for (const k of Object.keys(keys)) keys[k] = false; kbStick(); });
+
+// ---------- 일어난 일: 먼지 · 별 · 소리 ----------
+function puff(x, y, n, spread, up, col) {
+  for (let i = 0; i < n; i++) parts.push({ k: 'dust', x: x + (Math.random() - 0.5) * 0.3, y: y - Math.random() * 0.06, vx: (Math.random() - 0.5) * spread, vy: -Math.random() * up, g: -0.6, life: 0, max: 0.35 + Math.random() * 0.3, r0: 0.05 + Math.random() * 0.04, r1: 0.16 + Math.random() * 0.12, col: col || '190,204,236' });
+}
+function sparks(x, y, n, col, pow) {
+  for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = (0.5 + Math.random()) * (pow || 3); parts.push({ k: 'star', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1.5, g: 7, life: 0, max: 0.5 + Math.random() * 0.5, r0: 0.06 + Math.random() * 0.05, col: col || '#ffe066', rot: Math.random() * 6 }); }
+}
+function onEvents(list) {
+  for (const e of list) {
+    const a = actors.get(e.id), p = people.get(e.id);
+    if (e.k === 'jump') { if (a) { puff(a.x, a.y, 4, 1.6, 0.5); a.squash = -0.7; } sfx.jump(); }
+    else if (e.k === 'land') { if (a) { const k = Math.min(1, e.v / 16); if (e.v > 3) puff(a.x, a.y, 3 + Math.round(k * 7), 2 + k * 3, 0.4 + k); a.squash = Math.max(a.squash, 0.25 + k * 0.6); } if (e.v > 2) sfx.land(e.v); }
+    else if (e.k === 'stun') { if (a) { puff(a.x, a.y, 12, 5, 1.4); sparks(a.x, a.y - 0.6, 7); a.squash = 0.9; } shake = Math.max(shake, 0.22); sfx.stun(); feed(`${tag(e.id)} 기절 (${e.drop}m에서 떨어짐)`); }
+    else if (e.k === 'wake') { if (a) sparks(a.x, a.y - 0.5, 6, '#bff6ff', 2); sfx.wake(); if (e.by) feed(`${tag(e.by)}가 ${tag(e.id)}를 일으킴`); }
+    else if (e.k === 'flag') { if (a) { for (const c of ['#ffe066', '#ff7ccb', '#62dd6c', '#5b9bff']) sparks(a.x, a.y - 0.6, 6, c, 4.5); } sfx.flag(); feed(`${tag(e.id)} 도착! ${e.t.toFixed(2)}초`); }
+    else if (e.k === 'ledge') { if (a) { puff(a.x, a.y, 3, 1.5, 0.6); a.squash = 0.35; } sfx.ledge(); }
+    else if (e.k === 'bump') { if (a) { parts.push({ k: 'star', x: a.x, y: a.y - 0.95, vx: 0, vy: -0.5, g: 3, life: 0, max: 0.3, r0: 0.07, col: '#fff', rot: 0 }); a.squash = Math.max(a.squash, 0.3); } sfx.bump(); }
+    else if (e.k === 'grab' || e.k === 'top') sfx.rung();
+    else if (e.k === 'spawn') { if (a) a.fresh = true; }
+    if (p && e.k === 'flag') p.best = p.best ? Math.min(p.best, e.t) : e.t;
+  }
+}
+
+// ---------- 카메라: 탐험대 전체를 담으며 따라감. 흩어지면 조금 멀어짐 ----------
+const cam = { x: 14, y: 6, vw: VIEW_MIN };
+function updateCamera(dt, list) {
+  if (!cave) return;
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, n = 0;
+  for (const a of list) { if (a.fl & 16) continue; n++; x0 = Math.min(x0, a.x); x1 = Math.max(x1, a.x); y0 = Math.min(y0, a.y - 0.9); y1 = Math.max(y1, a.y); }
+  const asp = VW / VH;
+  // 오른쪽 안내판과 위쪽 띠에 가리는 만큼은 화면이 아닌 셈 치고, 남은 자리 가운데에 탐험대를 둠
+  const padR = $('side').classList.contains('hide') ? 0 : Math.min(0.3, 282 * DPR / VW), padT = 58 * DPR / VH;
+  let tx, ty, tw;
+  if (!n) { x0 = cave.spawns[0].x - 1; x1 = x0 + 10; y0 = cave.spawns[0].y - 4; y1 = y0 + 4; }
+  tw = Math.max(VIEW_MIN, Math.min(VIEW_MAX, Math.max((x1 - x0 + 10) / (1 - padR), (y1 - y0 + 7) * asp / (1 - padT))));
+  const th = tw / asp;
+  tx = (x0 + x1) / 2 + tw * padR / 2; ty = (y0 + y1) / 2 + 0.6 - th * padT / 2;
+  // 동굴 밖이 많이 보이지 않게 (안내판 밑은 동굴 밖이어도 됨)
+  const loX = tw / 2 - 1, hiX = cave.w - tw / 2 + 1 + tw * padR, loY = th / 2 - 1 - th * padT, hiY = cave.h - th / 2 + 1;
+  tx = loX > hiX ? (loX + hiX) / 2 : Math.max(loX, Math.min(hiX, tx));
+  ty = loY > hiY ? (loY + hiY) / 2 : Math.max(loY, Math.min(hiY, ty));
+  const k = 1 - Math.exp(-4.5 * dt), kz = 1 - Math.exp(-2.2 * dt);
+  cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k; cam.vw += (tw - cam.vw) * kz;
+}
+
+// ---------- 그리기 ----------
+function drawSign(s, view) {
+  const fs = Math.max(0, 0.3 * view.s); if (fs < 8) return;
+  ctx.font = `800 ${fs}px system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
+  const w = ctx.measureText(s.text).width + 0.46 * view.s, h = 0.58 * view.s;
+  const x = (s.x - view.x) * view.s, y = (s.y - view.y) * view.s, r = 0.09 * view.s;
+  ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.roundRect(x - w / 2 + 0.05 * view.s, y - h / 2 + 0.07 * view.s, w, h, r); ctx.fill();
+  ctx.fillStyle = '#5d452f'; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, r); ctx.fill();
+  ctx.lineWidth = Math.max(1.5, 0.045 * view.s); ctx.strokeStyle = '#a6835a'; ctx.stroke();
+  ctx.fillStyle = '#2b1f15'; for (const dx of [-1, 1]) { ctx.beginPath(); ctx.arc(x + dx * (w / 2 - 0.13 * view.s), y - h / 2 + 0.12 * view.s, 0.035 * view.s, 0, 7); ctx.fill(); }
+  ctx.fillStyle = '#ffe9c4'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(s.text, x, y + 0.02 * view.s);
+}
+function drawFlag(f, t) { // (m 단위 좌표로 그림)
+  ctx.fillStyle = '#3a4160'; ctx.beginPath(); ctx.ellipse(f.x, f.y, 0.3, 0.1, 0, Math.PI, 0); ctx.fill();
+  ctx.strokeStyle = '#11121d'; ctx.lineWidth = 0.11; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(f.x, f.y - 0.02); ctx.lineTo(f.x, f.y - 1.75); ctx.stroke();
+  ctx.strokeStyle = '#e8e2d0'; ctx.lineWidth = 0.06; ctx.beginPath(); ctx.moveTo(f.x, f.y - 0.02); ctx.lineTo(f.x, f.y - 1.75); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(f.x + 0.03, f.y - 1.72);
+  for (let i = 1; i <= 8; i++) { const u = i / 8; ctx.lineTo(f.x + 0.03 + u * 0.85, f.y - 1.72 + u * 0.22 + Math.sin(t * 5 - u * 5) * 0.05 * u); }
+  for (let i = 8; i >= 0; i--) { const u = i / 8; ctx.lineTo(f.x + 0.03 + u * 0.85, f.y - 1.2 - u * 0.22 + Math.sin(t * 5 - u * 5) * 0.05 * u); }
+  ctx.closePath(); ctx.fillStyle = '#ffd23a'; ctx.fill(); ctx.strokeStyle = '#11121d'; ctx.lineWidth = 0.03; ctx.stroke();
+  ctx.fillStyle = '#ffd23a'; ctx.beginPath(); ctx.arc(f.x, f.y - 1.8, 0.07, 0, 7); ctx.fill(); ctx.stroke();
+}
+function drawDrips(view, t) {
+  ctx.fillStyle = 'rgba(170,225,255,.85)';
+  for (const d of art.drips) {
+    if (d.x < view.x - 1 || d.x > view.x + view.w / view.s + 1) continue;
+    const u = (t + d.off) % d.every, fallT = Math.sqrt(2 * (d.floor - d.y) / 14);
+    if (u < 0.7) { const r = 0.02 + u / 0.7 * 0.03; ctx.beginPath(); ctx.ellipse(d.x, d.y + r, r, r * 1.3, 0, 0, 7); ctx.fill(); } // 맺힘
+    else if (u < 0.7 + fallT) { const y = d.y + 7 * (u - 0.7) * (u - 0.7); ctx.beginPath(); ctx.ellipse(d.x, y, 0.028, 0.07, 0, 0, 7); ctx.fill(); } // 떨어짐
+    else if (u < 0.7 + fallT + 0.3) { const k = (u - 0.7 - fallT) / 0.3; ctx.strokeStyle = `rgba(170,225,255,${0.7 * (1 - k)})`; ctx.lineWidth = 0.02; ctx.beginPath(); ctx.ellipse(d.x, d.floor, 0.05 + k * 0.22, 0.02 + k * 0.05, 0, Math.PI, 0); ctx.stroke(); } // 튐
+  }
+}
+function drawGlints(view, t) {
+  ctx.globalCompositeOperation = 'lighter';
+  for (const g of art.glints) {
+    if (g.x < view.x - 1 || g.x > view.x + view.w / view.s + 1 || g.y < view.y - 1 || g.y > view.y + view.h / view.s + 1) continue;
+    const v = Math.sin(t * g.sp + g.ph); if (v < 0.75) continue;
+    const k = (v - 0.75) * 4, r = 0.05 + k * 0.13;
+    ctx.fillStyle = `rgba(${g.col[0]},${g.col[1]},${g.col[2]},${0.9 * k})`;
+    ctx.beginPath(); ctx.moveTo(g.x - r, g.y); ctx.quadraticCurveTo(g.x, g.y, g.x, g.y - r); ctx.quadraticCurveTo(g.x, g.y, g.x + r, g.y); ctx.quadraticCurveTo(g.x, g.y, g.x, g.y + r); ctx.quadraticCurveTo(g.x, g.y, g.x - r, g.y); ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+function drawParts(dt) {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i]; p.life += dt;
+    if (p.life >= p.max) { parts.splice(i, 1); continue; }
+    p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= Math.exp(-3 * dt);
+    const k = p.life / p.max;
+    if (p.k === 'dust') { ctx.fillStyle = `rgba(${p.col},${0.5 * (1 - k)})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.r0 + (p.r1 - p.r0) * k, 0, 7); ctx.fill(); }
+    else { ctx.globalAlpha = 1 - k * k; star(ctx, p.x, p.y, p.r0 * (1 - k * 0.4), p.col); ctx.globalAlpha = 1; }
+  }
+}
+function nameTag(a, p, view, tags) {
+  const fs = Math.max(11 * DPR, Math.min(19 * DPR, view.s * 0.24));
+  ctx.font = `800 ${fs}px system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
+  let text = p.name; if (a.fl & 4) text += a.rev > 0 ? ' · 일으키는 중' : ' · ' + Math.ceil(a.stun) + '초'; else if (a.fl & 16) text += ' · 끊김';
+  const w = ctx.measureText(text).width + fs * 1.1, h = fs * 1.5;
+  const x = (a.x - view.x) * view.s; let y = (a.y - (a.fl & 4 ? 0.95 : 1.12) - view.y) * view.s - h / 2;
+  for (let again = true; again;) { again = false; for (const q of tags) if (Math.abs(q.x - x) < (q.w + w) / 2 && Math.abs(q.y - y) < h * 1.05) { y = q.y - h * 1.12; again = true; } }
+  tags.push({ x, y, w });
+  ctx.fillStyle = 'rgba(10,12,24,.66)'; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2); ctx.fill();
+  ctx.lineWidth = Math.max(1.5, fs * 0.13); ctx.strokeStyle = p.color; ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x, y + fs * 0.04);
+  if ((a.fl & 4) && a.rev > 0) { // 일으키기 진행
+    ctx.strokeStyle = '#bff6ff'; ctx.lineWidth = fs * 0.22; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x - w / 2 + h / 2, y + h / 2 + fs * 0.35); ctx.lineTo(x - w / 2 + h / 2 + (w - h) * Math.min(1, a.rev), y + h / 2 + fs * 0.35); ctx.stroke();
+  }
+}
+// 화면 밖에 있는 사람: 가장자리에 화살표
+function edgeArrow(a, p, view) {
+  const x = (a.x - view.x) * view.s, y = (a.y - 0.45 - view.y) * view.s, m = 34 * DPR;
+  if (x >= 0 && x <= VW && y >= 0 && y <= VH) return;
+  const ex = Math.max(m, Math.min(VW - m, x)), ey = Math.max(m, Math.min(VH - m, y)), ang = Math.atan2(y - ey, x - ex);
+  ctx.save(); ctx.translate(ex, ey); ctx.rotate(ang);
+  ctx.fillStyle = p.color; ctx.strokeStyle = '#11121d'; ctx.lineWidth = 3 * DPR;
+  ctx.beginPath(); ctx.moveTo(18 * DPR, 0); ctx.lineTo(-8 * DPR, -13 * DPR); ctx.lineTo(-8 * DPR, 13 * DPR); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
+let lastT = performance.now(), fps = 60, stepSnd = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now; fps += (1 / Math.max(dt, 0.001) - fps) * 0.05;
+  const t = now / 1000;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#07080f'; ctx.fillRect(0, 0, VW, VH);
+  if (!cave || !art) return;
+  const left = art.pump(7); $('load').classList.toggle('on', left > 0);
+
+  // 사람들의 지금 모습
+  const list = sample(now) || [];
+  const seen = new Set();
+  for (const s of list) {
+    seen.add(s.id);
+    let a = actors.get(s.id);
+    if (!a) { a = { id: s.id, x: s.x, y: s.y, phase: Math.random() * 6, squash: 0, blink: 0, nextBlink: t + 1 + Math.random() * 3, half: 0, rung: s.y, face: 1 }; actors.set(s.id, a); puff(s.x, s.y, 8, 2.5, 1.2, '220,235,255'); }
+    if (a.fresh) { a.fresh = false; puff(s.x, s.y, 8, 2.5, 1.2, '220,235,255'); }
+    Object.assign(a, s);
+    a.face = s.fl & 8 ? 1 : -1;
+    a.mode = s.fl & 4 ? 'stun' : s.fl & 2 ? 'climb' : s.fl & 1 ? (Math.abs(s.vx) > 0.4 ? 'walk' : 'idle') : 'air';
+    if (a.mode === 'walk') {
+      a.phase += Math.abs(s.vx) * dt * 5.6;
+      const half = Math.floor(a.phase / Math.PI);
+      if (half !== a.half) { a.half = half; if (Math.abs(s.vx) > 3) puff(a.x - a.face * 0.15, a.y, 1, 0.6, 0.3); if (now - stepSnd > 70) { stepSnd = now; sfx.step(); } }
+    } else if (a.mode === 'climb') { a.phase += Math.abs(s.vy) * dt * 6.5; if (Math.abs(a.y - a.rung) > 0.25) { a.rung = a.y; sfx.rung(); } }
+    const rest = a.mode === 'air' ? -0.22 * Math.min(1, Math.abs(s.vy) / 9) : 0;
+    a.squash += (rest - a.squash) * (1 - Math.exp(-13 * dt));
+    if (t > a.nextBlink) { a.blink = 1; a.nextBlink = t + 1.5 + Math.random() * 4; }
+    a.blink = Math.max(0, a.blink - dt * 7);
+  }
+  for (const id of [...actors.keys()]) if (!seen.has(id)) actors.delete(id);
+
+  updateCamera(dt, list);
+  shake *= Math.exp(-8 * dt);
+  const s = VW / cam.vw;
+  const view = { x: cam.x - cam.vw / 2 + (Math.random() - 0.5) * shake, y: cam.y - VH / s / 2 + (Math.random() - 0.5) * shake, s, w: VW, h: VH };
+
+  lastView = view;
+  art.draw(ctx, view);
+  for (const sg of cave.signs) drawSign(sg, view);
+  ctx.setTransform(s, 0, 0, s, -view.x * s, -view.y * s); // 여기부터 m 단위
+  ctx.lineJoin = 'round';
+  drawDrips(view, t); drawGlints(view, t);
+  for (const f of cave.flags) drawFlag(f, t);
+  const order = [...actors.values()].sort((a, b) => ((a.fl & 4) ? 0 : 1) - ((b.fl & 4) ? 0 : 1) || a.id - b.id);
+  for (const a of order) {
+    const p = people.get(a.id) || { color: '#888888', name: '?' };
+    ctx.save(); ctx.translate(a.x, a.y);
+    ctx.fillStyle = 'rgba(0,0,0,.28)'; if (a.fl & 1) { ctx.beginPath(); ctx.ellipse(0, 0.01, 0.3, 0.06, 0, 0, 7); ctx.fill(); } // 발밑 그림자
+    drawExplorer(ctx, { color: p.color, face: a.face, mode: a.mode, phase: a.phase, vy: a.vy, squash: a.squash, blink: a.blink, t: t + a.id * 1.7, away: !!(a.fl & 16) });
+    ctx.restore();
+  }
+  drawParts(dt);
+  if (debug) drawDebug(view);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const tags = []; // 이름표가 겹치면 위로 쌓음
+  for (const a of order) { const p = people.get(a.id); if (p) { nameTag(a, p, view, tags); edgeArrow(a, p, view); } }
+  ctx.drawImage(vignette, 0, 0, VW, VH);
+  if (debug) { ctx.fillStyle = '#9f9'; ctx.font = `${13 * DPR}px monospace`; ctx.textAlign = 'right'; ctx.textBaseline = 'top'; ctx.fillText(`${fps.toFixed(0)}fps  화면 ${cam.vw.toFixed(1)}m  받은 장면 ${frames.length}  조각 ${art.total - art.left()}/${art.total} (1m=${art.Q}px)`, VW - 14 * DPR, VH - 22 * DPR); }
+
+  // 위쪽 띠: 가장 깊이 내려간 사람
+  let deep = -1; for (const a of order) deep = Math.max(deep, a.y - cave.spawns[0].y);
+  const dEl = $('depth');
+  if (order.length) { const txt = `깊이 ${Math.max(0, Math.round(deep))} m`; if (dEl.dataset.v !== txt + order.length) { dEl.dataset.v = txt + order.length; dEl.innerHTML = `${txt}<em>탐험가 ${order.length}명</em>`; } dEl.classList.add('on'); } else dEl.classList.remove('on');
+}
+// 판정이 어떻게 생겼는지 (G 키): 칸, 몸 상자
+function drawDebug(view) {
+  const x0 = Math.max(0, Math.floor(view.x)), x1 = Math.min(cave.w, Math.ceil(view.x + view.w / view.s)), y0 = Math.max(0, Math.floor(view.y)), y1 = Math.min(cave.h, Math.ceil(view.y + view.h / view.s));
+  ctx.lineWidth = 0.02;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const tl = cave.tiles[y * cave.w + x];
+    if (tl === S.T.ROCK) { ctx.strokeStyle = 'rgba(255,90,90,.5)'; ctx.strokeRect(x + 0.01, y + 0.01, 0.98, 0.98); }
+    else if (tl === S.T.LADDER) { ctx.strokeStyle = 'rgba(90,255,120,.6)'; ctx.strokeRect(x + 0.05, y + 0.02, 0.9, 0.96); }
+    else if (tl === S.T.PLANK) { ctx.strokeStyle = 'rgba(255,230,90,.9)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 1, y); ctx.stroke(); }
+  }
+  ctx.strokeStyle = '#fff';
+  for (const a of actors.values()) ctx.strokeRect(a.x - S.D.HW, a.y - S.D.HT, S.D.HW * 2, S.D.HT);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
