@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>동굴 탐험대</title>
+<style>
+  :root { --me: #5b9bff; --dim: rgba(255,255,255,.62); --gold: #ffd23a; --red: #ff4d5e; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #10131f; color: #fff; font-family: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .screen { position: fixed; inset: 0; display: none; }
+  .screen.on { display: flex; }
+  #join { flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; }
+  #join h1 { margin: 0; font-size: 38px; letter-spacing: 1px; }
+  #join h1 span { color: var(--gold); }
+  #join p { margin: 0; color: var(--dim); text-align: center; }
+  #name { width: min(300px, 80vw); padding: 14px 16px; font: inherit; font-size: 20px; text-align: center; border-radius: 14px; border: 2px solid rgba(255,255,255,.25); background: rgba(255,255,255,.08); color: #fff; outline: none; -webkit-user-select: text; user-select: text; }
+  #go { width: min(300px, 80vw); padding: 16px; font: inherit; font-size: 22px; font-weight: 800; border: 0; border-radius: 14px; background: #3d7dff; color: #fff; }
+  #msg { min-height: 20px; color: var(--red) !important; font-weight: 700; }
+
+  /* 조작 화면: 폰을 세로로 든 채 화면 회전이 잠겨 있어도 가로 배치가 되게, 세로일 때는 통째로 돌려 그림 */
+  #pad { position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: none; transform-origin: 0 0; touch-action: none; }
+  #pad.on { display: block; }
+  #bar { position: absolute; left: 0; right: 0; top: 0; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 12px; font-size: 15px; background: rgba(255,255,255,.06); z-index: 3; }
+  #bar i { width: 16px; height: 16px; border-radius: 50%; background: var(--me); flex: none; }
+  #bar b { max-width: 24%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #status { flex: 1; text-align: center; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #ping { font-size: 12px; color: var(--dim); min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+  #ping.slow { color: var(--red); }
+  #bar button { font: inherit; font-size: 13px; color: var(--dim); background: rgba(255,255,255,.1); border: 0; border-radius: 999px; padding: 6px 11px; white-space: nowrap; }
+  .zone { position: absolute; top: 44px; bottom: 0; width: 50%; }
+  #zl { left: 0; } #zr { right: 0; }
+  #pad.swap #zl { left: auto; right: 0; } #pad.swap #zr { right: auto; left: 0; }
+  #zl::after { content: ''; position: absolute; top: 12%; bottom: 12%; right: 0; border-right: 2px dashed rgba(255,255,255,.12); }
+  #pad.swap #zl::after { right: auto; left: 0; }
+  .hint { position: absolute; left: 0; right: 0; bottom: 10px; text-align: center; font-size: 13px; color: var(--dim); pointer-events: none; }
+  #base { position: absolute; width: 150px; height: 150px; margin: -75px 0 0 -75px; left: 50%; top: 46%; border-radius: 50%; border: 3px solid rgba(255,255,255,.25); pointer-events: none; }
+  #base::before, #base::after { content: ''; position: absolute; left: 50%; top: 50%; background: rgba(255,255,255,.12); }
+  #base::before { width: 2px; height: 70%; margin: -35% 0 0 -1px; } #base::after { height: 2px; width: 70%; margin: -1px 0 0 -35%; }
+  #knob { position: absolute; width: 64px; height: 64px; margin: -32px 0 0 -32px; left: 50%; top: 50%; border-radius: 50%; background: var(--me); opacity: .92; z-index: 1; }
+  /* 오른쪽: 위 3분의 1은 도구, 아래 3분의 2는 점프 */
+  #tool, #jump { position: absolute; left: 6%; right: 6%; border-radius: 22px; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
+  #tool { top: 5%; height: 26%; background: rgba(255,255,255,.04); border: 2px dashed rgba(255,255,255,.2); color: var(--dim); }
+  #tool b { font-size: 19px; font-weight: 800; } #tool small { font-size: 12px; margin-top: 2px; }
+  #jump { top: 35%; bottom: 8%; background: rgba(255,255,255,.08); border: 3px solid var(--me); transition: transform .05s; }
+  #jump b { font-size: 42px; font-weight: 900; } #jump small { font-size: 13px; color: var(--dim); margin-top: 4px; }
+  #jump.hit { transform: scale(.96); background: var(--me); }
+  #tool.hit { transform: scale(.97); }
+  #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .3s; z-index: 5; }
+  #flash.on { opacity: .6; transition: none; }
+  #over { position: absolute; left: 0; right: 0; top: 44px; bottom: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: rgba(10,12,24,.84); z-index: 6; text-align: center; pointer-events: none; }
+  #over.on { display: flex; }
+  #over b { font-size: 44px; font-weight: 900; }
+  #over span { font-size: 18px; color: var(--dim); }
+  #net { position: fixed; left: 0; right: 0; bottom: 0; padding: 6px; text-align: center; font-size: 13px; background: var(--red); display: none; z-index: 9; }
+  #net.on { display: block; }
+</style>
+</head>
+<body>
+<section class="screen on" id="join">
+  <h1>동굴 <span>탐험대</span></h1>
+  <p>다 같이 동굴을 내려가요</p>
+  <input id="name" maxlength="12" placeholder="닉네임" autocomplete="off">
+  <button id="go">참가하기</button>
+  <p id="msg"></p>
+</section>
+
+<div id="pad">
+  <div id="bar"><i></i><b id="myname"></b><span id="status"></span><span id="ping"></span><button id="again">처음 자리로</button><button id="swapBtn">좌우 바꾸기</button><button id="leave">나가기</button></div>
+  <div class="zone" id="zl"><div id="base"><div id="knob"></div></div><div class="hint"><b>스틱</b>: 좌우로 걷기 · 위아래로 사다리</div></div>
+  <div class="zone" id="zr">
+    <div id="tool"><b>도구</b><small>나중 단계에서 생겨요</small></div>
+    <div id="jump"><b>점프</b><small>여기 어디든 누르면 돼요</small></div>
+  </div>
+  <div id="over"><b id="overT"></b><span id="overS"></span></div>
+  <div id="flash"></div>
+</div>
+<div id="net">다시 연결하는 중…</div>
+
+<script src="/hub.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var store = { get: function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) { /* 무시 */ } } };
+  var key = store.get('cave_key');
+  if (!key) { key = ''; var cs = 'abcdefghijklmnopqrstuvwxyz0123456789'; for (var i = 0; i < 24; i++) key += cs[Math.floor(Math.random() * cs.length)]; store.set('cave_key', key); }
+  var HUB = window.HUB || null;
+  var ws = null, retry = 0, me = null, st = null, autoJoin = !!(HUB && HUB.name);
+  $('name').value = (HUB && HUB.name) || store.get('cave_name');
+
+  // ---------- 알림: 아이폰은 진동이 없어서 화면 번쩍임으로, 안드로이드는 진동도 함께 ----------
+  var canVibe = typeof navigator.vibrate === 'function';
+  function vibe(p) { if (canVibe) try { navigator.vibrate(p); } catch (e) { /* 무시 */ } }
+  function flash(color) { var f = $('flash'); f.style.background = color; f.classList.add('on'); setTimeout(function () { f.classList.remove('on'); }, 100); }
+
+  // ---------- 서버 ----------
+  function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
+  function connect() {
+    try { ws = new WebSocket('ws://' + location.host + '/ws'); } catch (e) { return; }
+    ws.onopen = function () { retry = 0; $('net').classList.remove('on'); if (HUB && HUB.token) send({ t: 'auth', hub: HUB.token }); send({ t: 'hello', key: key }); ping(); };
+    ws.onmessage = function (ev) { var m; try { m = JSON.parse(ev.data); } catch (e) { return; } onMsg(m); };
+    ws.onclose = function () { $('net').classList.add('on'); retry = Math.min(retry + 1, 6); setTimeout(connect, 400 * retry); };
+    ws.onerror = function () { try { ws.close(); } catch (e) { /* 무시 */ } };
+  }
+  var ERR = { full: '자리가 다 찼어요 (최대 8명)', bad_name: '닉네임을 적어 주세요', acct_in_use: '이 계정은 다른 폰에서 이미 참가 중이에요' };
+  function onMsg(m) {
+    if (m.t === 'pong') { if (typeof m.c === 'number') gotPong(performance.now() - m.c); return; }
+    if (m.t === 'you') {
+      if (m.id == null) { // 아직 참가 전 (또는 빠짐)
+        me = null; show('join');
+        if (m.full) $('msg').textContent = ERR.full;
+        else if (autoJoin && $('name').value.trim()) { autoJoin = false; join(); } // 허브에서 닉네임을 갖고 넘어왔으면 바로 참가
+        return;
+      }
+      me = m;
+      document.documentElement.style.setProperty('--me', m.color);
+      $('myname').textContent = m.name; show('pad'); layout(); sendStick(true);
+      return;
+    }
+    if (m.t === 'me') { st = m; paint(); return; }
+    if (m.t === 'fx') {
+      if (m.k === 'stun') { flash('#ff4d5e'); vibe([220, 60, 120]); }
+      else if (m.k === 'wake') { flash('#ffffff'); vibe(40); }
+      else if (m.k === 'flag') { flash('#ffd23a'); vibe([60, 40, 60, 40, 160]); }
+      return;
+    }
+    if (m.t === 'error') { $('msg').textContent = ERR[m.code] || '참가하지 못했어요'; show('join'); }
+  }
+  function join() {
+    var n = $('name').value.trim();
+    if (!n) { $('msg').textContent = ERR.bad_name; return; }
+    $('msg').textContent = ''; store.set('cave_name', n); if (HUB && HUB.setName) HUB.setName(n);
+    send({ t: 'join', key: key, name: n });
+    keepAwake();
+  }
+  $('go').onclick = join;
+  $('name').addEventListener('keydown', function (e) { if (e.key === 'Enter') join(); });
+  $('leave').onclick = function () { autoJoin = false; send({ t: 'leave' }); };
+  $('again').onclick = function () { send({ t: 're' }); };
+  function show(which) { $('join').classList.toggle('on', which === 'join'); $('pad').classList.toggle('on', which === 'pad'); }
+  // 화면이 꺼지지 않게 (되는 브라우저만)
+  var lock = null;
+  function keepAwake() { try { if (navigator.wakeLock && !lock) navigator.wakeLock.request('screen').then(function (l) { lock = l; l.addEventListener('release', function () { lock = null; }); }).catch(function () {}); } catch (e) { /* 무시 */ } }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && me) keepAwake(); });
+
+  // ---------- 지연 재기: 2초마다 서버에 다녀오는 시간을 잼 (누른 점프가 늦게 먹히는지 볼 때 참고) ----------
+  var rtt = -1;
+  function ping() { send({ t: 'ping', c: performance.now(), rtt: rtt < 0 ? undefined : rtt }); }
+  setInterval(ping, 2000);
+  function gotPong(ms) {
+    rtt = rtt < 0 ? ms : rtt * 0.6 + ms * 0.4;
+    var el = $('ping'); el.textContent = '지연 ' + Math.round(rtt) + 'ms'; el.classList.toggle('slow', rtt > 80);
+  }
+
+  // ---------- 상태 글자 ----------
+  function paint() {
+    if (!st) return;
+    var s = '시험 동굴 · ' + st.n + '명', over = null, gold = false;
+    if (st.stun) { over = ['기절!', st.rev ? '동료가 일으켜 주고 있어요' : '동료를 기다리세요 · ' + st.stun + '초 뒤에는 저절로 일어나요']; }
+    else if (st.done) { s = '도착! ' + st.time.toFixed(1) + '초' + (st.best && st.best < st.time ? ' (내 최고 ' + st.best.toFixed(1) + '초)' : '') + ' · 처음 자리로를 누르면 다시'; gold = true; }
+    else if (st.best) s += ' · 내 최고 ' + st.best.toFixed(1) + '초';
+    $('status').textContent = s; $('status').style.color = gold ? 'var(--gold)' : '';
+    $('over').classList.toggle('on', !!over);
+    if (over) { $('overT').textContent = over[0]; $('overS').textContent = over[1]; $('overT').style.color = 'var(--red)'; }
+  }
+
+  // ---------- 화면 배치: 세로면 통째로 돌려서 가로로 ----------
+  var rotated = false;
+  function layout() {
+    var w = window.innerWidth, h = window.innerHeight, pad = $('pad');
+    rotated = h > w;
+    pad.style.width = (rotated ? h : w) + 'px'; pad.style.height = (rotated ? w : h) + 'px';
+    pad.style.transform = rotated ? 'rotate(90deg) translateY(-100%)' : '';
+  }
+  window.addEventListener('resize', layout);
+  window.addEventListener('orientationchange', function () { setTimeout(layout, 200); });
+  // 화면 좌표 → 조작 화면 안의 좌표 (돌려 그렸으면 같이 돌림)
+  function local(e) { return rotated ? { x: e.clientY, y: window.innerWidth - e.clientX } : { x: e.clientX, y: e.clientY }; }
+  if (store.get('cave_swap') === '1') $('pad').classList.add('swap');
+  $('swapBtn').onclick = function () { var on = $('pad').classList.toggle('swap'); store.set('cave_swap', on ? '1' : '0'); };
+
+  // ---------- 스틱 ----------
+  // 엄지를 댄 자리가 중심. 좌우는 걷기, 위아래는 사다리 (위로 밀면 올라감)
+  var RADIUS = 56, stickId = null, origin = null, sx = 0, sy = 0, sentX = 0, sentY = 0, sentAt = 0, kx = 0, ky = 0;
+  var zl = $('zl'), zr = $('zr'), base = $('base'), knob = $('knob');
+  function setStick(x, y) {
+    sx = x; sy = y;
+    knob.style.transform = 'translate(' + (x * 43) + 'px,' + (y * 43) + 'px)';
+    sendStick(false);
+  }
+  function sendStick(force) {
+    var now = performance.now();
+    if (!force && now - sentAt < 16 && (sx !== 0 || sy !== 0)) return; // 1초에 60번까지 (놓을 때는 바로)
+    var x = Math.round(sx * 100) / 100, y = Math.round(sy * 100) / 100;
+    if (!force && x === sentX && y === sentY) return;
+    sentX = x; sentY = y; sentAt = now; send({ t: 'in', x: x, y: y });
+  }
+  setInterval(function () { if (me) sendStick(false); }, 40); // (움직임이 멈춘 뒤 마지막 값이 빠지지 않게)
+  zl.addEventListener('pointerdown', function (e) {
+    if (stickId !== null) return;
+    e.preventDefault(); stickId = e.pointerId; try { zl.setPointerCapture(e.pointerId); } catch (err) { /* 일부 브라우저 */ }
+    origin = local(e);
+    var r = zl.getBoundingClientRect(), o = rotated ? { x: r.top, y: window.innerWidth - r.right } : { x: r.left, y: r.top };
+    base.style.left = (origin.x - o.x) + 'px'; base.style.top = (origin.y - o.y) + 'px'; // 스틱 그림을 엄지 자리로
+    setStick(0, 0);
+  });
+  zl.addEventListener('pointermove', function (e) {
+    if (e.pointerId !== stickId) return;
+    var p = local(e), dx = (p.x - origin.x) / RADIUS, dy = (p.y - origin.y) / RADIUS, m = Math.hypot(dx, dy);
+    if (m > 1) { // 엄지가 원 밖으로 나가면 중심이 따라와서, 반대로 꺾을 때 바로 먹힘
+      origin.x += (p.x - origin.x) * (1 - 1 / m); origin.y += (p.y - origin.y) * (1 - 1 / m);
+      dx /= m; dy /= m;
+    }
+    setStick(dx, dy);
+  });
+  function endStick(e) { if (e.pointerId !== stickId) return; stickId = null; setStick(0, 0); sendStick(true); base.style.left = ''; base.style.top = ''; }
+  zl.addEventListener('pointerup', endStick); zl.addEventListener('pointercancel', endStick);
+
+  // ---------- 점프 · 도구 ----------
+  // 오른쪽 절반의 위 3분의 1은 도구(아직 없음), 나머지는 전부 점프. 누르는 순간 바로 보냄
+  var jumpEl = $('jump'), toolEl = $('tool');
+  function jump() { send({ t: 'j' }); jumpEl.classList.add('hit'); setTimeout(function () { jumpEl.classList.remove('hit'); }, 90); vibe(8); }
+  zr.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    var padH = rotated ? window.innerWidth : window.innerHeight, y = local(e).y - 44; // 위쪽 띠(44px) 아래부터 잰 높이
+    if (y < (padH - 44) * 0.31) { toolEl.classList.add('hit'); setTimeout(function () { toolEl.classList.remove('hit'); }, 90); return; }
+    jump();
+  });
+  document.addEventListener('touchmove', function (e) { if (me) e.preventDefault(); }, { passive: false });
+  document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  // ---------- 키보드 (컴퓨터에서 해 볼 때): 방향키 / WASD + 스페이스 ----------
+  var keys = {};
+  function keyStick() {
+    var x = (keys.ArrowRight || keys.d ? 1 : 0) - (keys.ArrowLeft || keys.a ? 1 : 0), y = (keys.ArrowDown || keys.s ? 1 : 0) - (keys.ArrowUp || keys.w ? 1 : 0);
+    if (x !== kx || y !== ky) { kx = x; ky = y; setStick(x, y); sendStick(true); }
+  }
+  window.addEventListener('keydown', function (e) {
+    if (!me || e.target === $('name')) return;
+    if (e.key === ' ') { e.preventDefault(); if (!e.repeat) jump(); return; }
+    if (e.key === 'r' || e.key === 'R') { send({ t: 're' }); return; }
+    var k = e.key.length === 1 ? e.key.toLowerCase() : e.key; keys[k] = true; keyStick();
+    if (k.indexOf('Arrow') === 0) e.preventDefault();
+  });
+  window.addEventListener('keyup', function (e) { var k = e.key.length === 1 ? e.key.toLowerCase() : e.key; keys[k] = false; if (me) keyStick(); });
+
+  connect();
+})();
+</script>
+</body>
+</html>
