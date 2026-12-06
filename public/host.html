@@ -62,16 +62,17 @@
 <body>
 <canvas id="cv"></canvas>
 
-<div class="panel" id="title">동굴 <span>탐험대</span><small>1단계 · 시험 동굴</small></div>
+<div class="panel" id="title">동굴 <span>탐험대</span><small id="stage">2단계 · 밧줄</small></div>
 <div class="panel" id="depth"></div>
 <div class="panel" id="side">
   <img id="qr" alt="QR" src="/qr.svg">
   <div id="url"></div>
   <ul id="plist"></ul>
+  <div class="btns" id="caves"></div>
   <div class="row">시범 봇 <span class="sp"></span><button class="step" id="botm">−</button><b id="botn">0</b><button class="step" id="botp">+</button></div>
   <div class="btns"><button id="kbBtn">키보드로 참가</button><button id="resetBtn">모두 처음 자리로</button></div>
   <div class="btns"><button id="tuneBtn">조작감 조절</button><button id="muteBtn">소리 끄기</button></div>
-  <p id="hint">폰으로 QR을 찍고 들어오세요. <b>키보드로 참가</b>를 누르면 이 화면에서 <b>방향키 + 스페이스</b>로도 해 볼 수 있어요. 소리는 화면을 한 번 누르면 켜져요. 이 안내판은 <b>H</b>로 접어요. <b>G</b>를 켜고 동굴을 누르면 키보드 탐험가가 그 자리로 가요.</p>
+  <p id="hint">폰으로 QR을 찍고 들어오세요. <b>키보드로 참가</b>를 누르면 이 화면에서 <b>방향키 + 스페이스</b>로도 해 볼 수 있어요. 소리는 화면을 한 번 누르면 켜져요. 이 안내판은 <b>H</b>로 접어요. <b>G</b>를 켜고 동굴을 누르면 키보드 탐험가가 그 자리로 가요 (밧줄 동굴에서는 탐험대 전체가).</p>
 </div>
 <button id="sideBtn">안내판 펴기 (H)</button>
 <div class="panel" id="tune">
@@ -84,6 +85,7 @@
 <div class="panel" id="load">동굴을 그리는 중…</div>
 
 <script src="/hub.js"></script>
+<script src="/rope.js"></script>
 <script src="/sim.js"></script>
 <script type="module">
 import { createCaveArt } from '/js/caveart.js';
@@ -96,7 +98,7 @@ const cv = $('cv'), ctx = cv.getContext('2d');
 const VIEW_MIN = 28, VIEW_MAX = 40; // 화면에 보이는 너비 (m): 기본 28, 흩어지면 40까지
 const DELAY = 0.014;                // 서버에서 받은 모습을 이만큼 늦춰 사이를 메워 그림 (끊겨 보이지 않게)
 
-let state = null, cave = null, art = null, tuneRange = null, tuneDef = null;
+let state = null, cave = null, art = null, tuneRange = null, tuneDef = null, caveList = null, caveName = '';
 const people = new Map();           // id → { name, color, bot, up, rtt, best }
 const actors = new Map();           // id → 그릴 때 쓰는 모습 (위치 · 걸음 · 눌림)
 const parts = [];                   // 먼지 · 별 같은 조각들
@@ -127,8 +129,9 @@ function onFrame(m) {
   if (frames.length && (m.T < frames[frames.length - 1].T || d - clockOff > 400)) { frames.length = 0; clockOff = d; } // 서버가 다시 켜졌거나 한참 멈췄다 옴
   clockOff = Math.min(clockOff + 0.02, d);
   const map = new Map(); for (const a of m.p) map.set(a[0], a);
-  frames.push({ T: m.T, p: map }); if (frames.length > 90) frames.shift();
+  frames.push({ T: m.T, p: map, r: m.r }); if (frames.length > 90) frames.shift();
 }
+let ropesNow = null; // 지금 그릴 밧줄 (sample이 고름)
 function sample(now) {
   if (!frames.length) return null;
   const Tr = (now - clockOff) / 1000 - DELAY;
@@ -143,8 +146,9 @@ function sample(now) {
     if (Math.abs(b[1] - a[1]) > 1.5 || Math.abs(b[2] - a[2]) > 1.5) { x = b[1]; y = b[2]; } // 순간이동(처음 자리로)은 바로
     else { x = a[1] + (b[1] - a[1]) * k + b[3] * ext; y = a[2] + (b[2] - a[2]) * k + b[4] * ext * ((b[5] & 3) ? 0 : 1); }
     const n = k > 0.5 ? b : a;
-    out.push({ id, x, y, vx: n[3], vy: n[4], fl: n[5], stun: n[6], rev: n[7] });
+    out.push({ id, x, y, vx: n[3], vy: n[4], fl: n[5], stun: n[6], rev: n[7], strain: n[8] || 0 });
   }
+  ropesNow = (k > 0.5 ? B : A).r;
   return out;
 }
 
@@ -158,12 +162,17 @@ function paintState() {
   $('url').textContent = s.url.replace(/^http:\/\//, '').replace(/\/$/, '');
   $('plist').innerHTML = s.players.length ? s.players.map((p) => `<li class="${p.up ? '' : 'off'}"><i style="background:${p.color}"></i><span>${esc(p.name)}</span>${p.best ? `<em>${secs(p.best)}</em>` : ''}<em class="${p.rtt > 80 ? 'slow' : ''}" ${p.best ? 'style="margin-left:6px"' : ''}>${p.bot ? '봇' : p.up ? (p.rtt ? p.rtt + 'ms' : '') : '끊김'}</em>${p.bot || p.up ? '' : `<button data-kick="${p.id}">빼기</button>`}</li>`).join('') : '<li class="empty">아직 아무도 없어요</li>';
   $('botn').textContent = s.bots;
-  paintTune();
+  paintCaves(); paintTune();
 }
+function paintCaves() {
+  if (!caveList) return;
+  $('caves').innerHTML = caveList.map((c) => `<button data-cave="${c.id}" class="${state && state.cave === c.id ? 'on' : ''}">${esc(c.name)}</button>`).join('');
+}
+$('caves').addEventListener('click', (e) => { const id = e.target && e.target.dataset && e.target.dataset.cave; if (id && state && id !== state.cave) send({ t: 'cave', id }); });
 $('plist').addEventListener('click', (e) => { const id = e.target && e.target.dataset && e.target.dataset.kick; if (id) send({ t: 'kick', id: Number(id) }); });
 
 // 조작감 조절: 값마다 막대 하나. 바꾸면 서버의 계산에 바로 먹힘
-const TUNE_NAMES = { WALK: ['걷는 속도', 'm/s'], JUMP_H: ['점프 높이', 'm'], JUMP_T: ['올라가는 시간', '초'], FALL_G: ['떨어지는 세기', ''], COYOTE: ['늦게 눌러도 뜀', '초'], BUFFER: ['미리 눌러도 뜀', '초'], LEDGE: ['턱 올려 주기', 'm'], AIR_ACC: ['공중에서 방향', ''], CLIMB: ['사다리 속도', 'm/s'] };
+const TUNE_NAMES = { WALK: ['걷는 속도', 'm/s'], JUMP_H: ['점프 높이', 'm'], JUMP_T: ['올라가는 시간', '초'], FALL_G: ['떨어지는 세기', ''], COYOTE: ['늦게 눌러도 뜀', '초'], BUFFER: ['미리 눌러도 뜀', '초'], LEDGE: ['턱 올려 주기', 'm'], AIR_ACC: ['공중에서 방향', ''], CLIMB: ['사다리 속도', 'm/s'], ROPE_LEN: ['줄 길이', 'm'], HOLD: ['한 명이 버티는 수', '명'], HAUL: ['끌어올리는 속도', '배'], SWING: ['매달려 흔들기', ''] };
 function buildTune() {
   $('tuneRows').innerHTML = Object.keys(tuneRange).map((k) => { const [a, b, st] = tuneRange[k], nm = TUNE_NAMES[k] || [k, '']; return `<label class="t" data-k="${k}"><span>${nm[0]}</span><input type="range" min="${a}" max="${b}" step="${st}"><b></b></label>`; }).join('');
   for (const el of $('tuneRows').querySelectorAll('input')) el.oninput = () => send({ t: 'tune', k: el.parentNode.dataset.k, v: Number(el.value) });
@@ -198,8 +207,10 @@ function connect() {
     if (m.t === 'f') return onFrame(m);
     if (m.t === 'ev') return onEvents(m.e);
     if (m.t === 'cave') {
-      cave = S.parseCave(m.cave); tuneRange = m.tuneRange; tuneDef = m.tuneDef;
-      art = createCaveArt(cave, S, artQ()); buildTune(); paintTune();
+      cave = S.parseCave(m.cave); tuneRange = m.tuneRange; tuneDef = m.tuneDef; caveList = m.caves; caveName = m.cave.name || '';
+      $('stage').textContent = `2단계 · ${caveName}`;
+      frames.length = 0; actors.clear(); parts.length = 0; ropesNow = null;
+      art = createCaveArt(cave, S, artQ()); buildTune(); paintTune(); paintCaves();
       cam.x = cave.spawns[0].x + 8; cam.y = cave.spawns[0].y - 3; cam.vw = VIEW_MIN;
       return;
     }
@@ -272,7 +283,10 @@ function onEvents(list) {
     else if (e.k === 'flag') { if (a) { for (const c of ['#ffe066', '#ff7ccb', '#62dd6c', '#5b9bff']) sparks(a.x, a.y - 0.6, 6, c, 4.5); } sfx.flag(); feed(`${tag(e.id)} 도착! ${e.t.toFixed(2)}초`); }
     else if (e.k === 'ledge') { if (a) { puff(a.x, a.y, 3, 1.5, 0.6); a.squash = 0.35; } sfx.ledge(); }
     else if (e.k === 'bump') { if (a) { parts.push({ k: 'star', x: a.x, y: a.y - 0.95, vx: 0, vy: -0.5, g: 3, life: 0, max: 0.3, r0: 0.07, col: '#fff', rot: 0 }); a.squash = Math.max(a.squash, 0.3); } sfx.bump(); }
-    else if (e.k === 'grab' || e.k === 'top') sfx.rung();
+    else if (e.k === 'grab' || e.k === 'top' || e.k === 'rope') sfx.rung();
+    else if (e.k === 'catch') { if (a) { puff(a.x, a.y - 0.45, 3, 1.2, 0.2); a.squash = -0.5; } sfx.creak(Math.min(1, e.v / 14)); if (e.v >= 9) feed(`${tag(e.id)} 떨어지다 줄에 걸림`); }
+    else if (e.k === 'slip') { sfx.slip(); feed(`${tag(e.id)}가 끌려가요! 뒤에서 같이 잡아 주세요`); }
+    else if (e.k === 'hold') { sfx.creak(0.3); }
     else if (e.k === 'spawn') { if (a) a.fresh = true; }
     if (p && e.k === 'flag') p.best = p.best ? Math.min(p.best, e.t) : e.t;
   }
@@ -357,6 +371,7 @@ function nameTag(a, p, view, tags) {
   const fs = Math.max(11 * DPR, Math.min(19 * DPR, view.s * 0.24));
   ctx.font = `800 ${fs}px system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
   let text = p.name; if (a.fl & 4) text += a.rev > 0 ? ' · 일으키는 중' : ' · ' + Math.ceil(a.stun) + '초'; else if (a.fl & 16) text += ' · 끊김';
+  else if (a.fl & 128) text += ' · 끌려가요!'; else if (a.strain > 0) text += ' · 버티는 중';
   const w = ctx.measureText(text).width + fs * 1.1, h = fs * 1.5;
   const x = (a.x - view.x) * view.s; let y = (a.y - (a.fl & 4 ? 0.95 : 1.12) - view.y) * view.s - h / 2;
   for (let again = true; again;) { again = false; for (const q of tags) if (Math.abs(q.x - x) < (q.w + w) / 2 && Math.abs(q.y - y) < h * 1.05) { y = q.y - h * 1.12; again = true; } }
@@ -364,6 +379,10 @@ function nameTag(a, p, view, tags) {
   ctx.fillStyle = 'rgba(10,12,24,.66)'; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2); ctx.fill();
   ctx.lineWidth = Math.max(1.5, fs * 0.13); ctx.strokeStyle = p.color; ctx.stroke();
   ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x, y + fs * 0.04);
+  if (!(a.fl & 4) && (a.strain > 0 || (a.fl & 128))) { // 버티기: 차오르면 끌려감
+    ctx.strokeStyle = a.fl & 128 ? '#ff4d5e' : '#ffb03a'; ctx.lineWidth = fs * 0.22; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x - w / 2 + h / 2, y + h / 2 + fs * 0.35); ctx.lineTo(x - w / 2 + h / 2 + (w - h) * Math.min(1, a.fl & 128 ? 1 : a.strain), y + h / 2 + fs * 0.35); ctx.stroke();
+  }
   if ((a.fl & 4) && a.rev > 0) { // 일으키기 진행
     ctx.strokeStyle = '#bff6ff'; ctx.lineWidth = fs * 0.22; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(x - w / 2 + h / 2, y + h / 2 + fs * 0.35); ctx.lineTo(x - w / 2 + h / 2 + (w - h) * Math.min(1, a.rev), y + h / 2 + fs * 0.35); ctx.stroke();
@@ -400,7 +419,8 @@ function frame(now) {
     if (a.fresh) { a.fresh = false; puff(s.x, s.y, 8, 2.5, 1.2, '220,235,255'); }
     Object.assign(a, s);
     a.face = s.fl & 8 ? 1 : -1;
-    a.mode = s.fl & 4 ? 'stun' : s.fl & 2 ? 'climb' : s.fl & 1 ? (Math.abs(s.vx) > 0.4 ? 'walk' : 'idle') : 'air';
+    a.mode = s.fl & 4 ? 'stun' : s.fl & 2 ? 'climb' : s.fl & 1 ? (s.fl & 128 ? 'slip' : Math.abs(s.vx) > 0.4 ? 'walk' : 'idle') : s.fl & 64 ? 'hang' : 'air';
+    if (a.mode === 'slip' && t > (a.dustAt || 0)) { a.dustAt = t + 0.07; puff(a.x + a.face * 0.2, a.y, 1, 1.4, 0.25); }
     if (a.mode === 'walk') {
       a.phase += Math.abs(s.vx) * dt * 5.6;
       const half = Math.floor(a.phase / Math.PI);
@@ -425,12 +445,13 @@ function frame(now) {
   ctx.lineJoin = 'round';
   drawDrips(view, t); drawGlints(view, t);
   for (const f of cave.flags) drawFlag(f, t);
+  drawRopes(t);
   const order = [...actors.values()].sort((a, b) => ((a.fl & 4) ? 0 : 1) - ((b.fl & 4) ? 0 : 1) || a.id - b.id);
   for (const a of order) {
     const p = people.get(a.id) || { color: '#888888', name: '?' };
     ctx.save(); ctx.translate(a.x, a.y);
     ctx.fillStyle = 'rgba(0,0,0,.28)'; if (a.fl & 1) { ctx.beginPath(); ctx.ellipse(0, 0.01, 0.3, 0.06, 0, 0, 7); ctx.fill(); } // 발밑 그림자
-    drawExplorer(ctx, { color: p.color, face: a.face, mode: a.mode, phase: a.phase, vy: a.vy, squash: a.squash, blink: a.blink, t: t + a.id * 1.7, away: !!(a.fl & 16) });
+    drawExplorer(ctx, { color: p.color, face: a.face, mode: a.mode, phase: a.phase, vx: a.vx, vy: a.vy, squash: a.squash, blink: a.blink, t: t + a.id * 1.7, away: !!(a.fl & 16), strain: a.strain, pull: a.pull });
     ctx.restore();
   }
   drawParts(dt);
@@ -446,6 +467,35 @@ function frame(now) {
   const dEl = $('depth');
   if (order.length) { const txt = `깊이 ${Math.max(0, Math.round(deep))} m`; if (dEl.dataset.v !== txt + order.length) { dEl.dataset.v = txt + order.length; dEl.innerHTML = `${txt}<em>탐험가 ${order.length}명</em>`; } dEl.classList.add('on'); } else dEl.classList.remove('on');
 }
+// ---------- 밧줄 ----------
+// 줄 하나 = 앞사람 허리 → 걸린 모서리들 → 뒷사람 허리. 남는 길이만큼 아래로 처지고, 무게가 걸리면 밝아지며 살짝 떨림
+const waistY = (a) => a.y - (a.mode === 'stun' ? 0.22 : 0.45);
+function drawRopes(t) {
+  if (!ropesNow) return;
+  for (const a of actors.values()) a.pull = 0;
+  for (const r of ropesNow) {
+    const A = actors.get(r[0]), B = actors.get(r[1]); if (!A || !B) continue;
+    const pts = [{ x: A.x, y: waistY(A) }]; for (let i = 4; i + 1 < r.length; i += 2) pts.push({ x: r[i], y: r[i + 1] }); pts.push({ x: B.x, y: waistY(B) });
+    const seg = []; let L = 0; for (let i = 0; i + 1 < pts.length; i++) { const d = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y); seg.push(d); L += d; }
+    const slack = r[2], heavy = r[3];
+    if (heavy || slack < 0.05) { A.pull = pts[1].x > A.x ? 1 : -1; B.pull = pts[pts.length - 2].x > B.x ? 1 : -1; } // 팽팽하면 줄 쪽으로 몸을 기울임
+    const path = new Path2D(); path.moveTo(pts[0].x, pts[0].y);
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const p0 = pts[i], p1 = pts[i + 1], d = seg[i], sh = L > 0 ? slack * d / L : 0;
+      let sag = Math.min(1.4, Math.sqrt(3 * d * sh / 8)) * Math.min(1, Math.abs(p1.x - p0.x) / Math.max(d, 1e-6) + 0.2); // 남는 길이로 처지는 깊이 (거의 수직인 줄은 덜 처짐)
+      const mx = (p0.x + p1.x) / 2, my = (p0.y + p1.y) / 2;
+      while (sag > 0.02 && S.solid(cave, Math.floor(mx), Math.floor(my + sag))) sag *= 0.7; // 바닥 속으로는 안 처지게
+      const wob = heavy ? Math.sin(t * 41 + i * 1.7) * 0.012 : 0;
+      path.quadraticCurveTo(mx + wob, my + sag * 2 + wob, p1.x, p1.y);
+    }
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(0,0,0,.3)'; ctx.lineWidth = 0.13; ctx.save(); ctx.translate(0.03, 0.05); ctx.stroke(path); ctx.restore(); // 그림자
+    ctx.strokeStyle = '#2a1a10'; ctx.lineWidth = 0.11; ctx.stroke(path);
+    ctx.strokeStyle = heavy ? '#ecc27f' : '#bf8a4c'; ctx.lineWidth = 0.065; ctx.stroke(path);
+    ctx.setLineDash([0.08, 0.08]); ctx.lineDashOffset = -(A.x + B.x) * 0.5; ctx.strokeStyle = 'rgba(90,50,22,.6)'; ctx.lineWidth = 0.034; ctx.stroke(path); ctx.setLineDash([]); // 꼰 무늬
+    for (const p of [pts[0], pts[pts.length - 1]]) { ctx.fillStyle = '#5a3a22'; ctx.beginPath(); ctx.arc(p.x, p.y, 0.06, 0, 7); ctx.fill(); } // 허리 매듭
+  }
+}
 // 판정이 어떻게 생겼는지 (G 키): 칸, 몸 상자
 function drawDebug(view) {
   const x0 = Math.max(0, Math.floor(view.x)), x1 = Math.min(cave.w, Math.ceil(view.x + view.w / view.s)), y0 = Math.max(0, Math.floor(view.y)), y1 = Math.min(cave.h, Math.ceil(view.y + view.h / view.s));
@@ -458,6 +508,7 @@ function drawDebug(view) {
   }
   ctx.strokeStyle = '#fff';
   for (const a of actors.values()) ctx.strokeRect(a.x - S.D.HW, a.y - S.D.HT, S.D.HW * 2, S.D.HT);
+  if (ropesNow) { ctx.fillStyle = '#ff0'; for (const r of ropesNow) for (let i = 4; i + 1 < r.length; i += 2) { ctx.beginPath(); ctx.arc(r[i], r[i + 1], 0.07, 0, 7); ctx.fill(); } } // 줄이 걸린 모서리
 }
 requestAnimationFrame(frame);
 </script>

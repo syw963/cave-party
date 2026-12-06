@@ -36,5 +36,7 @@ export const sfx = {
   wake() { if (!ac) return; [392, 523, 659].forEach((f, i) => tone(f, 0.14, 'triangle', 0.16, i * 0.07)); },
   flag() { if (!ac) return; [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, i === 4 ? 0.5 : 0.16, 'triangle', 0.22, i * 0.1)); },
   join() { if (!ac) return; tone(660, 0.1, 'sine', 0.12); tone(880, 0.14, 'sine', 0.12, 0.09); },
+  creak(k) { if (!ac) return; k = k || 0.5; tone(95 + k * 40, 0.16 + k * 0.1, 'sawtooth', 0.05 + k * 0.08, 0, 70); noise(0.08, 0.06 + k * 0.1, 'bandpass', 500); },
+  slip() { if (!ac) return; noise(0.5, 0.25, 'bandpass', 1100); tone(300, 0.4, 'triangle', 0.1, 0, 180); },
   drip() { if (!ac) return; tone(1500 + Math.random() * 500, 0.06, 'sine', 0.03, 0, 800); },
 };
