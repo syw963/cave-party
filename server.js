@@ -8,7 +8,10 @@
 // 보석은 덤(캐면 점수에 더해짐, 큰 보석은 둘이). 떨어지는 돌을 피하고, 모두 승강기에 타면 층을 마치고 결과 화면이 나와요.
 // 모두 쓰러지면 실패(캔 보석을 잃음). 결과가 나오고 30초 뒤(또는 '다시 하기') 처음부터 다시 해요.
 // 최대 4명. 큰 화면은 사람마다 자기 화면을 하나씩 보여 줘요 (1명이면 통째로, 2명이면 좌우 반, 3~4명이면 4분할).
-// 처음 켤 때의 동굴은 CAVE=rope (밧줄 연습 동굴) · CAVE=test (걷기 시험 동굴)로 바꿀 수 있어요 (기본은 1층).
+// 6단계: 기본 동굴은 무작위 동굴. 방 조각(pieces/)을 이어 붙여 판마다 새 1층을 만들어요(cavegen.js). 동굴마다 번호가 있어서
+// 큰 화면에서 번호를 넣으면 같은 동굴을 다시 할 수 있어요. 층을 마치면 다음 판은 새 동굴, 실패하면 같은 동굴을 다시.
+// 처음 켤 때의 동굴은 CAVE=floor1 (손으로 그린 1층) · CAVE=rope (밧줄 연습 동굴) · CAVE=test (걷기 시험 동굴)로,
+// 무작위 동굴 번호는 SEED=123으로 정할 수 있어요.
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -22,6 +25,7 @@ const TestCave = require('./testcave.js');
 const RopeCave = require('./ropecave.js');
 const Floor1 = require('./floor1.js');
 const Pilot = require('./pilot.js');
+const CaveGen = require('./cavegen.js');
 const Records = require('./records.js');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -78,10 +82,39 @@ function isLocal(addr) {
 // 사람도 봇도 참가자 목록에 똑같이 들어가요 (봇은 연결만 없음). 참가자 id = 동굴 안 탐험가 id.
 // 밧줄 동굴에서는 줄 순서가 사람 먼저(들어온 차례), 그 뒤에 봇이에요.
 const players = new Map(); // key(폰이 만든 비밀 값) → { key, id, name, color, ws, up, acct, bot, pilot, follower, lostAt, rtt }
-const CAVES = { floor1: Floor1, rope: RopeCave, test: TestCave };
-const settings = { bots: Math.max(0, Math.min(MAX_PLAYERS - 1, Number(process.env.BOTS) || 0)), cave: CAVES[process.env.CAVE] ? process.env.CAVE : 'floor1' };
+const CAVES = { random: null, floor1: Floor1, rope: RopeCave, test: TestCave }; // random: 무작위 동굴 (지금 번호의 동굴은 rnd)
+const CAVE_NAMES = { random: '무작위 동굴' };
+const settings = { bots: Math.max(0, Math.min(MAX_PLAYERS - 1, Number(process.env.BOTS) || 0)), cave: process.env.CAVE in CAVES ? process.env.CAVE : 'random' };
+let rnd = null; // 무작위 동굴: { seed, src, route }
+// 방 조각: 기본(pieces/floor1.js) + 편집 화면(/edit)에서 만든 조각(pieces/custom.json, '무작위 동굴에 쓰기'를 켜고 검사를 통과한 것만)
+const BasePieces = require('./pieces/floor1.js');
+const CUSTOM_FILE = path.join(__dirname, 'pieces', 'custom.json');
+let custom = { all: [], used: [] };
+function loadCustom() {
+  let all = [];
+  try { const j = JSON.parse(fs.readFileSync(CUSTOM_FILE, 'utf8')); if (Array.isArray(j.pieces)) all = j.pieces; } catch { /* 아직 없음 */ }
+  const used = all.filter((pc) => pc && pc.use !== false && pieceOk(pc));
+  custom = { all, used };
+  if (all.length) console.log(`  직접 만든 방 조각 ${all.length}개 (무작위 동굴에 쓰는 것 ${used.length}개)`);
+}
+function pieceOk(pc) { try { const r = CaveGen.checkPiece(pc); return r.length > 0 && r.every((x) => x.ok); } catch { return false; } }
+const piecesNow = () => (custom.used.length ? [...BasePieces.pieces, ...custom.used] : BasePieces.pieces);
+loadCustom();
+// 번호로 무작위 동굴 만들기 (못 만드는 번호면 다음 번호로. 6000개 시험에서 못 만든 번호는 없음)
+function makeRandom(seed) {
+  seed = Math.max(1, Math.min(999999, Math.floor(Number(seed)) || CaveGen.newSeed()));
+  for (let k = 0; k < 20; k++, seed = seed % 999999 + 1) {
+    const g = CaveGen.generate(seed, { pieces: piecesNow() });
+    if (g.ok) { rnd = { seed, src: g.src, route: g.route }; return rnd; }
+    console.log(`  동굴 ${seed}번은 못 만들어서 다음 번호로`);
+  }
+  settings.cave = 'floor1'; rnd = null; return null;
+}
+if (settings.cave === 'random') makeRandom(process.env.SEED);
+const caveSrc = () => (settings.cave === 'random' ? rnd.src : CAVES[settings.cave]);
+const caveName = () => (settings.cave === 'random' ? `${rnd.src.name} · ${rnd.seed}번` : caveSrc().name);
 let world = newWorld();
-function newWorld() { const src = CAVES[settings.cave]; return S.createWorld(src, { rope: !!src.rope, seed: (Date.now() % 2147483647) || 1 }); } // (낙석 자리 · 때는 판마다 다르게)
+function newWorld() { const src = caveSrc(); return S.createWorld(src, { rope: !!src.rope, seed: (Date.now() % 2147483647) || 1 }); } // (낙석 자리 · 때는 판마다 다르게)
 const hosts = new Set();
 let nextId = 1, botSeq = 0;
 const byId = (id) => { for (const p of players.values()) if (p.id === id) return p; return null; };
@@ -95,8 +128,9 @@ function send(ws, m) { if (ws && ws.readyState === 1) ws.send(typeof m === 'stri
 // - 시험 동굴: 정해진 길을 계속 도는 길잡이 봇
 // - 1층: 봇마다 1층 길을 따라가며 보석을 캐고, 밧줄 방에서는 그 자리에 온 동료(봇이든 사람이든)와 짝을 지어 건너요 (pilot.js '밧줄 방')
 // - 밧줄 동굴 (모두 한 줄로 늘 묶임): 줄 맨 앞이면 길잡이, 아니면 앞사람을 따라오는 봇
+// - 무작위 동굴: 동굴을 만들 때 길 찾기(caveplan.js)가 만든 봇 길 (열쇠 수정 · 가까운 보석 곁길 포함)
 const ROUTES = { floor1: Pilot.FLOOR1_ROUTE, rope: Pilot.ROPE_ROUTE };
-function botBrain(n) { const r = ROUTES[settings.cave]; return { pilot: Pilot.createPilot(r || [['wait', n * 1.3], ...Pilot.TEST_ROUTE], { loop: !r }), follower: Pilot.createFollower(), rest: 0, wasLead: false }; }
+function botBrain(n) { const r = settings.cave === 'random' ? rnd.route : ROUTES[settings.cave]; return { pilot: Pilot.createPilot(r || [['wait', n * 1.3], ...Pilot.TEST_ROUTE], { loop: !r }), follower: Pilot.createFollower(), rest: 0, wasLead: false }; }
 function resetBots() { let n = 0; for (const p of players.values()) if (p.bot) Object.assign(p, botBrain(n++)); world.botClaims = null; for (const sp of world.players) sp.want = -1; }
 // 사람은 줄에서 마지막 사람 뒤(봇 앞)에 섬
 const humanSlot = () => world.players.filter((sp) => { const p = byId(sp.id); return p && !p.bot; }).length;
@@ -118,9 +152,12 @@ function syncBots() {
   }
   if (!bots.length) botSeq = 0;
 }
-// 동굴 바꾸기: 새 동굴에 같은 사람들을 같은 줄 순서로 다시 세움
-function setCave(id) {
-  if (!CAVES[id] || id === settings.cave) return;
+// 동굴 바꾸기: 새 동굴에 같은 사람들을 같은 줄 순서로 다시 세움. 무작위 동굴은 seed 번호의 동굴 (없으면 새 번호)
+function setCave(id, seed) {
+  if (!(id in CAVES)) return;
+  if (id !== 'random' && id === settings.cave) return;
+  if (id === 'random' && settings.cave === 'random' && seed != null && Number(seed) === rnd.seed) return;
+  if (id === 'random' && !makeRandom(seed)) id = 'floor1';
   const order = world.players.map((sp) => sp.id);
   clearResult(); run = newRun();
   settings.cave = id; world = newWorld();
@@ -131,7 +168,12 @@ function setCave(id) {
   const s = JSON.stringify(caveMsg()); for (const ws of hosts) send(ws, s);
   for (const p of players.values()) if (p.ws) { p.lastSent = ''; phoneState(p); }
   pushAll();
-  console.log(`  동굴: ${CAVES[id].name}`);
+  console.log(`  동굴: ${caveName()}`);
+}
+// 결과 화면 뒤 처음부터: 무작위 동굴을 마쳤으면 새 동굴, 실패했으면 같은 동굴을 다시
+function again() {
+  if (settings.cave === 'random' && shown && shown.ok) { setCave('random'); console.log('  층을 마쳐서 새 동굴로'); }
+  else resetAll();
 }
 // 이번 판에서 센 것 (기록용): 탐험가 id → 같이 캔 큰 보석 · 산소 구역에서 산소를 채운 횟수 · 주운 기름 항아리 · 사망했는지,
 // 승강기가 출발한 시각(동굴 시계), 조작감을 바꿨는지 · G로 옮겼는지, 기록한 결과와 그 결과 메시지에 붙일 rec
@@ -172,7 +214,7 @@ function tick() {
   if (world.ev.length) { events(world.ev); world.ev.length = 0; }
   if (wipeAt && now >= wipeAt) { wipeAt = 0; if (world.wiped) { console.log('  탐험대가 모두 쓰러짐: 처음 자리로'); resetAll(); } }
   if (resultAt && now >= resultAt) { resultAt = 0; showResult(); }
-  if (againAt && now >= againAt) { console.log('  처음부터 다시'); resetAll(); }
+  if (againAt && now >= againAt) { console.log('  처음부터 다시'); again(); }
   hostFrame();
   for (const p of players.values()) if (p.ws) phoneState(p);
 }
@@ -254,7 +296,9 @@ const PHONE_FX = { catch: 'catch', slip: 'slip', hold: 'hold', o2low: 'o2low', a
 // 결과 화면 메시지: 결과 + 사람마다 이름 · 색 · 봇인지 + 몇 초 뒤 처음부터 하는지
 function resultMsg() {
   const who = {}; for (const p of players.values()) who[p.id] = [p.name, p.color, p.bot ? 1 : 0];
-  return { t: 'result', r: shown, who, again: Math.max(0, Math.round((againAt - performance.now()) / 1000)), rec: shown && run.result === shown ? run.rec : null };
+  // next: 다음 판이 새 동굴('new')인지 같은 동굴('same')인지 (무작위 동굴만), seed: 이 동굴 번호
+  const next = settings.cave === 'random' ? (shown && shown.ok ? 'new' : 'same') : '';
+  return { t: 'result', r: shown, who, again: Math.max(0, Math.round((againAt - performance.now()) / 1000)), rec: shown && run.result === shown ? run.rec : null, next, seed: settings.cave === 'random' ? rnd.seed : 0 };
 }
 function clearResult() {
   wipeAt = 0; resultAt = 0; againAt = 0;
@@ -313,10 +357,10 @@ function hostFrame() { // 계산할 때마다 (큰 화면은 같은 컴퓨터라
   for (const ws of hosts) send(ws, s);
 }
 const PHASE = { play: 0, lift: 1, done: 2, fail: 3 };
-function caveMsg() { return { t: 'cave', id: settings.cave, cave: CAVES[settings.cave], caves: Object.keys(CAVES).map((id) => ({ id, name: CAVES[id].name })), tuneRange: S.TUNE, tuneDef: S.DEFAULTS }; }
+function caveMsg() { return { t: 'cave', id: settings.cave, cave: caveSrc(), seed: settings.cave === 'random' ? rnd.seed : 0, caves: Object.keys(CAVES).map((id) => ({ id, name: CAVE_NAMES[id] || CAVES[id].name })), tuneRange: S.TUNE, tuneDef: S.DEFAULTS }; }
 function tuneOut() { const o = {}; for (const k of Object.keys(S.TUNE)) o[k] = S.P[k]; return o; }
 function hostState() {
-  return { t: 'state', max: MAX_PLAYERS, url: joinUrl(), bots: settings.bots, cave: settings.cave, rope: !!world.rope, tune: tuneOut(), jump: S.jumpInfo(),
+  return { t: 'state', max: MAX_PLAYERS, url: joinUrl(), bots: settings.bots, cave: settings.cave, seed: settings.cave === 'random' ? rnd.seed : 0, rope: !!world.rope, tune: tuneOut(), jump: S.jumpInfo(),
     players: [...players.values()].map((p) => { const sp = S.getPlayer(world, p.id), a = recAcct(p); return { id: p.id, name: p.name, color: p.color, bot: !!p.bot, up: !!p.up, acct: p.acct, rtt: p.rtt || 0, best: sp ? sp.best : 0, title: a ? REC.shown(a) : null }; }),
     hall: REC.hall(5) };
 }
@@ -370,8 +414,9 @@ NEAR.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
 function onHost(ws, m) {
   if (m.t === 'bots') { if (Number.isInteger(m.n) && m.n >= 0 && m.n < MAX_PLAYERS) { settings.bots = m.n; syncBots(); pushAll(); } return; }
   if (m.t === 'kick') { const p = byId(m.id); if (p && !p.bot) dropPlayer(p); return; }
-  if (m.t === 'reset' || m.t === 'again') { resetAll(); return; } // 모두 처음 자리로 (1층은 처음부터) · 결과 화면의 '다시 하기'
-  if (m.t === 'cave') { if (typeof m.id === 'string') setCave(m.id); return; }
+  if (m.t === 'reset') { resetAll(); return; }  // 모두 처음 자리로 (1층은 처음부터, 같은 동굴)
+  if (m.t === 'again') { again(); return; }     // 결과 화면의 '다시 하기' (무작위 동굴을 마쳤으면 새 동굴)
+  if (m.t === 'cave') { if (typeof m.id === 'string') setCave(m.id, m.seed != null && isFinite(m.seed) ? Number(m.seed) : null); return; } // 동굴 바꾸기 · 새 무작위 동굴 · 번호로
   if (m.t === 'place') { // 시험용: 큰 화면에서 찍은 자리로 옮김. 딱 그 자리가 바위면 가까운 빈자리를 찾음. 밧줄 동굴에서는 탐험대 전체를 옮김
     const p = byId(m.id), sp = p && !p.bot ? S.getPlayer(world, p.id) : null, x = Number(m.x), y = Number(m.y);
     if (!sp || !isFinite(x) || !isFinite(y)) return;
@@ -433,7 +478,7 @@ function onPhone(ws, m) {
     if (world.cave.lift && (sp.dead || sp.stun > 0 || world.phase !== 'play')) return;
     S.respawn(world, sp); return;
   }
-  if (m.t === 'again') { if (shown && performance.now() - shownAt >= AGAIN_PHONE_MS) resetAll(); return; } // 결과 화면에서 '다시 하기'
+  if (m.t === 'again') { if (shown && performance.now() - shownAt >= AGAIN_PHONE_MS) again(); return; } // 결과 화면에서 '다시 하기'
   if (m.t === 'leave') { console.log(`  - ${p.name}`); dropPlayer(p); }
 }
 function attach(ws, p) {
@@ -465,10 +510,17 @@ const server = http.createServer((req, res) => {
     if (!isLocal(req.socket.remoteAddress)) { res.writeHead(302, { Location: '/' }); return res.end(); }
     return sendFile(res, path.join(PUBLIC_DIR, 'host.html'));
   }
+  if (p === '/edit') { // 방 조각 편집 화면 (이 컴퓨터에서만)
+    if (!isLocal(req.socket.remoteAddress)) { res.writeHead(302, { Location: '/' }); return res.end(); }
+    return sendFile(res, path.join(PUBLIC_DIR, 'edit.html'));
+  }
+  if (p === '/api/pieces') return apiPieces(req, res);
   if (p === '/favicon.ico') { res.writeHead(204); return res.end(); }
   if (p === '/sim.js') return sendFile(res, path.join(__dirname, 'sim.js')); // 큰 화면도 같은 규칙 파일로 지형을 읽음
   if (p === '/rope.js') return sendFile(res, path.join(__dirname, 'rope.js')); // (sim.js가 씀)
   if (p === '/light.js') return sendFile(res, path.join(__dirname, 'light.js')); // 등불 빛 · 그림자 계산
+  if (p === '/caveplan.js' || p === '/cavegen.js') return sendFile(res, path.join(__dirname, p.slice(1))); // 길 찾기 · 동굴 만들기 (조각 편집 화면이 씀)
+  if (p === '/pieces/floor1.js') return sendFile(res, path.join(__dirname, 'pieces', 'floor1.js'));
   if (p === '/hub.js') { // 허브 연결 스크립트 (허브 없이 켰으면 window.HUB = null)
     res.writeHead(200, { 'Content-Type': TYPES['.js'], 'Cache-Control': 'no-store' });
     if (!HUB_URL) return res.end('window.HUB = null;');
@@ -484,6 +536,33 @@ const server = http.createServer((req, res) => {
   if (!file.startsWith(PUBLIC_DIR + path.sep)) { res.writeHead(403); return res.end(); }
   sendFile(res, file);
 });
+
+// 방 조각 읽기 · 저장 (편집 화면). 저장은 이 컴퓨터에서만, pieces/custom.json에. 저장하면 다음 무작위 동굴부터 씀
+function apiPieces(req, res) {
+  const out = (code, o) => { res.writeHead(code, { 'Content-Type': TYPES['.json'], 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
+  if (!isLocal(req.socket.remoteAddress)) return out(403, { ok: false, why: '이 컴퓨터에서만 돼요' });
+  if (req.method === 'GET') return out(200, { ok: true, pieces: custom.all, used: custom.used.map((pc) => pc.id) });
+  if (req.method !== 'POST') return out(405, { ok: false });
+  let body = '', big = false;
+  req.on('data', (c) => { body += c; if (body.length > 512 * 1024) { big = true; req.destroy(); } });
+  req.on('end', () => {
+    if (big) return;
+    let j; try { j = JSON.parse(body); } catch { return out(400, { ok: false, why: '읽을 수 없는 내용' }); }
+    const list = Array.isArray(j && j.pieces) ? j.pieces : null;
+    if (!list || list.length > 200) return out(400, { ok: false, why: '조각 목록이 아니에요' });
+    const clean = [];
+    for (const pc of list) {
+      if (!pc || typeof pc.id !== 'string' || !/^[\w가-힣-]{1,40}$/.test(pc.id) || !Array.isArray(pc.rows) || pc.rows.some((r) => typeof r !== 'string')) return out(400, { ok: false, why: '조각 형식이 틀렸어요' });
+      const keep = { id: pc.id, name: String(pc.name || pc.id).slice(0, 40), tags: Array.isArray(pc.tags) ? pc.tags.filter((t) => typeof t === 'string').slice(0, 4) : ['path'], rows: pc.rows.slice(0, 40).map((r) => r.slice(0, 40)), use: pc.use !== false };
+      for (const k of ['w', 'h', 'weight']) if (Number.isFinite(pc[k])) keep[k] = pc[k];
+      for (const k of ['flow', 'rooms', 'zones', 'signs', 'noFlip']) if (pc[k] != null) keep[k] = pc[k];
+      clean.push(keep);
+    }
+    try { fs.writeFileSync(CUSTOM_FILE, JSON.stringify({ pieces: clean }, null, 1)); } catch (e) { return out(500, { ok: false, why: '저장 못 함: ' + e.message }); }
+    loadCustom();
+    out(200, { ok: true, used: custom.used.map((pc) => pc.id) });
+  });
+}
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
 wss.on('error', () => {});
@@ -530,7 +609,7 @@ server.on('error', (err) => {
 server.on('listening', () => {
   const hostUrl = `http://localhost:${port}/host`;
   console.log('');
-  console.log(`  동굴 탐험대 서버가 켜졌어요 (5단계: 밧줄 아이템 · 열쇠 수정 · 독가스, 목표는 승강기 도착) · 지금 동굴: ${CAVES[settings.cave].name}`);
+  console.log(`  동굴 탐험대 서버가 켜졌어요 (6단계: 무작위 동굴 · 동굴 번호 · 조각 편집 화면) · 지금 동굴: ${caveName()}`);
   console.log('');
   console.log(`  메인 화면 (이 컴퓨터) : ${hostUrl}`);
   console.log(`  폰 접속 주소          : ${joinUrl()}`);

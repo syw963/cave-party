@@ -481,7 +481,9 @@
     $('resMe').innerHTML = (r.ok ? '점수 <b>' + r.score + '</b> <small>(도착 ' + (r.clearPts || 0) + ' + 별 ' + (r.starPts || 0) + ' + 보석 ' + r.cart + ' + 기름 ' + r.oilPts + ')</small>' : '잃은 보석 <b>' + (r.lost + r.cartLost) + '</b>') +
       (mine ? '<br>내가 캔 보석 <b>' + mine.mined + '</b> · 일으킴 <b>' + mine.revives + '</b> · 떨어짐 <b>' + mine.falls + '</b>' : '');
     resAt = performance.now(); resAgain = resAt + (m.again != null ? m.again : 30) * 1000;
-    var tickRes = function () { var now = performance.now(), wait = Math.max(0, Math.ceil((resAgain - now) / 1000)); $('resBtn').disabled = now - resAt < 4000; $('resWait').textContent = wait + '초 뒤 처음부터 · 큰 화면에서 결과를 보세요'; };
+    $('resBtn').textContent = m.next === 'new' ? '새 동굴로' : '다시 하기'; // (무작위 동굴: 마치면 새 동굴, 실패하면 같은 동굴)
+    var nextTxt = m.next === 'new' ? '초 뒤 새 동굴로' : m.next === 'same' ? '초 뒤 같은 동굴(' + m.seed + '번)을 처음부터' : '초 뒤 처음부터';
+    var tickRes = function () { var now = performance.now(), wait = Math.max(0, Math.ceil((resAgain - now) / 1000)); $('resBtn').disabled = now - resAt < 4000; $('resWait').textContent = wait + nextTxt + ' · 큰 화면에서 결과를 보세요'; };
     tickRes(); resTimer = setInterval(tickRes, 250);
     vibe(r.ok ? [60, 40, 60, 40, 200] : [300, 100, 300]);
     resRec(m);
