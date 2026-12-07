@@ -18,7 +18,7 @@
 //             hook(갈고리 던짐) · hookCatch(고리에 걸림) · hookMiss(빗나감) · shield(방패 듦, e.on 0이면 내림) · shieldBlock(방패에 막힘)
 //   2층       crumbleWarn(바닥에 금이 감) · crumble(바닥이 꺼짐) · bats(박쥐 떼 날갯짓, e.k2 세기 0~1) · batSteal(보석을 채 감) · batScatter(빛에 흩어짐) · bubble · splash(e.v)
 //   3층       lavaWarn(틈이 붉어짐) · lava(불기둥) · lavaHit(용암에 닿음) · lavaBubble
-//   5단계     coil · tie · untie(e.why) · ropeWarn · plate(e.n · e.need) · door (아래 EV 표에 이미 있음)
+//   5단계     coil · tie · untie(e.why) · ropeWarn · plate(e.n · e.need) · door(e.lock) · key · gas · thin (아래 EV 표에 이미 있음)
 //   붕괴      collapse(붕괴 시작, 자리 없음) · debris(붕괴 구역 끝에서 돌무더기, 0.3초쯤마다)
 //   층 · 투표 voteOpen · voteTick(e.left 남은 초) · vote(누가 누름, e.down 1/0) · voteEnd(e.down 1/0) · floor(새 층 도착, e.n) · tool(대기실에서 도구 고름, e.tool 'pick'|'lamp'|'hook'|'shield') · count(e.n 3·2·1·0)
 // 붕괴 음악은 frame({ collapse: true })로 켜요.
@@ -72,6 +72,10 @@ const EV = {
   ropeWarn: (p) => call(fx2, 'voteTick', p, 0.85),                                // 밧줄 10초 남음
   plate: (p, e) => (e.n > 0 ? call(fx, 'liftIn', p, e.n, e.need) : null),          // 발판을 밟음 (e.n / e.need)
   door: (p) => call(fx2, 'rockBreak', p),                                          // 문이 열림
+  // 5단계 목표 바꾸기: 열쇠 수정 · 잠긴 쇠창살 · 독가스 · 숨 가쁜 구역 (잠긴 쇠창살이 열릴 때는 위 door, e.lock 1)
+  key: (p) => call(fx, 'gemBig', p),                                              // 열쇠 수정을 주움
+  gas: (p) => { call(fx2, 'bubble', p); call(fx2, 'bubble', p); },                // 독가스 굴에 들어섬 (보글보글)
+  thin: (p) => call(fx, 'heartbeat', p, 0.35),                                    // 숨 가쁜 구역에 들어섬 (두근)
   // 나중 단계 (위 머리 주석의 이름)
   mineRock: (p) => call(fx2, 'pickSwing', p),
   rockBreak: (p) => call(fx2, 'rockBreak', p),

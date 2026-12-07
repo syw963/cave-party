@@ -1306,6 +1306,7 @@
   // 기름 항아리 모습: 가져간 것의 번호를 비트로 (0번이 1)
   function takenMask(list) { let m = 0; for (let i = 0; i < list.length && i < 30; i++) if (list[i].taken) m |= 1 << i; return m; }
   function jarMask(w) { return takenMask(w.jars); }
+  function keyMask(w) { return takenMask(w.keys); } // 열쇠 수정: 누가 주운 것
   // 보석은 많아서 30개씩 끊어 여러 수로: [0~29번, 30~59번, ...]
   function gemMask(w) { const out = []; for (let i = 0; i < w.gems.length; i += 30) { let m = 0; for (let k = 0; k < 30 && i + k < w.gems.length; k++) if (w.gems[i + k].taken) m |= 1 << k; out.push(m); } return out; }
   // 캐는 중인 보석: [번호, 0~100, 옆에 선 사람 수]
@@ -1328,7 +1329,7 @@
   function doorMask(w) { let m = 0; for (let i = 0; i < w.doors.length && i < 30; i++) if (w.doors[i].open) m |= 1 << i; return m; }
   function plateSnap(w) { return w.doors.map((d) => d.n); }
 
-  return { P, D, DEFAULTS, TUNE, T, tune, tuneReset, jumpInfo, parseCave, tileAt, solid, thin, stand, fits, support, createWorld, addPlayer, removePlayer, getPlayer, respawn, place, moveTo, setInput, pressJump, step, snapshot, ropeSnap, jarMask, resetFloor, resetRun, lampR, limitOf, supportRope, waist,
+  return { P, D, DEFAULTS, TUNE, T, tune, tuneReset, jumpInfo, parseCave, tileAt, solid, thin, stand, fits, support, createWorld, addPlayer, removePlayer, getPlayer, respawn, place, moveTo, setInput, pressJump, step, snapshot, ropeSnap, jarMask, keyMask, resetFloor, resetRun, lampR, limitOf, supportRope, waist,
     gemMask, gemProg, looseSnap, rockSnap, gemTotal, mult, reach,
     useRope, tieTarget, untie, untieAll, chains, roomAt, zoneAt, joinNear, rejoin, canRejoin, ropeTimes, boxSnap, doorMask, plateSnap, setDoor, shutDoors };
 });

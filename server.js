@@ -3,8 +3,9 @@
 // - 폰: http://<컴퓨터 주소>:PORT/  (터치만 쓰니까 웹소켓으로 주고받음. HTTPS 경고 없음)
 // - 판정은 전부 서버가 함. 폰은 스틱 방향과 '점프를 눌렀다'만 보냄. 규칙 · 물리 숫자는 sim.js에 모여 있어요.
 // 지금은 5단계: 수정 동굴 1층을 처음부터 끝까지 해요. 평소에는 줄 없이 흩어져 다니고, 밧줄 방 입구의 상자에서 밧줄을 집어
-// 폰의 밧줄 버튼으로 가까운 동료와 40초 동안 묶여 밧줄 방(내려가기 · 틈 건너기 · 구덩이 보물)을 건너요. 벽의 보석을 캐고(큰 보석은 둘이),
-// 떨어지는 돌을 피하고, 모두 승강기에 타면 층을 마치고 결과 화면이 나와요.
+// 폰의 밧줄 버튼으로 가까운 동료와 40초 동안 묶여 밧줄 방(내려가기 · 틈 건너기 · 구덩이)을 건너요. 목표는 모두 승강기까지 도착하는 것:
+// 구덩이 밑 · 독가스 굴 끝의 열쇠 수정을 가져와야 잠긴 쇠창살이 열리고, 독가스 굴 · 숨 가쁜 구역에서는 산소가 빨리 줄어요.
+// 보석은 덤(캐면 점수에 더해짐, 큰 보석은 둘이). 떨어지는 돌을 피하고, 모두 승강기에 타면 층을 마치고 결과 화면이 나와요.
 // 모두 쓰러지면 실패(캔 보석을 잃음). 결과가 나오고 30초 뒤(또는 '다시 하기') 처음부터 다시 해요.
 // 최대 4명. 큰 화면은 사람마다 자기 화면을 하나씩 보여 줘요 (1명이면 통째로, 2명이면 좌우 반, 3~4명이면 4분할).
 // 처음 켤 때의 동굴은 CAVE=rope (밧줄 연습 동굴) · CAVE=test (걷기 시험 동굴)로 바꿀 수 있어요 (기본은 1층).
@@ -235,7 +236,8 @@ function events(list) {
     else if (e.k === 'tie' || e.k === 'untie' || e.k === 'ropeWarn') { // 밧줄: 묶인 두 사람의 폰에
       for (const id of e.k === 'tie' ? [e.id, e.to] : [e.a, e.b]) { const q = byId(id); if (q && q.ws) send(q.ws, { t: 'fx', k: e.k, why: e.why || '' }); }
     }
-    else if (e.k === 'door') { for (const q of players.values()) if (q.ws) send(q.ws, { t: 'fx', k: 'door' }); console.log('  둘이 누르는 문이 열림'); }
+    else if (e.k === 'door') { for (const q of players.values()) if (q.ws) send(q.ws, { t: 'fx', k: 'door', lock: e.lock ? 1 : 0 }); console.log(e.lock ? '  잠긴 쇠창살이 열림' : '  둘이 누르는 문이 열림'); }
+    else if (e.k === 'key') { for (const q of players.values()) if (q.ws) send(q.ws, { t: 'fx', k: 'key', me: q.id === e.id ? 1 : 0, by: p ? p.name : '' }); if (p) console.log(`  ${p.name}: 열쇠 수정을 주움`); }
     else if (PHONE_FX[e.k]) { if (p && p.ws) send(p.ws, { t: 'fx', k: PHONE_FX[e.k] }); }
     else if (e.k === 'flag') {
       if (p && p.ws) send(p.ws, { t: 'fx', k: 'flag' });
@@ -246,9 +248,9 @@ function events(list) {
   if (hosts.size) { const s = JSON.stringify({ t: 'ev', e: list }); for (const ws of hosts) send(ws, s); }
 }
 // 폰을 떨게 할 일 (밧줄): 줄에 걸려 멈춤, 버티다 끌려가기 시작. 밧줄 아이템: 밧줄을 집음 (묶임 · 풀림 · 10초 남음은 위에서 두 사람에게)
-// 산소: 얼마 안 남음, 산소 구역에서 가득 참. 기름 항아리를 주움 (기름이 얼마 안 남음 · 바닥남은 모든 폰에)
+// 산소: 얼마 안 남음, 산소 구역에서 가득 참, 독가스 · 숨 가쁜 구역에 들어섬. 기름 항아리를 주움 (기름이 얼마 안 남음 · 바닥남은 모든 폰에)
 // 보석: 캔 사람에게(위에서), 흘린 보석을 주운 사람에게
-const PHONE_FX = { catch: 'catch', slip: 'slip', hold: 'hold', o2low: 'o2low', air: 'air', jar: 'jar', pick: 'pick', coil: 'coil', rejoin: 'rejoin' };
+const PHONE_FX = { catch: 'catch', slip: 'slip', hold: 'hold', o2low: 'o2low', air: 'air', jar: 'jar', pick: 'pick', coil: 'coil', rejoin: 'rejoin', gas: 'gas', thin: 'thin' };
 // 결과 화면 메시지: 결과 + 사람마다 이름 · 색 · 봇인지 + 몇 초 뒤 처음부터 하는지
 function resultMsg() {
   const who = {}; for (const p of players.values()) who[p.id] = [p.name, p.color, p.bot ? 1 : 0];
@@ -302,6 +304,7 @@ function hostFrame() { // 계산할 때마다 (큰 화면은 같은 컴퓨터라
   if (!world.rope && world.ropes.length) m.rt = S.ropeTimes(world); // 밧줄 아이템: 줄마다 남은 시간
   if (world.boxes.length) m.bx = S.boxSnap(world);                   // 상자마다 남은 밧줄
   if (world.doors.length) { m.dr = S.doorMask(world); m.pl = S.plateSnap(world); } // 열린 문, 문마다 밟힌 발판 수
+  if (world.keys.length) m.ky = S.keyMask(world);                        // 주운 열쇠 수정
   if (world.gems.length) { m.g = S.gemMask(world); m.gp = S.gemProg(world); }
   if (world.loose.length) m.lg = S.looseSnap(world);
   if (world.rocks.length) m.rk = S.rockSnap(world);
@@ -354,6 +357,8 @@ function phoneState(p) {
     m.mine = g ? (sp.mineAlone ? 2 : 1) : 0; m.mp = g ? Math.round(g.prog * 20) * 5 : 0;
     m.lin = sp.inLift ? 1 : 0; m.ln = world.liftIn; m.lnd = world.liftNeed;
   }
+  if (sp.zone && !sp.dead) { m.zn = sp.zone; m.zr = sp.zone === 2 ? S.P.GAS_RATE : S.P.THIN_RATE; } // 독가스(2) · 숨 가쁜 구역(1): 산소가 몇 배로 빨리 주는지
+  if (world.keys.length) { m.ky = world.keys.filter((k) => k.taken).length; m.kyn = world.keys.length; }
   const s = JSON.stringify(m);
   if (s !== p.lastSent) { p.lastSent = s; send(p.ws, s); }
 }
@@ -525,7 +530,7 @@ server.on('error', (err) => {
 server.on('listening', () => {
   const hostUrl = `http://localhost:${port}/host`;
   console.log('');
-  console.log(`  동굴 탐험대 서버가 켜졌어요 (5단계: 흩어져 다니다 밧줄 방에서 밧줄로 묶이기) · 지금 동굴: ${CAVES[settings.cave].name}`);
+  console.log(`  동굴 탐험대 서버가 켜졌어요 (5단계: 밧줄 아이템 · 열쇠 수정 · 독가스, 목표는 승강기 도착) · 지금 동굴: ${CAVES[settings.cave].name}`);
   console.log('');
   console.log(`  메인 화면 (이 컴퓨터) : ${hostUrl}`);
   console.log(`  폰 접속 주소          : ${joinUrl()}`);
