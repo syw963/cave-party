@@ -169,7 +169,7 @@
       else if (m.k === 'die') { flash('#40465a'); vibe([400, 100, 400]); }
       else if (m.k === 'wipe') { flash('#ff4d5e'); vibe([300, 80, 300]); }
       else if (m.k === 'o2low') { flash('#ff4d5e'); vibe([90, 70, 90, 70, 90]); }
-      else if (m.k === 'tank') { flash('#5fd3ff'); vibe([30, 30, 60]); }
+      else if (m.k === 'air') { flash('#5fd3ff'); vibe([30, 30, 60]); }
       else if (m.k === 'share') { flash('#bff6ff'); vibe(60); }
       else if (m.k === 'jar') { flash('#ffb347'); vibe([30, 30, 60]); }
       else if (m.k === 'oillow') { flash('#ffb347'); vibe([90, 70, 90]); }
@@ -232,7 +232,7 @@
     else if (st.wiped) over = ['모두 쓰러졌어요', st.lift ? '이 층은 실패예요 · 곧 결과가 나와요' : '곧 모두 처음 자리로 돌아가요'];
     else if (st.dead) over = ['사망', st.lift ? '동료들이 승강기를 타면 다음 층에서 다시 살아나요' : st.rope ? '큰 화면에서 모두 처음 자리로 돌아가면 다시 살아나요' : '처음 자리로를 누르면 다시 살아나요'];
     else if (st.stun) { over = ['기절!', st.rev ? '동료가 일으켜 주고 있어요' : '동료를 기다리세요 · ' + st.stun + '초 안에 아무도 안 오면 사망']; }
-    else if (st.low) { s = '산소 ' + st.o2 + '초! 산소통을 찾아요'; warn = true; }
+    else if (st.low) { s = '산소 ' + st.o2 + '초! 산소 구역(O₂)을 찾아요'; warn = true; }
     else if (st.oilLow && st.oil > 0) { s = '기름 ' + st.oil + '초 남음!'; warn = true; }
     else if (st.oilLow) { s = '기름 바닥! 등불이 작아요'; warn = true; }
     else if (st.slip) { s = '끌려가요! 뒤에서 같이 잡아 주세요'; warn = true; }

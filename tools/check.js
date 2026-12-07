@@ -227,25 +227,17 @@ console.log('\n산소');
   ok(!(A.stun > 0) && near(A.o2, B.o2, 0.05) && near(A.o2 + B.o2, 40, 0.01) && by && by.o2 > 0, '산소가 떨어져 쓰러진 동료를 일으키면 내 산소를 반 나눠 줌', `둘 다 ${A.o2.toFixed(1)}초`);
 }
 {
-  const rows = flat(30); rows[7] = '#S    O     O' + rows[7].slice(13);
-  const w = S.createWorld({ rows, tankBack: 5 }); const p = S.addPlayer(w, 1); w.ev.length = 0;
-  p.go = true; p.o2 = 10; S.setInput(p, 1, 0); run(w, 1.2);
-  ok(near(p.o2, 10 - 1.2 + S.P.O2_TANK, 0.05) && w.tanks[0].taken && evs(w, 'tank') === 1, '산소통에 닿으면 산소가 차오름', `${p.o2.toFixed(1)}초`);
-  S.respawn(w, p); p.go = true; S.setInput(p, 1, 0); run(w, 2.5);
-  ok(!w.tanks[1].taken, '산소가 거의 가득 찼으면 산소통을 남겨 둠 (동료 몫)');
-  run(w, 4);
-  ok(!w.tanks[0].taken && evs(w, 'tankBack') === 1, '시험 동굴에서는 가져간 산소통이 정해진 시간 뒤 다시 생김');
-}
-{
-  // 사람은 절반 넘게 남았어도 주움. 봇(spare)은 절반 넘게 남았으면 사람 몫으로 남겨 둠
+  // 산소 구역: 들어서면 가득 참. 없어지지 않아서 몇 번이든. 서 있는 동안은 줄지 않고, 알림은 들어설 때 한 번
   const rows = flat(30); rows[7] = '#S    O' + rows[7].slice(7);
-  const w = S.createWorld({ rows }); const p = S.addPlayer(w, 1);
-  p.go = true; p.o2 = 70; S.setInput(p, 1, 0); run(w, 1.2);
-  ok(w.tanks[0].taken && p.o2 > S.P.O2_MAX - 2 && p.o2 <= S.P.O2_MAX, '사람은 산소가 절반 넘게 남았어도 산소통을 주움 (가득까지만 참)', `70초 → ${p.o2.toFixed(0)}초`);
-  const w2 = S.createWorld({ rows }); const b = S.addPlayer(w2, 1); b.spare = true;
-  b.go = true; b.o2 = 70; S.setInput(b, 1, 0); run(w2, 1.2); const kept = !w2.tanks[0].taken;
-  b.o2 = S.P.O2_MAX * S.P.O2_SPARE - 1; S.setInput(b, -1, 0); run(w2, 0.4);
-  ok(kept && w2.tanks[0].taken, `봇은 산소가 절반(${S.P.O2_MAX * S.P.O2_SPARE}초) 넘게 남았으면 사람 몫으로 남기고, 그 아래면 주움`);
+  const w = S.createWorld({ rows }); const p = S.addPlayer(w, 1); w.ev.length = 0;
+  p.go = true; p.o2 = 10; S.setInput(p, 1, 0); run(w, 1.2);
+  ok(near(p.o2, S.P.O2_MAX, 0.01) && evs(w, 'air') === 1 && !p.low, '산소 구역에 들어서면 산소가 가득 참', `10초 → ${p.o2.toFixed(0)}초`);
+  run(w, 1.5); const out = p.o2; p.o2 = 20; S.setInput(p, -1, 0); run(w, 1.5);
+  ok(out < S.P.O2_MAX && near(p.o2, S.P.O2_MAX, 0.01) && evs(w, 'air') === 2, '산소 구역은 없어지지 않아서 다시 지나가도 또 가득 참');
+  S.setInput(p, 0, 0); run(w, 3);
+  ok(near(p.o2, S.P.O2_MAX, 0.01) && evs(w, 'air') === 2, '산소 구역 안에 서 있으면 산소가 줄지 않고, 알림은 들어설 때 한 번');
+  const q = S.addPlayer(w, 2); S.place(w, q, 6.5, 8); q.o2 = 30; q.dead = true; run(w, 0.5);
+  ok(q.o2 === 30, '사망한 사람은 산소 구역에서도 채워지지 않음');
 }
 
 console.log('\n등불 기름');
@@ -575,7 +567,7 @@ console.log('\n1층 끝까지 가기 (봇, 낙석 켬)');
 {
   let all = true; const times = [], gems = [];
   for (const n of [2, 3, 4]) for (const seed of [1, 5, 9]) {
-    const w = S.createWorld(Floor1, { rope: true, seed }), ps = []; for (let i = 0; i < n; i++) { const p = S.addPlayer(w, i + 1); p.spare = true; ps.push(p); } // (봇은 서버에서처럼 spare)
+    const w = S.createWorld(Floor1, { rope: true, seed }), ps = []; for (let i = 0; i < n; i++) ps.push(S.addPlayer(w, i + 1));
     const lead = Pilot.createPilot(Pilot.FLOOR1_ROUTE), fol = ps.map(() => Pilot.createFollower());
     let t = 0, rocks = 0;
     for (; t < 200 && w.phase !== 'done' && w.phase !== 'fail' && !lead.failed; t += H) {
@@ -591,7 +583,7 @@ console.log('\n1층 끝까지 가기 (봇, 낙석 켬)');
 }
 {
   // 가는 도중에 맨 앞사람이 나가면 다음 봇이 가장 가까운 데부터 이어서 길잡이
-  const n = 3, w = S.createWorld(Floor1, { rope: true, seed: 3 }), ps = []; for (let i = 0; i < n; i++) { const p = S.addPlayer(w, i + 1); p.spare = true; ps.push(p); }
+  const n = 3, w = S.createWorld(Floor1, { rope: true, seed: 3 }), ps = []; for (let i = 0; i < n; i++) ps.push(S.addPlayer(w, i + 1));
   const brains = ps.map(() => ({ pilot: Pilot.createPilot(Pilot.FLOOR1_ROUTE), fol: Pilot.createFollower(), lead: false }));
   let t = 0;
   for (; t < 220 && w.phase !== 'done' && w.phase !== 'fail'; t += H) {
@@ -653,7 +645,7 @@ console.log('\n1층에서 마구 누르기 (보석 · 낙석 · 승강기 포함
 console.log('\n마구 누르기');
 {
   const games = Number(process.argv[2]) || 200, SEC = 60;
-  let bad = null, steps = 0; const count = { jump: 0, land: 0, stun: 0, wake: 0, die: 0, wipe: 0, tank: 0, grab: 0, top: 0, ledge: 0, bump: 0, drop: 0, flag: 0 };
+  let bad = null, steps = 0; const count = { jump: 0, land: 0, stun: 0, wake: 0, die: 0, wipe: 0, air: 0, grab: 0, top: 0, ledge: 0, bump: 0, drop: 0, flag: 0 };
   const seen = new Set(), NP = 4;
   // 기절 · 사망 · 산소도 판마다 일어나게 시간을 줄여서 돌림 (끝나면 원래대로)
   const keep = { DIE_T: S.P.DIE_T, O2_MAX: S.P.O2_MAX }; S.P.DIE_T = 8; S.P.O2_MAX = 25;

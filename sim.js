@@ -55,10 +55,10 @@
     GRAB_STEEP: 0.6,   // 줄이 이보다 가파르게 위로 가면 스틱을 위로 밀어 줄을 잡을 수 있음 (위쪽 성분)
     // ---- 산소 ----
     O2_MAX: 90,        // 산소가 가득 찼을 때 버티는 시간 (초). 처음 움직인 순간부터 줄고, 다 쓰면 숨이 막혀 쓰러짐 (기절과 같음)
-    O2_TANK: 45,       // 산소통 하나로 채우는 양 (초)
+    AIR_W: 3,          // 산소 구역(지도 글자 O)의 너비 (m). 이 안에 들어서면 산소가 가득 참. 몇 번이든 (없어지지 않음)
+    AIR_H: 2.5,        // 산소 구역의 높이 (바닥에서 m)
     O2_LOW: 20,        // 이만큼 남으면 폰과 큰 화면이 알려 줌
     O2_SHARE: 0.5,     // 산소가 떨어져 쓰러진 동료를 일으키면 일으킨 사람의 산소를 이만큼 나눠 줌
-    O2_SPARE: 0.5,     // 봇(spare)은 산소가 가득의 이 비율보다 많이 남았으면 산소통을 사람 동료 몫으로 남겨 둠. 사람은 거의 가득일 때만 남김
     // ---- 등불 기름 (3단계). 탐험대가 함께 씀 ----
     OIL_MAX: 180,      // 층마다 처음 기름 (초). 누구든 처음 움직인 순간부터 줆
     OIL_JAR: 20,       // 기름 항아리 하나로 늘어나는 양 (초)
@@ -89,7 +89,7 @@
     WALK: [3, 8, 0.1], JUMP_H: [1.1, 1.9, 0.05], JUMP_T: [0.2, 0.5, 0.01], FALL_G: [20, 70, 1],
     COYOTE: [0, 0.3, 0.01], BUFFER: [0, 0.3, 0.01], LEDGE: [0, 0.45, 0.05], AIR_ACC: [10, 80, 1], CLIMB: [2, 5, 0.1],
     ROPE_LEN: [3, 8, 0.5], HOLD: [1, 3, 1], HAUL: [0.2, 1, 0.05], SWING: [0, 30, 1],
-    STUN_FALL: [2, 6, 0.5], DIE_T: [10, 120, 5], O2_MAX: [30, 300, 10], O2_TANK: [10, 120, 5],
+    STUN_FALL: [2, 6, 0.5], DIE_T: [10, 120, 5], O2_MAX: [30, 300, 10],
     OIL_MAX: [30, 600, 10], OIL_JAR: [5, 60, 5], LAMP_MAX: [3, 10, 0.5], LAMP_MIN: [1, 4, 0.5],
     GEM_T: [0.2, 3, 0.1], GEM_BIG_T: [0.5, 5, 0.1], ROCK_EVERY: [3, 60, 1], ROCK_WARN: [0.3, 2, 0.1],
   };
@@ -119,7 +119,7 @@
   // 글자 지도(testcave.js 맨 위 설명)를 읽어 칸 배열로 바꿈
   function parseCave(src) {
     const rows = src.rows, h = rows.length, w = rows[0].length;
-    const tiles = new Uint8Array(w * h), spawns = [], flags = [], signs = [], tanks = [], jars = [], gemAt = [], rockSpots = [], liftAt = [];
+    const tiles = new Uint8Array(w * h), spawns = [], flags = [], signs = [], airs = [], jars = [], gemAt = [], rockSpots = [], liftAt = [];
     for (let y = 0; y < h; y++) {
       if (rows[y].length !== w) throw new Error('동굴 지도의 ' + y + '번째 줄 길이가 달라요');
       for (let x = 0; x < w; x++) {
@@ -129,7 +129,7 @@
         else if (ch === '=') tiles[y * w + x] = T.PLANK;
         else if (ch === 'S') spawns.push({ x: x + 0.5, y: y + 1 });
         else if (ch === 'F') flags.push({ x: x + 0.5, y: y + 1 });
-        else if (ch === 'O') tanks.push({ x: x + 0.5, y: y + 1 });
+        else if (ch === 'O') airs.push({ x: x + 0.5, y: y + 1 });
         else if (ch === 'J') jars.push({ x: x + 0.5, y: y + 1 });
         else if (ch === '*' || ch === '@') gemAt.push({ cx: x, cy: y, big: ch === '@' });
         else if (ch === '!') rockSpots.push({ cx: x, cy: y });
@@ -138,7 +138,7 @@
       }
     }
     if (!spawns.length) spawns.push({ x: 1.5, y: 2 });
-    const c = { name: src.name || '', w, h, tiles, spawns, flags, signs, tanks, jars, tankBack: src.tankBack || 0, jarBack: src.jarBack || 0,
+    const c = { name: src.name || '', w, h, tiles, spawns, flags, signs, airs, jars, jarBack: src.jarBack || 0,
       floor: src.floor || 0, gems: [], rockSpots: [], lift: null };
     // 보석: 옆 칸이 바위면 그 벽에, 아니면 바닥 · 천장에 박힌 자리 (캐는 거리도 이 자리로 잼)
     for (const g of gemAt) {
@@ -177,9 +177,9 @@
   }
 
   // opts.rope: 모두를 들어온 순서대로 밧줄 한 줄로 이음
-  // tanks: 산소통 (taken: 누가 가져감, back: 다시 생기기까지 남은 시간. 시험 동굴은 cave.tankBack초 뒤 다시 생김)
+  // cave.airs: 산소 구역 (x: 가운데, y: 바닥 높이). 없어지지 않아서 world에 따로 상태가 없음
   // wiped: 탐험대가 모두 쓰러짐 (서버가 잠깐 뒤 모두 처음 자리로 돌림)
-  // oil: 탐험대가 함께 쓰는 등불 기름 (초). jars: 기름 항아리 (산소통과 같은 모양). oilLow · oilOut: 알렸는지
+  // oil: 탐험대가 함께 쓰는 등불 기름 (초). jars: 기름 항아리 (taken: 누가 가져감, back: 다시 생기기까지 남은 시간). oilLow · oilOut: 알렸는지
   // 층(4단계): phase 'play' 하는 중 → 'lift' 모두 승강기에 타서 내려가는 중 → 'done' 층을 마침. 모두 쓰러지면 'fail'
   //   (승강기가 없는 연습 동굴은 늘 'play'이고, 모두 쓰러지면 예전처럼 wiped만 켜짐)
   // gems: 보석 (taken: 캠, prog: 캐는 중 0~1). bag: 이번 층에서 캔 보석 값 (승강기에 타면 cart로 옮겨 실음)
@@ -188,7 +188,7 @@
   function createWorld(caveSrc, opts) {
     const cave = parseCave(caveSrc);
     const w = { cave, t: 0, players: [], ev: [], rope: !!(opts && opts.rope), ropes: [], wiped: false,
-      tanks: cave.tanks.map((t) => ({ x: t.x, y: t.y, taken: false, back: 0 })), jars: cave.jars.map((t) => ({ x: t.x, y: t.y, taken: false, back: 0 })), oil: 0, oilLow: false, oilOut: false,
+      jars: cave.jars.map((t) => ({ x: t.x, y: t.y, taken: false, back: 0 })), oil: 0, oilLow: false, oilOut: false,
       gems: cave.gems.map((g) => ({ x: g.x, y: g.y, big: g.big, taken: false, prog: 0, n: 0 })), loose: [], looseId: 1, rocks: [], rockId: 1, rockT: 0,
       phase: 'play', bag: 0, cart: 0, carried: 0, liftWait: 0, liftT: 0, liftIn: 0, liftNeed: 0, goT: -1, mined: { small: 0, big: 0 }, result: null,
       rnd: rng((opts && opts.seed) || 12345) };
@@ -197,10 +197,9 @@
   }
   // 씨앗이 있는 난수 (0 ~ 1)
   function rng(seed) { let s = seed | 0; return () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-  function resetTanks(w) { for (const t of w.tanks) { t.taken = false; t.back = 0; } }
-  // 층을 처음부터: 산소통 · 기름 항아리 · 보석을 다시 놓고 기름을 가득 채움
+  // 층을 처음부터: 기름 항아리 · 보석을 다시 놓고 기름을 가득 채움
   function resetFloor(w) {
-    resetTanks(w); for (const j of w.jars) { j.taken = false; j.back = 0; }
+    for (const j of w.jars) { j.taken = false; j.back = 0; }
     w.oil = P.OIL_MAX; w.oilLow = false; w.oilOut = false;
     for (const g of w.gems) { g.taken = false; g.prog = 0; g.n = 0; }
     w.loose = []; w.rocks = []; w.rockT = P.ROCK_EVERY; w.goT = -1;
@@ -235,7 +234,7 @@
       rescuer: 0,      // 지금 일으켜 주는 동료 (그동안은 사망까지 남은 시간이 멈춤)
       dead: false,     // 사망: 줄에서 빠지고 움직이지 못함. 처음 자리로 돌아가야 다시 살아남
       o2: 0, go: false, low: false, // 남은 산소(초), 처음 움직였는지 (그때부터 산소가 줆), 산소가 얼마 안 남았다고 알렸는지
-      spare: false,    // 봇: 산소가 넉넉하면(O2_SPARE) 산소통을 동료 몫으로 남겨 둠 (서버가 봇 자리에 켬)
+      air: -1,         // 지금 서 있는 산소 구역 번호 (-1: 밖). 들어설 때 한 번만 알리려고
       coyote: 0, buf: 0, regrab: 0, dropT: 0, dropRow: -1, downHold: 0,
       fallFrom: 0,     // 마지막으로 딛고 있던 높이 (낙하 높이를 재는 기준)
       ix: 0, iy: 0,    // 스틱 (-1 ~ 1, 위가 -)
@@ -980,19 +979,16 @@
       if (p.o2 <= P.O2_LOW && !p.low) { p.low = true; w.ev.push({ k: 'o2low', id: p.id }); }
       if (p.o2 <= 0) { w.ev.push({ k: 'stun', id: p.id, o2: 1 }); faint(w, p); p.vx *= 0.3; }
     }
-    // 산소통: 닿으면 가져감. 산소가 거의 가득 찬 사람(통의 1/4도 안 빔)은 동료 몫으로 남겨 둠.
-    // 봇은 절반(O2_SPARE) 넘게 남았으면 남겨 둠 (봇이 앞에서 다 가져가 사람 · 뒤쪽 봇이 모자라지 않게)
-    for (let i = 0; i < w.tanks.length; i++) {
-      const t = w.tanks[i];
-      if (t.taken) { if (t.back > 0) { t.back -= h; if (t.back <= 0) { t.taken = false; w.ev.push({ k: 'tankBack', i }); } } continue; }
-      for (const p of w.players) {
-        if (down(p) || P.O2_MAX - p.o2 < P.O2_TANK * 0.25 || (p.spare && p.o2 > P.O2_MAX * P.O2_SPARE) || Math.abs(p.x - t.x) > 0.6 || p.y < t.y - 1.3 || p.y > t.y + 0.4) continue;
-        const add = Math.min(P.O2_TANK, P.O2_MAX - p.o2);
-        p.o2 += add; if (p.o2 > P.O2_LOW) p.low = false;
-        t.taken = true; t.back = c.tankBack;
-        w.ev.push({ k: 'tank', id: p.id, i, add: Math.round(add) });
-        break;
+    // 산소 구역: 안에 들어서면 산소가 가득 참. 없어지지 않아서 몇 번이든, 누구든 (사망한 사람만 빼고). 들어설 때 한 번 알림
+    for (const p of w.players) {
+      let at = -1;
+      if (!p.dead) for (let i = 0; i < c.airs.length; i++) { const a = c.airs[i]; if (Math.abs(p.x - a.x) <= P.AIR_W / 2 && p.y <= a.y + 0.4 && p.y >= a.y - P.AIR_H) { at = i; break; } }
+      if (at >= 0) {
+        const add = P.O2_MAX - p.o2;
+        if (p.air !== at && add > 3) w.ev.push({ k: 'air', id: p.id, i: at, add: Math.round(add) });
+        p.o2 = P.O2_MAX; p.low = false;
       }
+      p.air = at;
     }
     // 등불 기름: 누구든 처음 움직인 뒤로 줄어듦 (움직일 수 있는 사람이 아무도 없으면 멈춤: 모두 도착 · 쓰러짐 · 끊김)
     // 바닥나도 등불은 꺼지지 않고 가장 작아짐 (붕괴는 7단계)
@@ -1052,9 +1048,8 @@
       p.stun > 0 ? Math.round(p.stun * 10) / 10 : 0, p.stun > 0 ? Math.round(p.revive / P.REVIVE * 100) / 100 : 0,
       p.slip ? 1 : Math.round(Math.min(1, p.strain / P.SLIP_T) * 100) / 100, Math.round(p.o2 * 10) / 10]);
   }
-  // 산소통 · 기름 항아리 모습: 가져간 것의 번호를 비트로 (0번이 1)
+  // 기름 항아리 모습: 가져간 것의 번호를 비트로 (0번이 1)
   function takenMask(list) { let m = 0; for (let i = 0; i < list.length && i < 30; i++) if (list[i].taken) m |= 1 << i; return m; }
-  function tankMask(w) { return takenMask(w.tanks); }
   function jarMask(w) { return takenMask(w.jars); }
   // 보석은 많아서 30개씩 끊어 여러 수로: [0~29번, 30~59번, ...]
   function gemMask(w) { const out = []; for (let i = 0; i < w.gems.length; i += 30) { let m = 0; for (let k = 0; k < 30 && i + k < w.gems.length; k++) if (w.gems[i + k].taken) m |= 1 << k; out.push(m); } return out; }
@@ -1072,6 +1067,6 @@
     });
   }
 
-  return { P, D, DEFAULTS, TUNE, T, tune, tuneReset, jumpInfo, parseCave, tileAt, solid, thin, stand, fits, support, createWorld, addPlayer, removePlayer, getPlayer, respawn, place, moveTo, setInput, pressJump, step, snapshot, ropeSnap, tankMask, jarMask, resetTanks, resetFloor, resetRun, lampR, limitOf, supportRope, waist,
+  return { P, D, DEFAULTS, TUNE, T, tune, tuneReset, jumpInfo, parseCave, tileAt, solid, thin, stand, fits, support, createWorld, addPlayer, removePlayer, getPlayer, respawn, place, moveTo, setInput, pressJump, step, snapshot, ropeSnap, jarMask, resetFloor, resetRun, lampR, limitOf, supportRope, waist,
     gemMask, gemProg, looseSnap, rockSnap, gemTotal, mult, reach };
 });

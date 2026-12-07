@@ -190,7 +190,7 @@ function onFrame(m) {
   const map = new Map(); for (const a of m.p) map.set(a[0], a);
   frames.push({ T: m.T, p: map, r: m.r, k: m.k, j: m.j, o: m.o, w: m.w, g: m.g, gp: m.gp, lg: m.lg, rk: m.rk, ph: m.ph, bag: m.bag, cart: m.cart, li: m.li }); if (frames.length > 90) frames.shift();
 }
-let ropesNow = null, tanksNow = 0, wipedNow = false; // 지금 그릴 밧줄 · 가져간 산소통 · 모두 쓰러짐 (sample이 고름)
+let ropesNow = null, wipedNow = false; // 지금 그릴 밧줄 · 모두 쓰러짐 (sample이 고름)
 function sample(now) {
   if (!frames.length) return null;
   const Tr = (now - clockOff) / 1000 - DELAY;
@@ -207,7 +207,7 @@ function sample(now) {
     const n = k > 0.5 ? b : a;
     out.push({ id, x, y, vx: n[3], vy: n[4], fl: n[5], stun: n[6], rev: n[7], strain: n[8] || 0, o2: n[9] || 0 });
   }
-  const N = k > 0.5 ? B : A; ropesNow = N.r; tanksNow = N.k || 0; jarsNow = N.j || 0; wipedNow = !!N.w;
+  const N = k > 0.5 ? B : A; ropesNow = N.r; jarsNow = N.j || 0; wipedNow = !!N.w;
   // 4단계: 보석 · 흘린 보석 · 낙석(높이는 사이를 메움) · 승강기
   gemsNow = N.g || []; gpNow = new Map(); if (N.gp) for (const e of N.gp) gpNow.set(e[0], e);
   looseNow = N.lg || []; phaseNow = N.ph || 0; bagNow = N.bag || 0; cartNow = N.cart || 0; liftNow = N.li || [0, 0, 0, 0];
@@ -244,7 +244,7 @@ $('plist').addEventListener('click', (e) => { const id = e.target && e.target.da
 
 // 조작감 조절: 값마다 막대 하나. 바꾸면 서버의 계산에 바로 먹힘
 const TUNE_NAMES = { WALK: ['걷는 속도', 'm/s'], JUMP_H: ['점프 높이', 'm'], JUMP_T: ['올라가는 시간', '초'], FALL_G: ['떨어지는 세기', ''], COYOTE: ['늦게 눌러도 뜀', '초'], BUFFER: ['미리 눌러도 뜀', '초'], LEDGE: ['턱 올려 주기', 'm'], AIR_ACC: ['공중에서 방향', ''], CLIMB: ['사다리 속도', 'm/s'], ROPE_LEN: ['줄 길이', 'm'], HOLD: ['한 명이 버티는 수', '명'], HAUL: ['끌어올리는 속도', '배'], SWING: ['매달려 흔들기', ''],
-  STUN_FALL: ['기절하는 높이', 'm'], DIE_T: ['사망까지', '초'], O2_MAX: ['산소', '초'], O2_TANK: ['산소통 하나', '초'], OIL_MAX: ['등불 기름', '초'], OIL_JAR: ['기름 항아리 하나', '초'], LAMP_MAX: ['등불 (기름 가득)', 'm'], LAMP_MIN: ['등불 (기름 바닥)', 'm'],
+  STUN_FALL: ['기절하는 높이', 'm'], DIE_T: ['사망까지', '초'], O2_MAX: ['산소', '초'], OIL_MAX: ['등불 기름', '초'], OIL_JAR: ['기름 항아리 하나', '초'], LAMP_MAX: ['등불 (기름 가득)', 'm'], LAMP_MIN: ['등불 (기름 바닥)', 'm'],
   GEM_T: ['보석 캐는 시간', '초'], GEM_BIG_T: ['큰 보석 (둘이)', '초'], ROCK_EVERY: ['낙석 간격 (평균)', '초'], ROCK_WARN: ['낙석 예고', '초'] };
 function buildTune() {
   $('tuneRows').innerHTML = Object.keys(tuneRange).map((k) => { const [a, b, st] = tuneRange[k], nm = TUNE_NAMES[k] || [k, '']; return `<label class="t" data-k="${k}"><span>${nm[0]}</span><input type="range" min="${a}" max="${b}" step="${st}"><b></b></label>`; }).join('');
@@ -360,8 +360,7 @@ function onEvents(list) {
     else if (e.k === 'die') { if (a) { parts.push({ k: 'soul', x: a.x, y: a.y - 0.8, vx: 0, vy: -0.6, g: 0, life: 0, max: 2.2, r0: 0.2, col: '#eef4ff', rot: 0 }); puff(a.x, a.y, 10, 2, 0.8, '200,205,220'); } sfx.die(); feed(`${tag(e.id)} 사망… 동료가 제때 오지 못했어요`); }
     else if (e.k === 'wipe') { shake = Math.max(shake, 0.4); sfx.wipe(); }
     else if (e.k === 'o2low') { sfx.alarm(); feed(`${tag(e.id)} 산소가 얼마 안 남았어요`); }
-    else if (e.k === 'tank') { const tk = cave.tanks[e.i]; if (tk) { sparks(tk.x, tk.y - 0.4, 10, '#8fe3ff', 3); puff(tk.x, tk.y - 0.3, 6, 1.5, 0.8, '170,230,255'); } sfx.tank(); feed(`${tag(e.id)} 산소통 +${e.add}초`); }
-    else if (e.k === 'tankBack') { const tk = cave.tanks[e.i]; if (tk) puff(tk.x, tk.y - 0.2, 6, 1.2, 0.6, '170,230,255'); }
+    else if (e.k === 'air') { if (a) { sparks(a.x, a.y - 0.6, 10, '#8fe3ff', 3); puff(a.x, a.y - 0.4, 6, 1.5, 0.8, '170,230,255'); floats.push({ x: a.x, y: a.y - 2.0, txt: '산소 가득', col: '#8fe3ff', t0: performance.now() / 1000 }); } sfx.tank(); feed(`${tag(e.id)} 산소 구역에서 산소 가득 (+${e.add}초)`); }
     else if (e.k === 'jar') { const jr = cave.jars[e.i]; if (jr) { sparks(jr.x, jr.y - 0.4, 12, '#ffcf6b', 3); puff(jr.x, jr.y - 0.3, 6, 1.5, 0.8, '255,210,150'); } sfx.jar(); feed(`${tag(e.id)} 기름 항아리 +${e.add}초 · 등불이 밝아져요`); }
     else if (e.k === 'jarBack') { const jr = cave.jars[e.i]; if (jr) puff(jr.x, jr.y - 0.2, 6, 1.2, 0.6, '255,210,150'); }
     else if (e.k === 'oilLow') { sfx.oilLow(); feed(`등불 기름이 ${Math.round(S.P.OIL_LOW)}초 남았어요. 기름 항아리를 찾아요`); }
@@ -466,7 +465,7 @@ function drawMini(rect, order) {
   ctx.setTransform(s, 0, 0, s, ox, oy);
   for (const f of cave.flags) { if (!seenTile(Math.floor(f.x), Math.floor(f.y - 0.5))) continue; ctx.fillStyle = '#ffd23a'; ctx.fillRect(f.x - 0.1, f.y - 1.6, 0.2, 1.6); ctx.beginPath(); ctx.moveTo(f.x + 0.1, f.y - 1.6); ctx.lineTo(f.x + 1, f.y - 1.3); ctx.lineTo(f.x + 0.1, f.y - 1); ctx.fill(); }
   for (let i = 0; i < cave.jars.length; i++) if (!(jarsNow & (1 << i)) && seenTile(Math.floor(cave.jars[i].x), Math.floor(cave.jars[i].y - 0.5))) { ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(cave.jars[i].x, cave.jars[i].y - 0.4, 0.35, 0, 7); ctx.fill(); }
-  for (let i = 0; i < cave.tanks.length; i++) if (!(tanksNow & (1 << i)) && seenTile(Math.floor(cave.tanks[i].x), Math.floor(cave.tanks[i].y - 0.5))) { ctx.fillStyle = '#8fe3ff'; ctx.beginPath(); ctx.arc(cave.tanks[i].x, cave.tanks[i].y - 0.4, 0.35, 0, 7); ctx.fill(); }
+  for (const k of cave.airs) if (seenTile(Math.floor(k.x), Math.floor(k.y - 0.5))) { ctx.fillStyle = 'rgba(143,227,255,.8)'; ctx.fillRect(k.x - S.P.AIR_W / 2, k.y - S.P.AIR_H, S.P.AIR_W, S.P.AIR_H); }
   for (let i = 0; i < cave.gems.length; i++) { const gm = cave.gems[i]; if (gemTaken(i) || !seenNear(Math.floor(gm.x), Math.floor(gm.y))) continue; ctx.fillStyle = gm.big ? '#ffe46b' : GEM_PAL[i % 4][0]; const r = gm.big ? 0.55 : 0.35; ctx.beginPath(); ctx.moveTo(gm.x, gm.y - r); ctx.lineTo(gm.x + r, gm.y); ctx.lineTo(gm.x, gm.y + r); ctx.lineTo(gm.x - r, gm.y); ctx.fill(); }
   if (cave.lift) { const L = cave.lift; ctx.strokeStyle = '#5dff8a'; ctx.lineWidth = 0.3; ctx.strokeRect(L.x0, L.y - 2.5, L.x1 - L.x0, 2.5); } // 승강기 (안 가 봤어도 목표로 보여 줌)
   if (ropesNow) for (const r of ropesNow) {
@@ -545,19 +544,41 @@ function drawParts() {
     else { ctx.globalAlpha = 1 - k * k; star(ctx, p.x, p.y, p.r0 * (1 - k * 0.4), p.col); ctx.globalAlpha = 1; }
   }
 }
-// 산소통: 파란 통이 살짝 떠서 빛남. 가져갔으면 안 보임
-function drawTanks(t) {
-  for (let i = 0; i < cave.tanks.length; i++) {
-    if (tanksNow & (1 << i)) continue;
-    const k = cave.tanks[i], y = k.y - 0.42 + Math.sin(t * 2.4 + i) * 0.05, x = k.x;
-    const gl = ctx.createRadialGradient(x, y, 0.05, x, y, 0.75); gl.addColorStop(0, 'rgba(120,220,255,.35)'); gl.addColorStop(1, 'rgba(120,220,255,0)');
-    ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(x, y, 0.75, 0, 7); ctx.fill();
-    ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(x, k.y, 0.22, 0.05, 0, 0, 7); ctx.fill();
-    const bg = ctx.createLinearGradient(x - 0.18, 0, x + 0.18, 0); bg.addColorStop(0, '#2a7fc0'); bg.addColorStop(0.45, '#8fe3ff'); bg.addColorStop(1, '#1d5d92');
-    ctx.fillStyle = bg; ctx.strokeStyle = '#11121d'; ctx.lineWidth = 0.035;
-    ctx.beginPath(); ctx.roundRect(x - 0.17, y - 0.3, 0.34, 0.58, 0.13); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#c9d2e4'; ctx.beginPath(); ctx.roundRect(x - 0.07, y - 0.42, 0.14, 0.14, 0.03); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#fff'; ctx.font = '900 0.2px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('O₂', x, y + 0.01);
+// 산소 구역: 천장 틈으로 바깥 공기가 들어오는 곳. 빛줄기 안에 작은 알갱이가 천천히 내려오고, 바닥이 푸르게 빛남.
+// 위에 'O₂' 표가 떠 있음. 없어지지 않음 (sim.js AIR_W · AIR_H 안에 들어서면 산소가 가득 참)
+let airTops = [];
+function airSetup() {
+  airTops = cave.airs.map((k) => { const cx = Math.floor(k.x); let y = Math.round(k.y) - 1; while (y > 0 && !S.solid(cave, cx, y - 1)) y--; return y; });
+  for (const k of cave.airs) { glowsStatic.push({ x: k.x, y: k.y - 0.9, r: 2.3, a: 0.6 }); glowsStatic.push({ x: k.x, y: k.y - 2.6, r: 1.6, a: 0.35 }); }
+}
+function drawAirs(t) {
+  const W = S.P.AIR_W;
+  for (let i = 0; i < cave.airs.length; i++) {
+    const k = cave.airs[i], top = airTops[i] != null ? airTops[i] : k.y - 4, x = k.x, fl = k.y;
+    // 빛줄기 (위는 좁고 아래로 퍼짐)
+    const sh = ctx.createLinearGradient(0, top, 0, fl); sh.addColorStop(0, 'rgba(170,235,255,.30)'); sh.addColorStop(0.6, 'rgba(140,220,255,.16)'); sh.addColorStop(1, 'rgba(140,220,255,.08)');
+    ctx.fillStyle = sh; ctx.beginPath(); ctx.moveTo(x - 0.45, top); ctx.lineTo(x + 0.45, top); ctx.lineTo(x + W / 2, fl); ctx.lineTo(x - W / 2, fl); ctx.closePath(); ctx.fill();
+    const sw = 0.25 + 0.2 * Math.sin(t * 0.9 + i); // 천천히 흔들리는 밝은 결
+    ctx.fillStyle = `rgba(210,245,255,${0.07 + 0.05 * Math.sin(t * 1.7 + i * 2)})`; ctx.beginPath(); ctx.moveTo(x - 0.1 + sw * 0.3, top); ctx.lineTo(x + 0.2 + sw * 0.3, top); ctx.lineTo(x + 0.5 + sw, fl); ctx.lineTo(x - 0.3 + sw, fl); ctx.closePath(); ctx.fill();
+    // 천장 틈
+    ctx.strokeStyle = 'rgba(220,250,255,.85)'; ctx.lineWidth = 0.07; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x - 0.5, top + 0.02); ctx.lineTo(x - 0.2, top + 0.08); ctx.lineTo(x + 0.05, top); ctx.lineTo(x + 0.3, top + 0.07); ctx.lineTo(x + 0.5, top + 0.02); ctx.stroke();
+    // 바닥 빛
+    const pg = ctx.createRadialGradient(x, fl, 0.05, x, fl, W * 0.62); pg.addColorStop(0, 'rgba(150,230,255,.55)'); pg.addColorStop(1, 'rgba(150,230,255,0)');
+    ctx.fillStyle = pg; ctx.beginPath(); ctx.ellipse(x, fl, W * 0.62, 0.42, 0, Math.PI, 0); ctx.fill();
+    // 내려오는 알갱이
+    for (let n = 0; n < 14; n++) {
+      const ph = (t * 0.16 + n / 14 + i * 0.37) % 1, y = top + ph * (fl - top), wid = 0.45 + (W / 2 - 0.45) * ph;
+      const px = x + Math.sin(n * 2.39 + t * 0.8) * wid * 0.85;
+      ctx.globalAlpha = Math.sin(ph * Math.PI) * 0.8; ctx.fillStyle = '#dff8ff';
+      ctx.beginPath(); ctx.arc(px, y, 0.035 + (n % 3) * 0.015, 0, 7); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // O₂ 표
+    const by = fl - 2.15 + Math.sin(t * 2.2 + i) * 0.06, r = 0.3;
+    ctx.fillStyle = 'rgba(20,60,90,.85)'; ctx.strokeStyle = '#8fe3ff'; ctx.lineWidth = 0.05;
+    ctx.beginPath(); ctx.arc(x, by, r, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#dff8ff'; ctx.font = '900 0.26px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('O₂', x, by + 0.01);
   }
 }
 function nameTag(a, p, view, tags) {
@@ -647,7 +668,7 @@ function drawView(view, order, t, split) {
   ctx.lineJoin = 'round';
   drawDrips(view, t); drawGlints(view, t);
   for (const f of cave.flags) drawFlag(f, t);
-  drawTanks(t); drawJars(t); drawLift(t); drawGems(t); drawLoose(t);
+  drawAirs(t); drawJars(t); drawLift(t); drawGems(t); drawLoose(t);
   drawRopes(t);
   for (const a of order) {
     const p = people.get(a.id) || { color: '#888888', name: '?' };
@@ -745,7 +766,7 @@ function frame(now) {
 }
 // ---------- 빛과 그림자 (3단계) ----------
 // 동굴은 깜깜하고 헬멧 등불이 비추는 곳만 보여요. 빛은 바위에 막혀 그림자가 져요 (막히는 계산은 light.js).
-// 어둠 판(dk)에 칸마다 어둠을 칠하고, 등불 · 산소통 · 기름 항아리 · 수정 · 깃발이 비추는 곳을 지워요.
+// 어둠 판(dk)에 칸마다 어둠을 칠하고, 등불 · 산소 구역 · 기름 항아리 · 수정 · 깃발이 비추는 곳을 지워요.
 // 이름표 · 화살표 · 위쪽 띠는 그 위의 판(ui)에 그려서 늘 보여요.
 const DARK = 0.9;  // 빛이 안 닿는 곳의 어둠 (1이면 하나도 안 보임. 0.9면 바위 윤곽만 희미하게)
 let geo = null, lightOn = true, lamps = [], oilNow = 0, jarsNow = 0, glowsStatic = [];
@@ -757,6 +778,7 @@ function lightSetup() {
   glowsStatic = [];
   for (const f of cave.flags) glowsStatic.push({ x: f.x + 0.3, y: f.y - 1.3, r: 1.7, a: 0.55 });                      // 깃발: 멀리서도 보이는 목표
   for (const c of art.crystals) glowsStatic.push({ x: c.x + c.nx * 0.2, y: c.y + c.ny * 0.2, r: 0.55 + c.big * 0.45, a: 0.3 }); // 수정: 스스로 조금 빛남
+  airSetup(); // 산소 구역: 빛줄기가 멀리서도 보임
 }
 const polyPath = (pts) => { const p = new Path2D(); p.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) p.lineTo(pts[i], pts[i + 1]); p.closePath(); return p; };
 // 장면마다 한 번: 등불마다 빛이 닿는 곳을 구함 (칸이 여럿이어도 같이 씀)
@@ -797,7 +819,6 @@ function drawDark(view) {
     g0.fillStyle = g; g0.beginPath(); g0.arc(x, y, rr, 0, 7); g0.fill();
   };
   for (const e of glowsStatic) glow(e.x, e.y, e.r, e.a);
-  for (let i = 0; i < cave.tanks.length; i++) if (!(tanksNow & (1 << i))) glow(cave.tanks[i].x, cave.tanks[i].y - 0.45, 1.3, 0.62);
   for (let i = 0; i < cave.jars.length; i++) if (!(jarsNow & (1 << i))) glow(cave.jars[i].x, cave.jars[i].y - 0.4, 1.3, 0.62);
   for (let i = 0; i < cave.gems.length; i++) if (!gemTaken(i)) { const gm = cave.gems[i]; glow(gm.x, gm.y, gm.big ? 1.7 : 0.85, gm.big ? 0.6 : 0.42); } // 보석: 스스로 반짝여 멀리서도 보임
   for (const l of looseNow) glow(l[1], l[2] - 0.2, 0.7, 0.5);

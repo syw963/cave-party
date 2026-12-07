@@ -117,10 +117,10 @@ function setCave(id) {
 let wipeAt = 0;   // (연습 동굴) 모두 쓰러진 뒤 처음 자리로 돌아갈 시각
 let resultAt = 0; // (1층) 실패를 보여 준 뒤 결과 화면을 띄울 시각
 let againAt = 0, shownAt = 0, shown = null; // 결과 화면: 처음부터 다시 할 시각, 띄운 시각, 띄운 결과
-// 처음부터 다시: 1층이면 수레 · 사람마다 센 것까지 비우고, 연습 동굴이면 산소통 · 기름만 처음처럼
+// 처음부터 다시: 1층이면 수레 · 사람마다 센 것까지 비우고, 연습 동굴이면 기름 항아리 · 기름만 처음처럼
 function resetAll() {
   clearResult();
-  if (world.cave.lift) S.resetRun(world); else S.resetFloor(world); // 산소통 · 기름 항아리 · 기름 · 보석을 처음처럼 (죽은 사람도 다시 살아남)
+  if (world.cave.lift) S.resetRun(world); else S.resetFloor(world); // 기름 항아리 · 기름 · 보석을 처음처럼 (죽은 사람도 다시 살아남)
   for (const sp of world.players) S.respawn(world, sp);
   world.ev.push({ k: 'reset' }); // (큰 화면: 다녀간 곳 지도를 지움)
   resetBots(); for (const p of players.values()) if (p.follower) Pilot.resetFollower(p.follower);
@@ -155,9 +155,8 @@ setInterval(tick, LOOP_MS);
 function driveBots() {
   const h = S.P.H;
   for (const p of players.values()) {
-    const sp = S.getPlayer(world, p.id); if (!sp) continue;
-    sp.spare = !!p.bot; // 봇은 산소가 넉넉하면 산소통을 사람 몫으로 남겨 둠 (사람이 봇 자리를 넘겨받으면 꺼짐)
     if (!p.bot) continue;
+    const sp = S.getPlayer(world, p.id); if (!sp) continue;
     if (!world.rope) { Pilot.drive(world, sp, p.pilot, h); continue; }
     if (world.players.find((q) => !q.dead) !== sp) { Pilot.follow(world, sp, p.follower, h); p.wasLead = false; continue; } // (죽은 사람은 줄에서 빠짐)
     // 줄 맨 앞의 봇 (사람이 없음): 그 동굴의 길을 감. 가는 도중에 맨 앞이 됐으면(앞사람이 나감 · 죽음) 가장 가까운 데부터 이어서
@@ -201,9 +200,9 @@ function events(list) {
   if (hosts.size) { const s = JSON.stringify({ t: 'ev', e: list }); for (const ws of hosts) send(ws, s); }
 }
 // 폰을 떨게 할 일 (밧줄): 줄에 걸려 멈춤, 버티다 끌려가기 시작
-// 산소: 얼마 안 남음, 산소통을 주움. 기름 항아리를 주움 (기름이 얼마 안 남음 · 바닥남은 모든 폰에)
+// 산소: 얼마 안 남음, 산소 구역에서 가득 참. 기름 항아리를 주움 (기름이 얼마 안 남음 · 바닥남은 모든 폰에)
 // 보석: 캔 사람에게(위에서), 흘린 보석을 주운 사람에게
-const PHONE_FX = { catch: 'catch', slip: 'slip', hold: 'hold', o2low: 'o2low', tank: 'tank', jar: 'jar', pick: 'pick' };
+const PHONE_FX = { catch: 'catch', slip: 'slip', hold: 'hold', o2low: 'o2low', air: 'air', jar: 'jar', pick: 'pick' };
 // 결과 화면 메시지: 결과 + 사람마다 이름 · 색 · 봇인지 + 몇 초 뒤 처음부터 하는지
 function resultMsg() {
   const who = {}; for (const p of players.values()) who[p.id] = [p.name, p.color, p.bot ? 1 : 0];
@@ -229,7 +228,7 @@ function showResult() {
 let frameSeq = 1; // 동굴을 바꾸면 늘어남 (큰 화면이 시계를 새로 맞춤)
 function hostFrame() { // 계산할 때마다 (큰 화면은 같은 컴퓨터라 부담 없음)
   if (!hosts.size) return;
-  const m = { t: 'f', T: Math.round(world.t * 1e4) / 1e4, s: frameSeq, p: S.snapshot(world), r: world.rope ? S.ropeSnap(world) : null, k: S.tankMask(world), j: S.jarMask(world), o: Math.round(world.oil * 10) / 10, w: world.wiped ? 1 : 0 };
+  const m = { t: 'f', T: Math.round(world.t * 1e4) / 1e4, s: frameSeq, p: S.snapshot(world), r: world.rope ? S.ropeSnap(world) : null, j: S.jarMask(world), o: Math.round(world.oil * 10) / 10, w: world.wiped ? 1 : 0 };
   if (world.gems.length) { m.g = S.gemMask(world); m.gp = S.gemProg(world); }
   if (world.loose.length) m.lg = S.looseSnap(world);
   if (world.rocks.length) m.rk = S.rockSnap(world);
