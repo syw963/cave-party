@@ -36,6 +36,11 @@
   .btns button { padding: 8px 4px; font-size: 13px; font-weight: 700; background: rgba(255,255,255,.13); }
   .btns button.on { background: #3d7dff; }
   .btns.b3 { grid-template-columns: auto auto auto; gap: 5px; } /* 조작감 · 소리 · 명예의 전당 한 줄 */
+  #seedRow { display: none; grid-template-columns: auto minmax(70px, 1fr) auto auto; gap: 5px; align-items: center; margin-bottom: 6px; font-size: 13px; white-space: nowrap; }
+  #seedRow.on { display: grid; }
+  #seedRow input { width: 100%; min-width: 0; padding: 7px 6px; border: 0; border-radius: 8px; font: inherit; font-weight: 700; font-size: 14px; background: rgba(255,255,255,.9); color: #111; }
+  #seedRow button { padding: 8px 6px; font-size: 13px; font-weight: 700; background: rgba(255,255,255,.13); white-space: nowrap; }
+  #seedRow button#seedNew { background: #3d7dff; }
   .btns.b3 button { padding: 8px 2px; font-size: 12.5px; letter-spacing: -.3px; white-space: nowrap; }
   #hint { margin: 6px 0 0; color: var(--dim); font-size: 12px; line-height: 1.45; }
   #hint b { color: #fff; }
@@ -193,11 +198,12 @@
   <div id="url"></div>
   <ul id="plist"></ul>
   <div class="btns" id="caves"></div>
+  <div id="seedRow"><span>번호</span><input id="seedIn" inputmode="numeric" maxlength="6" placeholder="동굴 번호" title="같은 번호 = 같은 동굴"><button id="seedGo">가기</button><button id="seedNew">새 동굴</button></div>
   <div class="row">시범 봇 <span class="sp"></span><button class="step" id="botm">−</button><b id="botn">0</b><button class="step" id="botp">+</button></div>
   <div class="btns"><button id="kbBtn">키보드로 참가</button><button id="resetBtn">모두 처음 자리로</button></div>
   <div class="btns b3"><button id="tuneBtn">조작감 조절</button><button id="sndBtn">소리 조절</button><button id="hallBtn">명예의 전당</button></div>
   <div id="sndBox"></div>
-  <p id="hint">폰으로 QR을 찍고 들어오세요 (<b>최대 4명</b>). 사람마다 큰 화면을 나눠 자기 화면을 보여 줘요. <b>키보드로 참가</b>를 누르면 이 화면에서 <b>방향키 + 스페이스</b>로도 해 볼 수 있어요 (<b>E</b>는 밧줄: 눌렀다 떼면 묶기, 길게 누르면 풀기). 소리는 화면을 한 번 누르면 켜져요. 이 안내판은 <b>H</b>로 접고, 명예의 전당은 <b>K</b>로 봐요. <b>L</b>은 불을 다 켠 것처럼 동굴 전체를 보여 줘요 (시험용). <b>G</b>를 켜고 동굴을 누르면 키보드 탐험가가 그 자리로 가요 (밧줄 동굴에서는 탐험대 전체가). 1층은 흩어져 다니며 보석을 캐고, 밧줄 방에서는 입구 상자의 밧줄로 동료와 묶여(40초) 건너요. 모두 승강기에 타면 끝나요.</p>
+  <p id="hint">폰으로 QR을 찍고 들어오세요 (<b>최대 4명</b>). 사람마다 큰 화면을 나눠 자기 화면을 보여 줘요. <b>키보드로 참가</b>를 누르면 이 화면에서 <b>방향키 + 스페이스</b>로도 해 볼 수 있어요 (<b>E</b>는 밧줄: 눌렀다 떼면 묶기, 길게 누르면 풀기). 소리는 화면을 한 번 누르면 켜져요. 이 안내판은 <b>H</b>로 접고, 명예의 전당은 <b>K</b>로 봐요. <b>L</b>은 불을 다 켠 것처럼 동굴 전체를 보여 줘요 (시험용). <b>G</b>를 켜고 동굴을 누르면 키보드 탐험가가 그 자리로 가요 (밧줄 동굴에서는 탐험대 전체가). 1층은 흩어져 다니며 보석을 캐고, 밧줄 방에서는 입구 상자의 밧줄로 동료와 묶여(40초) 건너요. 모두 승강기에 타면 끝나요. <b>무작위 동굴</b>은 판마다 새로 만들어지고, 번호를 넣으면 같은 동굴을 다시 해요 (층을 마치면 다음 판은 새 동굴, 실패하면 같은 동굴). 방 조각을 그려 보려면 <b>/edit</b>.</p>
 </div>
 <button id="sideBtn">안내판 펴기 (H)</button>
 <div class="panel" id="tune">
@@ -244,7 +250,7 @@ let ctx = wctx; // 지금 그리는 판 (그리는 함수들이 같이 씀)
 const M_TALL = 19;                  // 화면 전체 높이에 보이는 m. 나눠 보면 칸 크기만큼 덜 보임 (탐험가 크기는 늘 같음)
 const DELAY = 0.014;                // 서버에서 받은 모습을 이만큼 늦춰 사이를 메워 그림 (끊겨 보이지 않게)
 
-let state = null, cave = null, art = null, tuneRange = null, tuneDef = null, caveList = null, caveName = '';
+let state = null, cave = null, art = null, tuneRange = null, tuneDef = null, caveList = null, caveName = '', caveSeed = 0; // caveSeed: 무작위 동굴 번호 (아니면 0)
 const people = new Map();           // id → { name, color, bot, up, rtt, best }
 const actors = new Map();           // id → 그릴 때 쓰는 모습 (위치 · 걸음 · 눌림)
 const parts = [];                   // 먼지 · 별 같은 조각들
@@ -343,6 +349,12 @@ function paintCaves() {
   $('caves').innerHTML = caveList.map((c) => `<button data-cave="${c.id}" class="${state && state.cave === c.id ? 'on' : ''}">${esc(c.name)}</button>`).join('');
 }
 $('caves').addEventListener('click', (e) => { const id = e.target && e.target.dataset && e.target.dataset.cave; if (id && state && id !== state.cave) send({ t: 'cave', id }); });
+// 무작위 동굴: 번호를 넣으면 그 동굴 (같은 번호 = 같은 동굴), '새 동굴'은 새 번호
+$('seedNew').onclick = () => send({ t: 'cave', id: 'random' });
+const seedGo = () => { const n = parseInt($('seedIn').value, 10); if (n >= 1 && n <= 999999) send({ t: 'cave', id: 'random', seed: n }); $('seedIn').blur(); };
+$('seedGo').onclick = seedGo;
+$('seedIn').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') seedGo(); }); // (방향키 · 스페이스가 키보드 탐험가로 가지 않게)
+$('seedIn').addEventListener('keyup', (e) => e.stopPropagation());
 $('plist').addEventListener('click', (e) => { const id = e.target && e.target.dataset && e.target.dataset.kick; if (id) send({ t: 'kick', id: Number(id) }); });
 
 // 조작감 조절: 값마다 막대 하나. 바꾸면 서버의 계산에 바로 먹힘
@@ -429,8 +441,9 @@ function connect() {
     if (m.t === 'result') return showResult(m);
     if (m.t === 'hall') { hallData = m; return paintHall(); }
     if (m.t === 'cave') {
-      cave = S.parseCave(m.cave); tuneRange = m.tuneRange; tuneDef = m.tuneDef; caveList = m.caves; caveName = m.cave.name || '';
-      $('stage').textContent = `5단계 · ${caveName}`;
+      cave = S.parseCave(m.cave); tuneRange = m.tuneRange; tuneDef = m.tuneDef; caveList = m.caves; caveName = m.cave.name || ''; caveSeed = m.seed || 0;
+      $('stage').textContent = `6단계 · ${caveName}${caveSeed ? ` · ${caveSeed}번` : ''}`;
+      $('seedRow').classList.toggle('on', !!caveSeed); if (caveSeed) $('seedIn').value = caveSeed;
       frames.length = 0; actors.clear(); parts.length = 0; ropesNow = null; ropeTNow = null; boxNow = null; plateNow = null; keysNow = 0; doorNow = 0; doorOpenAt.length = 0; floats.length = 0; looseFx.clear(); rockSeen.clear();
       art = createCaveArt(cave, S, artQ()); buildTune(); paintTune(); paintCaves();
       cams.clear(); miniMap = null; lightSetup(); liftSetup(); zoneSetup();
@@ -684,16 +697,28 @@ function drawMini(rect, order) {
 }
 
 // ---------- 그리기 ----------
+// 안내판 글이 길면 8.6m 너비로 줄을 나눔 (6단계: 방 조각이 10m라서 옆 조각의 안내판과 겹치지 않게)
+const signWrap = new Map();
+function signLines(text, maxW, fs) {
+  const k = text + '|' + Math.round(fs * 4); let v = signWrap.get(k); if (v) return v;
+  if (signWrap.size > 400) signWrap.clear();
+  const lines = []; let cur = '';
+  for (const wd of text.split(' ')) { const t = cur ? cur + ' ' + wd : wd; if (cur && ctx.measureText(t).width > maxW) { lines.push(cur); cur = wd; } else cur = t; }
+  if (cur) lines.push(cur);
+  v = { lines, w: Math.max(...lines.map((l) => ctx.measureText(l).width)) }; signWrap.set(k, v); return v;
+}
 function drawSign(s, view) {
   const fs = Math.max(0, 0.3 * view.s); if (fs < 8) return;
   ctx.font = `800 ${fs}px system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
-  const w = ctx.measureText(s.text).width + 0.46 * view.s, h = 0.58 * view.s;
+  const L = signLines(s.text, 8.6 * view.s, fs), lh = 0.4 * view.s;
+  const w = L.w + 0.46 * view.s, h = 0.58 * view.s + (L.lines.length - 1) * lh;
   const x = (s.x - view.x) * view.s, y = (s.y - view.y) * view.s, r = 0.09 * view.s;
   ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.roundRect(x - w / 2 + 0.05 * view.s, y - h / 2 + 0.07 * view.s, w, h, r); ctx.fill();
   ctx.fillStyle = '#5d452f'; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, r); ctx.fill();
   ctx.lineWidth = Math.max(1.5, 0.045 * view.s); ctx.strokeStyle = '#a6835a'; ctx.stroke();
   ctx.fillStyle = '#2b1f15'; for (const dx of [-1, 1]) { ctx.beginPath(); ctx.arc(x + dx * (w / 2 - 0.13 * view.s), y - h / 2 + 0.12 * view.s, 0.035 * view.s, 0, 7); ctx.fill(); }
-  ctx.fillStyle = '#ffe9c4'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(s.text, x, y + 0.02 * view.s);
+  ctx.fillStyle = '#ffe9c4'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  L.lines.forEach((ln, i) => ctx.fillText(ln, x, y + 0.02 * view.s + (i - (L.lines.length - 1) / 2) * lh));
 }
 function drawFlag(f, t) { // (m 단위 좌표로 그림)
   ctx.fillStyle = '#3a4160'; ctx.beginPath(); ctx.ellipse(f.x, f.y, 0.3, 0.1, 0, Math.PI, 0); ctx.fill();
@@ -1555,7 +1580,9 @@ function showResult(m) {
   const pour = r.ok ? Math.min(2, 0.4 + r.cart * 0.05) : 0; // 보석이 다 쏟아지는 데 걸리는 시간
   res = { r, t0: now, againAt: now + (m.again != null ? m.again : 30), per, pour, acts: [], gems: [], shown: r.ok ? 0 : r.cart, tickAt: 0 };
   const el = $('result'); el.classList.toggle('fail', !r.ok); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
-  $('rFloor').textContent = r.name;
+  $('rFloor').textContent = r.name + (m.seed ? ` · 동굴 ${m.seed}번` : '');
+  res.next = m.next || ''; res.seed = m.seed || 0;
+  $('againBtn').textContent = res.next === 'new' ? '새 동굴로' : '다시 하기'; // (무작위 동굴: 마치면 새 동굴, 실패하면 같은 동굴)
   $('rTitle').textContent = r.ok ? `${r.floor}층 통과!` : `${r.floor}층 실패`;
   $('rSub').textContent = r.ok ? (r.deaths ? `사망한 ${r.deaths}명도 승강기에 실려 다음 층에서 다시 살아나요` : '모두 무사히 승강기를 탔어요') : r.lost + r.cartLost ? `탐험대가 모두 쓰러져 캔 보석 ${r.lost}개를 잃었어요${r.cartLost ? ` (수레에서도 ${r.cartLost}개)` : ''}` : '탐험대가 모두 쓰러졌어요';
   // 5단계부터 목표는 승강기 도착 (+100). 별마다 +10, 보석은 덤, 남긴 기름 10초마다 +1
@@ -1632,7 +1659,7 @@ function stepResult(t) {
     }
   }
   while (res.acts.length && e >= res.acts[0][0]) res.acts.shift()[1]();
-  $('rAgain').textContent = `${Math.max(0, Math.ceil(res.againAt - t))}초 뒤 처음부터`;
+  $('rAgain').textContent = `${Math.max(0, Math.ceil(res.againAt - t))}초 뒤 ${res.next === 'new' ? '새 동굴로' : res.next === 'same' ? `같은 동굴(${res.seed}번)을 처음부터` : '처음부터'}`;
   drawCart(t);
 }
 // 수레: 보석이 위에서 떨어져 쌓임 (한 줄 9개, 아래에서부터)
