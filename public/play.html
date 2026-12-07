@@ -363,6 +363,7 @@
     else if (st.best) s += ' · 내 최고 ' + st.best.toFixed(1) + '초';
     $('status').textContent = s; $('status').style.color = warn ? '#ffb03a' : gold ? 'var(--gold)' : '';
     $('again').style.display = st.rope ? 'none' : ''; // 밧줄로 이어져 있으면 혼자 처음 자리로 못 감
+    fitRecBar();
     $('stickHint').innerHTML = st.hang ? '<b>매달림</b>: 위로 밀면 줄 타고 오르기 · 좌우로 흔들기' : st.rope ? '<b>스틱</b>: 좌우로 걷기 · 위아래로 사다리 · 줄이 위로 가면 위로 밀어 잡기' : '<b>스틱</b>: 좌우로 걷기 · 위아래로 사다리';
     $('over').classList.toggle('on', !!over);
     if (over) { $('overT').textContent = over[0]; $('overS').textContent = over[1]; $('overT').style.color = st.ph === 1 || st.ph === 2 ? 'var(--gold)' : st.dead && !st.wiped ? '#c3c8d8' : 'var(--red)'; }
@@ -439,9 +440,11 @@
     pad.style.width = (rotated ? h : w) + 'px'; pad.style.height = (rotated ? w : h) + 'px';
     pad.style.transform = rotated ? 'rotate(90deg) translateY(-100%)' : '';
     pad.classList.toggle('short', (rotated ? w : h) < 360); // 키가 작은 폰(가로 320px 등)은 결과 글자를 조금 줄임
-    $('recBar').style.display = rec && (rotated ? h : w) >= 820 ? 'block' : ''; // 위쪽 띠가 넉넉할 때만 '기록' 버튼
+    fitRecBar();
     layoutRecs();
   }
+  // 위쪽 띠가 넉넉할 때만 '기록' 버튼 (밧줄 동굴 · 1층은 '처음 자리로'가 없어서 700px부터)
+  function fitRecBar() { var bw = rotated ? window.innerHeight : window.innerWidth; $('recBar').style.display = rec && bw >= (st && st.rope ? 700 : 820) ? 'block' : ''; }
   window.addEventListener('resize', layout);
   window.addEventListener('orientationchange', function () { setTimeout(layout, 200); });
   // 화면 좌표 → 조작 화면 안의 좌표 (돌려 그렸으면 같이 돌림)
