@@ -43,4 +43,8 @@ export const sfx = {
   wipe() { if (!ac) return; noise(0.6, 0.4, 'lowpass', 200); [392, 330, 262, 196].forEach((f, i) => tone(f, 0.34, 'sawtooth', 0.07, 0.1 + i * 0.26)); },
   tank() { if (!ac) return; [0, 1, 2, 3].forEach((i) => tone(500 + i * 170, 0.07, 'sine', 0.1, i * 0.05, 700 + i * 200)); noise(0.18, 0.08, 'highpass', 3000); },
   alarm() { if (!ac) return; [0, 0.22].forEach((at) => tone(880, 0.13, 'square', 0.07, at)); },
+  // 기름: 항아리를 주움 (꿀렁꿀렁), 얼마 안 남음 (낮은 경고), 바닥남 (등불이 푸슉 줄어듦)
+  jar() { if (!ac) return; [0, 1, 2].forEach((i) => tone(180 + i * 40, 0.12, 'sine', 0.22, i * 0.09, 120 + i * 50)); noise(0.2, 0.06, 'lowpass', 600, 0.05); },
+  oilLow() { if (!ac) return; [0, 0.3, 0.6].forEach((at) => tone(330, 0.2, 'triangle', 0.12, at, 300)); },
+  oilOut() { if (!ac) return; noise(0.5, 0.3, 'bandpass', 700); tone(260, 0.6, 'sawtooth', 0.06, 0, 90); },
 };

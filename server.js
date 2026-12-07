@@ -2,7 +2,7 @@
 // - 메인 화면(이 컴퓨터): http://localhost:PORT/host
 // - 폰: http://<컴퓨터 주소>:PORT/  (터치만 쓰니까 웹소켓으로 주고받음. HTTPS 경고 없음)
 // - 판정은 전부 서버가 함. 폰은 스틱 방향과 '점프를 눌렀다'만 보냄. 규칙 · 물리 숫자는 sim.js에 모여 있어요.
-// 지금은 2단계: 탐험대가 밧줄로 이어진 밧줄 동굴과, 1단계의 걷기 시험 동굴을 큰 화면에서 골라 해 봐요 (빛 · 보석은 다음 단계).
+// 지금은 3단계: 밧줄 동굴과 걷기 시험 동굴이 어두워지고, 헬멧 등불이 바위에 막혀 그림자를 만들어요. 등불 기름은 탐험대가 함께 쓰고 줄수록 등불이 작아져요 (보석 · 낙석은 다음 단계).
 // 최대 4명. 큰 화면은 사람마다 자기 화면을 하나씩 보여 줘요 (1명이면 통째로, 2명이면 좌우 반, 3~4명이면 4분할).
 // 처음 켤 때의 동굴은 CAVE=test 로 바꿀 수 있어요 (기본은 밧줄 동굴).
 'use strict';
@@ -109,8 +109,9 @@ function setCave(id) {
 let wipeAt = 0; // 모두 쓰러진 뒤 처음 자리로 돌아갈 시각
 function resetAll() {
   wipeAt = 0;
-  S.resetTanks(world);
+  S.resetFloor(world); // 산소통 · 기름 항아리 · 기름을 처음처럼
   for (const sp of world.players) S.respawn(world, sp);
+  world.ev.push({ k: 'reset' }); // (큰 화면: 다녀간 곳 지도를 지움)
   resetBots(); for (const p of players.values()) if (p.follower) Pilot.resetFollower(p.follower);
 }
 function dropPlayer(p) {
@@ -162,6 +163,7 @@ function events(list) {
     else if (e.k === 'wake') { if (p && p.ws) send(p.ws, { t: 'fx', k: 'wake' }); const q = byId(e.by); if (e.o2 && q && q.ws) send(q.ws, { t: 'fx', k: 'share', o2: e.o2 }); }
     else if (e.k === 'die') { if (p && p.ws) send(p.ws, { t: 'fx', k: 'die' }); if (p) console.log(`  ${p.name} 사망`); }
     else if (e.k === 'wipe') { wipeAt = performance.now() + WIPE_MS; for (const q of players.values()) if (q.ws) send(q.ws, { t: 'fx', k: 'wipe' }); }
+    else if (e.k === 'oilLow' || e.k === 'oilOut') { for (const q of players.values()) if (q.ws) send(q.ws, { t: 'fx', k: e.k === 'oilLow' ? 'oillow' : 'oilout' }); console.log(e.k === 'oilLow' ? '  기름이 얼마 안 남음' : '  기름이 바닥남'); }
     else if (PHONE_FX[e.k]) { if (p && p.ws) send(p.ws, { t: 'fx', k: PHONE_FX[e.k] }); }
     else if (e.k === 'flag') {
       if (p && p.ws) send(p.ws, { t: 'fx', k: 'flag' });
@@ -172,14 +174,14 @@ function events(list) {
   if (hosts.size) { const s = JSON.stringify({ t: 'ev', e: list }); for (const ws of hosts) send(ws, s); }
 }
 // 폰을 떨게 할 일 (밧줄): 줄에 걸려 멈춤, 버티다 끌려가기 시작
-// 산소: 얼마 안 남음, 산소통을 주움
-const PHONE_FX = { catch: 'catch', slip: 'slip', hold: 'hold', o2low: 'o2low', tank: 'tank' };
+// 산소: 얼마 안 남음, 산소통을 주움. 기름 항아리를 주움 (기름이 얼마 안 남음 · 바닥남은 모든 폰에)
+const PHONE_FX = { catch: 'catch', slip: 'slip', hold: 'hold', o2low: 'o2low', tank: 'tank', jar: 'jar' };
 
 // ---------- 화면에 보낼 것 ----------
 let frameSeq = 1; // 동굴을 바꾸면 늘어남 (큰 화면이 시계를 새로 맞춤)
 function hostFrame() { // 계산할 때마다 (큰 화면은 같은 컴퓨터라 부담 없음)
   if (!hosts.size) return;
-  const s = JSON.stringify({ t: 'f', T: Math.round(world.t * 1e4) / 1e4, s: frameSeq, p: S.snapshot(world), r: world.rope ? S.ropeSnap(world) : null, k: S.tankMask(world), w: world.wiped ? 1 : 0 });
+  const s = JSON.stringify({ t: 'f', T: Math.round(world.t * 1e4) / 1e4, s: frameSeq, p: S.snapshot(world), r: world.rope ? S.ropeSnap(world) : null, k: S.tankMask(world), j: S.jarMask(world), o: Math.round(world.oil * 10) / 10, w: world.wiped ? 1 : 0 });
   for (const ws of hosts) send(ws, s);
 }
 function caveMsg() { return { t: 'cave', id: settings.cave, cave: CAVES[settings.cave], caves: Object.keys(CAVES).map((id) => ({ id, name: CAVES[id].name })), tuneRange: S.TUNE, tuneDef: S.DEFAULTS }; }
@@ -201,6 +203,7 @@ function phoneState(p) {
   const view = viewOf(p);
   const m = { t: 'me', n: players.size, v: view.v, nv: view.nv, stun: sp.stun > 0 ? Math.ceil(sp.stun) : 0, rev: sp.stun > 0 && sp.revive > 0,
     dead: sp.dead ? 1 : 0, wiped: world.wiped ? 1 : 0, o2: Math.ceil(sp.o2), o2m: S.P.O2_MAX, low: sp.low && !sp.dead ? 1 : 0, go: sp.go ? 1 : 0,
+    oil: Math.ceil(world.oil), oilm: S.P.OIL_MAX, oilLow: world.oilLow ? 1 : 0,
     done: sp.done, time: sp.done ? Math.round(sp.runT * 10) / 10 : 0, best: Math.round(sp.best * 10) / 10,
     rope: world.rope ? 1 : 0, hang: sp.hang && !sp.ground ? 1 : 0, slip: sp.slip ? 1 : 0, strain: sp.strain > 0 && !sp.slip ? 1 : 0, load: Math.round(sp.load * 10) / 10 };
   const s = JSON.stringify(m);
@@ -296,6 +299,7 @@ const server = http.createServer((req, res) => {
   if (p === '/favicon.ico') { res.writeHead(204); return res.end(); }
   if (p === '/sim.js') return sendFile(res, path.join(__dirname, 'sim.js')); // 큰 화면도 같은 규칙 파일로 지형을 읽음
   if (p === '/rope.js') return sendFile(res, path.join(__dirname, 'rope.js')); // (sim.js가 씀)
+  if (p === '/light.js') return sendFile(res, path.join(__dirname, 'light.js')); // 등불 빛 · 그림자 계산
   if (p === '/hub.js') { // 허브 연결 스크립트 (허브 없이 켰으면 window.HUB = null)
     res.writeHead(200, { 'Content-Type': TYPES['.js'], 'Cache-Control': 'no-store' });
     if (!HUB_URL) return res.end('window.HUB = null;');
@@ -355,7 +359,7 @@ server.on('error', (err) => {
 server.on('listening', () => {
   const hostUrl = `http://localhost:${port}/host`;
   console.log('');
-  console.log(`  동굴 탐험대 서버가 켜졌어요 (2단계: 밧줄) · 지금 동굴: ${CAVES[settings.cave].name}`);
+  console.log(`  동굴 탐험대 서버가 켜졌어요 (3단계: 빛과 기름) · 지금 동굴: ${CAVES[settings.cave].name}`);
   console.log('');
   console.log(`  메인 화면 (이 컴퓨터) : ${hostUrl}`);
   console.log(`  폰 접속 주소          : ${joinUrl()}`);

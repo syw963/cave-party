@@ -1,6 +1,6 @@
 // 화면 없이 계산만으로 하는 자동 시험. 숫자가 기획대로인지, 조작 보정이 먹는지, 시험 동굴을 끝까지 갈 수 있는지,
 // 아무렇게나 눌러도 바위에 끼거나 튀지 않는지를 봐요. 밧줄로 이었을 때도 같은 것을 봐요.
-//   node tools/check.js          → 전부 (20초쯤)
+//   node tools/check.js          → 전부 (20초쯤). 등불 기름 · 빛과 그림자 계산도 봐요
 //   node tools/check.js 1000     → 마구 누르기를 1000판으로 (기본 200판, 밧줄로 이은 마구 누르기는 그 1/3)
 // 밧줄 모양 계산만 따로 오래 돌려 보려면 node tools/ropegeo.js
 'use strict';
@@ -9,6 +9,7 @@ const Rope = require('../rope.js');
 const TestCave = require('../testcave.js');
 const RopeCave = require('../ropecave.js');
 const Pilot = require('../pilot.js');
+const Light = require('../light.js');
 
 const H = S.P.H;
 let failed = 0;
@@ -232,6 +233,63 @@ console.log('\n산소');
   ok(!w.tanks[1].taken, '산소가 거의 가득 찼으면 산소통을 남겨 둠 (동료 몫)');
   run(w, 4);
   ok(!w.tanks[0].taken && evs(w, 'tankBack') === 1, '시험 동굴에서는 가져간 산소통이 정해진 시간 뒤 다시 생김');
+}
+
+console.log('\n등불 기름');
+{
+  const { w, p } = mk(flat(40));
+  run(w, 5);
+  ok(w.oil === S.P.OIL_MAX, '아무도 움직이기 전에는 기름이 줄지 않음');
+  S.setInput(p, 0.5, 0); run(w, 10);
+  ok(near(w.oil, S.P.OIL_MAX - 10, 0.05), '누구든 움직이기 시작하면 1초에 1초씩 줆 (탐험대가 함께 씀)', `10초 뒤 ${w.oil.toFixed(1)}초 남음`);
+  ok(near(S.lampR(S.P.OIL_MAX), S.P.LAMP_MAX, 1e-9) && near(S.lampR(S.P.OIL_MAX / 2), (S.P.LAMP_MAX + S.P.LAMP_MIN) / 2, 1e-9) && near(S.lampR(0), S.P.LAMP_MIN, 1e-9) && near(S.lampR(S.P.OIL_MAX * 3), S.P.LAMP_MAX, 1e-9),
+    `등불 반지름: 가득 ${S.P.LAMP_MAX}m → 반 ${(S.P.LAMP_MAX + S.P.LAMP_MIN) / 2}m → 바닥 ${S.P.LAMP_MIN}m (넘쳐도 가득일 때 크기)`);
+  S.setInput(p, 0, 0); w.ev.length = 0;
+  run(w, S.P.OIL_MAX, () => { p.o2 = S.P.O2_MAX; }); // (산소는 따로 시험)
+  ok(w.oil === 0 && evs(w, 'oilLow') === 1 && evs(w, 'oilOut') === 1 && !(p.stun > 0), `${S.P.OIL_LOW}초 남으면 한 번, 바닥나면 한 번 알림 (등불이 작아질 뿐 쓰러지지는 않음)`);
+}
+{
+  const rows = flat(30); rows[7] = '#S    J     J' + rows[7].slice(13);
+  const w = S.createWorld({ rows, jarBack: 5 }); const p = S.addPlayer(w, 1); w.ev.length = 0;
+  p.go = true; S.setInput(p, 1, 0); run(w, 2.5);
+  ok(near(w.oil, S.P.OIL_MAX - 2.5 + S.P.OIL_JAR * 2, 0.05) && w.jars[0].taken && w.jars[1].taken && evs(w, 'jar') === 2, '기름 항아리에 닿으면 탐험대 기름이 늘어남 (가득 찬 것보다 많아져도 됨)', `${w.oil.toFixed(1)}초`);
+  run(w, 4);
+  ok(!w.jars[0].taken && evs(w, 'jarBack') === 1, '시험 동굴에서는 가져간 항아리가 정해진 시간 뒤 다시 생김');
+  w.oil = 3; w.oilLow = w.oilOut = true; w.jars[1].taken = true; S.resetFloor(w);
+  ok(w.oil === S.P.OIL_MAX && !w.oilLow && !w.oilOut && !w.jars[1].taken, '모두 처음 자리로 돌아가면 기름이 가득 차고 항아리도 다시 놓임');
+}
+{
+  const { w, p } = mk(flat(40)); p.go = true; p.done = true; const o = w.oil; run(w, 3);
+  ok(w.oil === o, '움직일 수 있는 사람이 없으면 (모두 도착 · 쓰러짐 · 끊김) 기름이 멈춤');
+}
+
+console.log('\n빛과 그림자');
+{
+  // 빛이 닿는 모양(light.js)을 칸 하나하나 따라가 본 것과 맞춰 봄: 반지름 안에서 바위에 막히지 않은 점만 밝아야 함
+  let tests = 0, wrong = 0, worst = '';
+  const inPoly = (pts, x, y) => { let c = false; for (let i = 0, j = pts.length - 2; i < pts.length; j = i, i += 2) { const xi = pts[i], yi = pts[i + 1], xj = pts[j], yj = pts[j + 1]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+  let seed = 7; const rnd = () => { seed = (seed * 1664525 + 1013904223) | 0; return (seed >>> 8) / 16777216; };
+  for (const src of [TestCave, RopeCave]) {
+    const c = S.parseCave(src), geo = Light.build(c), R = 6;
+    const clear = (x0, y0, x1, y1) => { const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 0.01); for (let i = 0; i <= n; i++) { const u = i / n; if (S.solid(c, Math.floor(x0 + (x1 - x0) * u), Math.floor(y0 + (y1 - y0) * u))) return false; } return true; };
+    for (let k = 0; k < 120; k++) {
+      let lx, ly; do { lx = 1 + rnd() * (c.w - 2); ly = 1 + rnd() * (c.h - 2); } while (S.solid(c, Math.floor(lx), Math.floor(ly)));
+      const pts = Light.visible(geo, lx, ly, R);
+      for (let q = 0; q < 60; q++) {
+        const a = rnd() * 6.283, d = rnd() * (R - 0.05), x = lx + Math.cos(a) * d, y = ly + Math.sin(a) * d;
+        if (S.solid(c, Math.floor(x), Math.floor(y))) continue;
+        const fx = x - Math.floor(x), fy = y - Math.floor(y); if (fx < 0.03 || fx > 0.97 || fy < 0.03 || fy > 0.97) continue; // (칸 경계 바로 위는 따지지 않음)
+        const want = clear(lx, ly, x, y), got = inPoly(pts, x, y), got2 = Light.lit(geo, lx, ly, R, x, y);
+        tests++; if (want !== got || want !== got2) { wrong++; if (!worst) worst = `${src.name} 등불 (${lx.toFixed(2)}, ${ly.toFixed(2)}) → (${x.toFixed(2)}, ${y.toFixed(2)}) 칸으로는 ${want ? '밝음' : '그림자'}`; }
+      }
+    }
+  }
+  ok(wrong <= tests * 0.002, '등불 빛은 바위에 막혀 그림자가 짐 (칸으로 따라가 본 것과 같음)', `${tests}곳 중 ${wrong}곳 다름${worst ? ': ' + worst : ''}`);
+  const c = S.parseCave(TestCave), geo = Light.build(c), t0 = Date.now(); let pts;
+  for (let i = 0; i < 2000; i++) pts = Light.visible(geo, 3 + (i % 20) * 0.5, 5.2, 6);
+  const ms = (Date.now() - t0) / 2000;
+  ok(ms < 0.5, '빛 모양 계산이 가벼움 (4분할에 4명이어도 한 장면에 몇 번 안 됨)', `한 번에 ${(ms * 1000).toFixed(0)}µs, 경계선 ${geo.n}개`);
+  ok(Light.lampAt(5, 5, 1, 'dead') === null && Light.lampAt(5, 5, 1, 'walk').y < 5, '죽으면 등불이 꺼짐');
 }
 
 console.log('\n시험용 옮기기');
