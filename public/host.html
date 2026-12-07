@@ -9,6 +9,7 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #07080f; color: var(--ink); font-family: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #dk, #ui { pointer-events: none; } /* 어둠 · 이름표 판 (누르면 아래 동굴 판으로) */
   .panel { background: var(--panel); border-radius: 16px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
   button { font: inherit; color: #fff; border: 0; border-radius: 10px; cursor: pointer; }
   #title { position: fixed; left: 14px; top: 54px; padding: 9px 16px 10px; font-size: 24px; font-weight: 900; letter-spacing: .5px; }
@@ -68,8 +69,10 @@
 </head>
 <body>
 <canvas id="cv"></canvas>
+<canvas id="dk"></canvas>
+<canvas id="ui"></canvas>
 
-<div class="panel" id="title">동굴 <span>탐험대</span><small id="stage">2단계 · 밧줄</small></div>
+<div class="panel" id="title">동굴 <span>탐험대</span><small id="stage">3단계 · 빛과 기름</small></div>
 <div class="panel" id="side">
   <img id="qr" alt="QR" src="/qr.svg">
   <div id="url"></div>
@@ -78,7 +81,7 @@
   <div class="row">시범 봇 <span class="sp"></span><button class="step" id="botm">−</button><b id="botn">0</b><button class="step" id="botp">+</button></div>
   <div class="btns"><button id="kbBtn">키보드로 참가</button><button id="resetBtn">모두 처음 자리로</button></div>
   <div class="btns"><button id="tuneBtn">조작감 조절</button><button id="muteBtn">소리 끄기</button></div>
-  <p id="hint">폰으로 QR을 찍고 들어오세요 (<b>최대 4명</b>). 사람마다 큰 화면을 나눠 자기 화면을 보여 줘요. <b>키보드로 참가</b>를 누르면 이 화면에서 <b>방향키 + 스페이스</b>로도 해 볼 수 있어요. 소리는 화면을 한 번 누르면 켜져요. 이 안내판은 <b>H</b>로 접어요. <b>G</b>를 켜고 동굴을 누르면 키보드 탐험가가 그 자리로 가요 (밧줄 동굴에서는 탐험대 전체가).</p>
+  <p id="hint">폰으로 QR을 찍고 들어오세요 (<b>최대 4명</b>). 사람마다 큰 화면을 나눠 자기 화면을 보여 줘요. <b>키보드로 참가</b>를 누르면 이 화면에서 <b>방향키 + 스페이스</b>로도 해 볼 수 있어요. 소리는 화면을 한 번 누르면 켜져요. 이 안내판은 <b>H</b>로 접어요. <b>L</b>은 불을 다 켠 것처럼 동굴 전체를 보여 줘요 (시험용). <b>G</b>를 켜고 동굴을 누르면 키보드 탐험가가 그 자리로 가요 (밧줄 동굴에서는 탐험대 전체가).</p>
 </div>
 <button id="sideBtn">안내판 펴기 (H)</button>
 <div class="panel" id="tune">
@@ -95,14 +98,17 @@
 <script src="/hub.js"></script>
 <script src="/rope.js"></script>
 <script src="/sim.js"></script>
+<script src="/light.js"></script>
 <script type="module">
 import { createCaveArt } from '/js/caveart.js';
 import { drawExplorer, star } from '/js/explorer.js';
 import { sfx } from '/js/sfx.js';
 
-const S = window.CaveSim;
+const S = window.CaveSim, L = window.CaveLight;
 const $ = (id) => document.getElementById(id);
-const cv = $('cv'), ctx = cv.getContext('2d');
+// 판 세 장: cv 동굴 (바위 · 탐험가 · 밧줄), dk 어둠 (반 해상도로 칠하고 브라우저가 늘려 겹침), ui 이름표 · 화살표 · 위쪽 띠 (어둠 위라 늘 보임)
+const cv = $('cv'), dk = $('dk'), ui = $('ui'), wctx = cv.getContext('2d'), dctx = dk.getContext('2d'), uctx = ui.getContext('2d');
+let ctx = wctx; // 지금 그리는 판 (그리는 함수들이 같이 씀)
 const M_TALL = 19;                  // 화면 전체 높이에 보이는 m. 나눠 보면 칸 크기만큼 덜 보임 (탐험가 크기는 늘 같음)
 const DELAY = 0.014;                // 서버에서 받은 모습을 이만큼 늦춰 사이를 메워 그림 (끊겨 보이지 않게)
 
@@ -115,10 +121,11 @@ let debug = false, shake = 0;
 addEventListener('pointerdown', sfx.on); addEventListener('keydown', sfx.on);
 
 // ---------- 화면 크기 ----------
-let DPR = 1, VW = 0, VH = 0, vignette = null;
+let DPR = 1, VW = 0, VH = 0, LQ = 0.5, vignette = null;
 function resize() {
   DPR = Math.min(2, devicePixelRatio || 1);
-  VW = cv.width = Math.round(innerWidth * DPR); VH = cv.height = Math.round(innerHeight * DPR);
+  VW = cv.width = ui.width = Math.round(innerWidth * DPR); VH = cv.height = ui.height = Math.round(innerHeight * DPR);
+  dk.width = Math.ceil(innerWidth * 0.5); LQ = dk.width / VW; dk.height = Math.round(VH * LQ); // 어둠은 화면 점 2개에 1개
   vignette = document.createElement('canvas'); vignette.width = 256; vignette.height = 144;
   const g = vignette.getContext('2d'), gr = g.createRadialGradient(128, 72, 40, 128, 72, 160);
   gr.addColorStop(0, 'rgba(4,5,12,0)'); gr.addColorStop(0.6, 'rgba(4,5,12,.12)'); gr.addColorStop(1, 'rgba(4,5,12,.62)');
@@ -137,7 +144,7 @@ function onFrame(m) {
   if (frames.length && (m.T < frames[frames.length - 1].T || d - clockOff > 400)) { frames.length = 0; clockOff = d; } // 서버가 다시 켜졌거나 한참 멈췄다 옴
   clockOff = Math.min(clockOff + 0.02, d);
   const map = new Map(); for (const a of m.p) map.set(a[0], a);
-  frames.push({ T: m.T, p: map, r: m.r, k: m.k, w: m.w }); if (frames.length > 90) frames.shift();
+  frames.push({ T: m.T, p: map, r: m.r, k: m.k, j: m.j, o: m.o, w: m.w }); if (frames.length > 90) frames.shift();
 }
 let ropesNow = null, tanksNow = 0, wipedNow = false; // 지금 그릴 밧줄 · 가져간 산소통 · 모두 쓰러짐 (sample이 고름)
 function sample(now) {
@@ -156,7 +163,8 @@ function sample(now) {
     const n = k > 0.5 ? b : a;
     out.push({ id, x, y, vx: n[3], vy: n[4], fl: n[5], stun: n[6], rev: n[7], strain: n[8] || 0, o2: n[9] || 0 });
   }
-  const N = k > 0.5 ? B : A; ropesNow = N.r; tanksNow = N.k || 0; wipedNow = !!N.w;
+  const N = k > 0.5 ? B : A; ropesNow = N.r; tanksNow = N.k || 0; jarsNow = N.j || 0; wipedNow = !!N.w;
+  oilNow = A.o == null ? S.P.OIL_MAX : B.o == null ? A.o : A.o + (B.o - A.o) * k;
   return out;
 }
 
@@ -182,7 +190,8 @@ $('caves').addEventListener('click', (e) => { const id = e.target && e.target.da
 $('plist').addEventListener('click', (e) => { const id = e.target && e.target.dataset && e.target.dataset.kick; if (id) send({ t: 'kick', id: Number(id) }); });
 
 // 조작감 조절: 값마다 막대 하나. 바꾸면 서버의 계산에 바로 먹힘
-const TUNE_NAMES = { WALK: ['걷는 속도', 'm/s'], JUMP_H: ['점프 높이', 'm'], JUMP_T: ['올라가는 시간', '초'], FALL_G: ['떨어지는 세기', ''], COYOTE: ['늦게 눌러도 뜀', '초'], BUFFER: ['미리 눌러도 뜀', '초'], LEDGE: ['턱 올려 주기', 'm'], AIR_ACC: ['공중에서 방향', ''], CLIMB: ['사다리 속도', 'm/s'], ROPE_LEN: ['줄 길이', 'm'], HOLD: ['한 명이 버티는 수', '명'], HAUL: ['끌어올리는 속도', '배'], SWING: ['매달려 흔들기', ''] };
+const TUNE_NAMES = { WALK: ['걷는 속도', 'm/s'], JUMP_H: ['점프 높이', 'm'], JUMP_T: ['올라가는 시간', '초'], FALL_G: ['떨어지는 세기', ''], COYOTE: ['늦게 눌러도 뜀', '초'], BUFFER: ['미리 눌러도 뜀', '초'], LEDGE: ['턱 올려 주기', 'm'], AIR_ACC: ['공중에서 방향', ''], CLIMB: ['사다리 속도', 'm/s'], ROPE_LEN: ['줄 길이', 'm'], HOLD: ['한 명이 버티는 수', '명'], HAUL: ['끌어올리는 속도', '배'], SWING: ['매달려 흔들기', ''],
+  STUN_FALL: ['기절하는 높이', 'm'], DIE_T: ['사망까지', '초'], O2_MAX: ['산소', '초'], O2_TANK: ['산소통 하나', '초'], OIL_MAX: ['등불 기름', '초'], OIL_JAR: ['기름 항아리 하나', '초'], LAMP_MAX: ['등불 (기름 가득)', 'm'], LAMP_MIN: ['등불 (기름 바닥)', 'm'] };
 function buildTune() {
   $('tuneRows').innerHTML = Object.keys(tuneRange).map((k) => { const [a, b, st] = tuneRange[k], nm = TUNE_NAMES[k] || [k, '']; return `<label class="t" data-k="${k}"><span>${nm[0]}</span><input type="range" min="${a}" max="${b}" step="${st}"><b></b></label>`; }).join('');
   for (const el of $('tuneRows').querySelectorAll('input')) el.oninput = () => send({ t: 'tune', k: el.parentNode.dataset.k, v: Number(el.value) });
@@ -218,14 +227,15 @@ function connect() {
     if (m.t === 'ev') return onEvents(m.e);
     if (m.t === 'cave') {
       cave = S.parseCave(m.cave); tuneRange = m.tuneRange; tuneDef = m.tuneDef; caveList = m.caves; caveName = m.cave.name || '';
-      $('stage').textContent = `2단계 · ${caveName}`;
+      $('stage').textContent = `3단계 · ${caveName}`;
       frames.length = 0; actors.clear(); parts.length = 0; ropesNow = null;
       art = createCaveArt(cave, S, artQ()); buildTune(); paintTune(); paintCaves();
-      cams.clear(); miniMap = null;
+      cams.clear(); miniMap = null; lightSetup();
       return;
     }
     if (m.t === 'state') {
       const had = new Set(people.keys());
+      for (const k of Object.keys(m.tune || {})) S.tune(k, m.tune[k]); // 조작감 조절로 바꾼 값 (등불 크기 계산에 씀)
       state = m; people.clear(); for (const p of m.players) { people.set(p.id, p); if (!had.has(p.id) && had.size + m.players.length > 0 && state) joined(p); }
       paintState();
     }
@@ -261,6 +271,7 @@ addEventListener('keydown', (e) => {
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (k === 'h' && !e.repeat) return toggleSide();
   if (k === 'g' && !e.repeat) { debug = !debug; return; }
+  if (k === 'l' && !e.repeat) { lightOn = !lightOn; feed(lightOn ? '등불만 비추기 (원래대로)' : '불을 다 켠 것처럼 보기 (시험용 · L로 되돌림)'); miniMap = null; return; }
   if (!kb || kb.ws.readyState !== 1) return;
   if (k === ' ') { e.preventDefault(); if (!e.repeat) kb.ws.send(JSON.stringify({ t: 'j' })); return; }
   if (k === 'r' && !e.repeat) { kb.ws.send(JSON.stringify({ t: 're' })); return; }
@@ -295,6 +306,11 @@ function onEvents(list) {
     else if (e.k === 'o2low') { sfx.alarm(); feed(`${tag(e.id)} 산소가 얼마 안 남았어요`); }
     else if (e.k === 'tank') { const tk = cave.tanks[e.i]; if (tk) { sparks(tk.x, tk.y - 0.4, 10, '#8fe3ff', 3); puff(tk.x, tk.y - 0.3, 6, 1.5, 0.8, '170,230,255'); } sfx.tank(); feed(`${tag(e.id)} 산소통 +${e.add}초`); }
     else if (e.k === 'tankBack') { const tk = cave.tanks[e.i]; if (tk) puff(tk.x, tk.y - 0.2, 6, 1.2, 0.6, '170,230,255'); }
+    else if (e.k === 'jar') { const jr = cave.jars[e.i]; if (jr) { sparks(jr.x, jr.y - 0.4, 12, '#ffcf6b', 3); puff(jr.x, jr.y - 0.3, 6, 1.5, 0.8, '255,210,150'); } sfx.jar(); feed(`${tag(e.id)} 기름 항아리 +${e.add}초 · 등불이 밝아져요`); }
+    else if (e.k === 'jarBack') { const jr = cave.jars[e.i]; if (jr) puff(jr.x, jr.y - 0.2, 6, 1.2, 0.6, '255,210,150'); }
+    else if (e.k === 'oilLow') { sfx.oilLow(); feed(`등불 기름이 ${Math.round(S.P.OIL_LOW)}초 남았어요. 기름 항아리를 찾아요`); }
+    else if (e.k === 'oilOut') { sfx.oilOut(); shake = Math.max(shake, 0.12); feed('기름이 바닥났어요! 등불이 가장 작아졌어요'); }
+    else if (e.k === 'reset') { if (explored) { explored.fill(0); exploredDirty = true; } }
     else if (e.k === 'flag') { if (a) { for (const c of ['#ffe066', '#ff7ccb', '#62dd6c', '#5b9bff']) sparks(a.x, a.y - 0.6, 6, c, 4.5); } sfx.flag(); feed(`${tag(e.id)} 도착! ${e.t.toFixed(2)}초`); }
     else if (e.k === 'ledge') { if (a) { puff(a.x, a.y, 3, 1.5, 0.6); a.squash = 0.35; } sfx.ledge(); }
     else if (e.k === 'bump') { if (a) { parts.push({ k: 'star', x: a.x, y: a.y - 0.95, vx: 0, vy: -0.5, g: 3, life: 0, max: 0.3, r0: 0.07, col: '#fff', rot: 0 }); a.squash = Math.max(a.squash, 0.3); } sfx.bump(); }
@@ -348,19 +364,24 @@ function updateCam(id, rect, dt) {
   return c;
 }
 // 3명일 때 남는 칸: 동굴 전체 지도 (모두 어디 있는지)
+// 등불이 한 번이라도 비춘 곳만 보여요 (아직 안 가 본 곳은 깜깜). L(불 다 켜기)이면 전부
+const seenTile = (x, y) => !lightOn || !explored || (x >= 0 && y >= 0 && x < cave.w && y < cave.h && explored[y * cave.w + x] === 1);
+const seenNear = (x, y) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (seenTile(x + dx, y + dy)) return true; return false; };
 function buildMini() {
   const q = 6, m = document.createElement('canvas'); m.width = cave.w * q; m.height = cave.h * q;
-  const g = m.getContext('2d'); g.fillStyle = '#34406a'; g.fillRect(0, 0, m.width, m.height); // 빈 곳은 밝게, 바위는 어둡게
+  const g = m.getContext('2d'); g.fillStyle = '#0b0d18'; g.fillRect(0, 0, m.width, m.height); // 빈 곳은 밝게, 바위는 어둡게, 안 가 본 곳은 배경색
   for (let y = 0; y < cave.h; y++) for (let x = 0; x < cave.w; x++) {
     const tl = cave.tiles[y * cave.w + x];
-    if (tl === S.T.ROCK) { g.fillStyle = '#12162a'; g.fillRect(x * q, y * q, q, q); }
-    else if (tl === S.T.LADDER) { g.fillStyle = '#a07a45'; g.fillRect(x * q + q * 0.3, y * q, q * 0.4, q); }
+    if (tl === S.T.ROCK) { if (seenNear(x, y)) { g.fillStyle = '#12162a'; g.fillRect(x * q, y * q, q, q); } continue; }
+    if (!seenTile(x, y)) continue;
+    g.fillStyle = '#34406a'; g.fillRect(x * q, y * q, q, q);
+    if (tl === S.T.LADDER) { g.fillStyle = '#a07a45'; g.fillRect(x * q + q * 0.3, y * q, q * 0.4, q); }
     else if (tl === S.T.PLANK) { g.fillStyle = '#c99a5b'; g.fillRect(x * q, y * q, q, q * 0.3); }
   }
   return m;
 }
 function drawMini(rect, order) {
-  if (!miniMap) miniMap = buildMini();
+  if (!miniMap || exploredDirty) { miniMap = buildMini(); exploredDirty = false; }
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.beginPath(); ctx.rect(rect.x, rect.y, rect.w, rect.h); ctx.clip();
   ctx.fillStyle = '#0b0d18'; ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
@@ -370,8 +391,9 @@ function drawMini(rect, order) {
   ctx.fillText(`${caveName} 전체`, rect.x + rect.w / 2, rect.y + 22 * DPR);
   ctx.imageSmoothingEnabled = false; ctx.drawImage(miniMap, ox, oy, cave.w * s, cave.h * s); ctx.imageSmoothingEnabled = true;
   ctx.setTransform(s, 0, 0, s, ox, oy);
-  for (const f of cave.flags) { ctx.fillStyle = '#ffd23a'; ctx.fillRect(f.x - 0.1, f.y - 1.6, 0.2, 1.6); ctx.beginPath(); ctx.moveTo(f.x + 0.1, f.y - 1.6); ctx.lineTo(f.x + 1, f.y - 1.3); ctx.lineTo(f.x + 0.1, f.y - 1); ctx.fill(); }
-  for (let i = 0; i < cave.tanks.length; i++) if (!(tanksNow & (1 << i))) { ctx.fillStyle = '#8fe3ff'; ctx.beginPath(); ctx.arc(cave.tanks[i].x, cave.tanks[i].y - 0.4, 0.35, 0, 7); ctx.fill(); }
+  for (const f of cave.flags) { if (!seenTile(Math.floor(f.x), Math.floor(f.y - 0.5))) continue; ctx.fillStyle = '#ffd23a'; ctx.fillRect(f.x - 0.1, f.y - 1.6, 0.2, 1.6); ctx.beginPath(); ctx.moveTo(f.x + 0.1, f.y - 1.6); ctx.lineTo(f.x + 1, f.y - 1.3); ctx.lineTo(f.x + 0.1, f.y - 1); ctx.fill(); }
+  for (let i = 0; i < cave.jars.length; i++) if (!(jarsNow & (1 << i)) && seenTile(Math.floor(cave.jars[i].x), Math.floor(cave.jars[i].y - 0.5))) { ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(cave.jars[i].x, cave.jars[i].y - 0.4, 0.35, 0, 7); ctx.fill(); }
+  for (let i = 0; i < cave.tanks.length; i++) if (!(tanksNow & (1 << i)) && seenTile(Math.floor(cave.tanks[i].x), Math.floor(cave.tanks[i].y - 0.5))) { ctx.fillStyle = '#8fe3ff'; ctx.beginPath(); ctx.arc(cave.tanks[i].x, cave.tanks[i].y - 0.4, 0.35, 0, 7); ctx.fill(); }
   if (ropesNow) for (const r of ropesNow) {
     const A = actors.get(r[0]), B = actors.get(r[1]); if (!A || !B) continue;
     ctx.strokeStyle = '#d9a35f'; ctx.lineWidth = 0.18; ctx.beginPath(); ctx.moveTo(A.x, A.y - 0.45); for (let i = 4; i + 1 < r.length; i += 2) ctx.lineTo(r[i], r[i + 1]); ctx.lineTo(B.x, B.y - 0.45); ctx.stroke();
@@ -549,7 +571,7 @@ function drawView(view, order, t, split) {
   ctx.lineJoin = 'round';
   drawDrips(view, t); drawGlints(view, t);
   for (const f of cave.flags) drawFlag(f, t);
-  drawTanks(t);
+  drawTanks(t); drawJars(t);
   drawRopes(t);
   for (const a of order) {
     const p = people.get(a.id) || { color: '#888888', name: '?' };
@@ -559,13 +581,18 @@ function drawView(view, order, t, split) {
     ctx.restore();
   }
   drawParts();
-  if (debug) drawDebug(view);
+  if (lightOn) { drawMotes(view, t); drawDark(view); }
+  dctx.setTransform(1, 0, 0, 1, 0, 0); dctx.drawImage(vignette, r.x * LQ, r.y * LQ, r.w * LQ, r.h * LQ); // 칸 가장자리를 어둡게 (어둠 판에 같이)
+  ctx.restore();
+  // 여기부터 어둠 위 (판정 보기 · 이름표 · 화살표 · 위쪽 띠)
+  ctx = uctx; ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
+  if (debug) { ctx.setTransform(s, 0, 0, s, r.x - view.x * s, r.y - view.y * s); ctx.lineJoin = 'round'; drawDebug(view); }
   ctx.setTransform(1, 0, 0, 1, r.x, r.y);
   const tags = []; // 이름표가 겹치면 위로 쌓음
   for (const a of order) { const p = people.get(a.id); if (p) { nameTag(a, p, view, tags); if (a.id !== view.id) edgeArrow(a, p, view); } }
-  ctx.drawImage(vignette, 0, 0, r.w, r.h);
   viewHud(view, t, split);
-  ctx.restore();
+  ctx.restore(); ctx = wctx;
 }
 
 let lastT = performance.now(), fps = 60, stepSnd = 0;
@@ -573,8 +600,10 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now; fps += (1 / Math.max(dt, 0.001) - fps) * 0.05;
   const t = now / 1000;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx = wctx; ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#07080f'; ctx.fillRect(0, 0, VW, VH);
+  uctx.setTransform(1, 0, 0, 1, 0, 0); uctx.clearRect(0, 0, VW, VH);
+  dctx.setTransform(1, 0, 0, 1, 0, 0); dctx.clearRect(0, 0, dk.width, dk.height); dk.style.opacity = DARK;
   if (!cave || !art) return;
   const left = art.pump(7); $('load').classList.toggle('on', left > 0);
 
@@ -603,6 +632,7 @@ function frame(now) {
   for (const id of [...actors.keys()]) if (!seen.has(id)) actors.delete(id);
   stepParts(dt);
   shake *= Math.exp(-8 * dt);
+  computeLamps(t); if (lightOn) updateExplored(t);
 
   // 화면 나누기
   const owners = viewOwners(), n = owners.length, rects = layoutRects(n), split = n > 1;
@@ -625,8 +655,152 @@ function frame(now) {
     drawView(view, order, t, split);
   }
   if (n === 3) drawMini(rects[3], order);
+  ctx = uctx; oilHud(n, rects, t);
   if (debug) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#9f9'; ctx.font = `${13 * DPR}px monospace`; ctx.textAlign = 'right'; ctx.textBaseline = 'top'; ctx.fillText(`${fps.toFixed(0)}fps  화면 ${n}칸 (1m=${scaleNow().toFixed(0)}px)  받은 장면 ${frames.length}  조각 ${art.total - art.left()}/${art.total} (1m=${art.Q}px)`, VW - 14 * DPR, VH - 22 * DPR); }
 }
+// ---------- 빛과 그림자 (3단계) ----------
+// 동굴은 깜깜하고 헬멧 등불이 비추는 곳만 보여요. 빛은 바위에 막혀 그림자가 져요 (막히는 계산은 light.js).
+// 어둠 판(dk)에 칸마다 어둠을 칠하고, 등불 · 산소통 · 기름 항아리 · 수정 · 깃발이 비추는 곳을 지워요.
+// 이름표 · 화살표 · 위쪽 띠는 그 위의 판(ui)에 그려서 늘 보여요.
+const DARK = 0.9;  // 빛이 안 닿는 곳의 어둠 (1이면 하나도 안 보임. 0.9면 바위 윤곽만 희미하게)
+let geo = null, lightOn = true, lamps = [], oilNow = 0, jarsNow = 0, glowsStatic = [];
+let explored = null, exploredDirty = false, exploreAt = 0; // 등불이 한 번이라도 비춘 칸 (3명일 때의 동굴 지도)
+const lampCache = new Map(); // id → 지난번 빛 모양 (등불이 제자리면 다시 계산하지 않음)
+function lightSetup() {
+  geo = L.build(cave); lampCache.clear(); lamps = [];
+  explored = new Uint8Array(cave.w * cave.h); exploredDirty = true;
+  glowsStatic = [];
+  for (const f of cave.flags) glowsStatic.push({ x: f.x + 0.3, y: f.y - 1.3, r: 1.7, a: 0.55 });                      // 깃발: 멀리서도 보이는 목표
+  for (const c of art.crystals) glowsStatic.push({ x: c.x + c.nx * 0.2, y: c.y + c.ny * 0.2, r: 0.55 + c.big * 0.45, a: 0.3 }); // 수정: 스스로 조금 빛남
+}
+const polyPath = (pts) => { const p = new Path2D(); p.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) p.lineTo(pts[i], pts[i + 1]); p.closePath(); return p; };
+// 장면마다 한 번: 등불마다 빛이 닿는 곳을 구함 (칸이 여럿이어도 같이 씀)
+function computeLamps(t) {
+  lamps = []; if (!geo) return;
+  const R = S.lampR(oilNow), low = oilNow < 15 ? 1 - Math.max(0, oilNow) / 15 : 0;
+  for (const a of actors.values()) {
+    const at = L.lampAt(a.x, a.y, a.face, a.mode); if (!at) continue; // 죽으면 등불이 꺼짐
+    let c = lampCache.get(a.id);
+    if (!c || Math.abs(c.x - at.x) > 0.004 || Math.abs(c.y - at.y) > 0.004 || Math.abs(c.R - R) > 0.02) { c = { x: at.x, y: at.y, R, pts: L.visible(geo, at.x, at.y, R + 0.2, 40, 0.22) }; lampCache.set(a.id, c); }
+    // 불꽃 흔들림: 평소엔 아주 조금, 기름이 15초 아래로 떨어지면 크게 (가끔 확 줄어듦)
+    let r = R * (1 + Math.sin(t * 6.3 + a.id * 2.1) * 0.012);
+    if (low > 0) r *= 1 - low * (0.08 + 0.06 * Math.sin(t * 23 + a.id * 3) + (Math.sin(t * 3.7 + a.id) > 0.93 ? 0.25 : 0));
+    lamps.push({ id: a.id, x: at.x, y: at.y, r: Math.max(0.6, r), pts: c.pts, face: a.face, path: null });
+  }
+  for (const id of [...lampCache.keys()]) if (!actors.has(id)) lampCache.delete(id);
+}
+const inView = (view, x, y, r) => x + r >= view.x && x - r <= view.x + view.w / view.s && y + r >= view.y && y - r <= view.y + view.h / view.s;
+// 어둠 판(dk)에 이 칸의 어둠을 칠하고, 빛이 닿는 곳을 지움. 어둠 판은 화면의 반 해상도라 그림자 끝이 저절로 부드럽고,
+// 화면 크기로 늘리는 일은 브라우저가 겹쳐 보여 줄 때 해 줘서(그래픽 카드) 거의 공짜예요
+function drawDark(view) {
+  const r = view.rect, k = view.s * LQ, g0 = dctx;
+  g0.save();
+  g0.setTransform(1, 0, 0, 1, 0, 0); g0.beginPath(); g0.rect(r.x * LQ, r.y * LQ, r.w * LQ, r.h * LQ); g0.clip();
+  g0.fillStyle = '#03040a'; g0.fillRect(r.x * LQ - 1, r.y * LQ - 1, r.w * LQ + 2, r.h * LQ + 2);
+  g0.setTransform(k, 0, 0, k, r.x * LQ - view.x * k, r.y * LQ - view.y * k);
+  g0.globalCompositeOperation = 'destination-out'; g0.lineJoin = 'round';
+  for (const l of lamps) {
+    if (!inView(view, l.x, l.y, l.r)) continue;
+    if (!l.path) l.path = polyPath(l.pts);
+    const g = g0.createRadialGradient(l.x + l.face * 0.45, l.y + 0.1, 0, l.x, l.y, l.r); // 보는 쪽이 조금 더 밝음
+    g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.45, 'rgba(0,0,0,.97)'); g.addColorStop(0.75, 'rgba(0,0,0,.6)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    g0.fillStyle = g; g0.fill(l.path); // (바위 겉 0.22m까지 들어간 모양이라 마주한 바위 겉도 밝음)
+  }
+  const glow = (x, y, rr, a) => {
+    if (!inView(view, x, y, rr)) return;
+    const g = g0.createRadialGradient(x, y, 0, x, y, rr); g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+    g0.fillStyle = g; g0.beginPath(); g0.arc(x, y, rr, 0, 7); g0.fill();
+  };
+  for (const e of glowsStatic) glow(e.x, e.y, e.r, e.a);
+  for (let i = 0; i < cave.tanks.length; i++) if (!(tanksNow & (1 << i))) glow(cave.tanks[i].x, cave.tanks[i].y - 0.45, 1.3, 0.62);
+  for (let i = 0; i < cave.jars.length; i++) if (!(jarsNow & (1 << i))) glow(cave.jars[i].x, cave.jars[i].y - 0.4, 1.3, 0.62);
+  // 등불 빛의 따뜻한 색: 밝힌 곳에 주황빛을 살짝 얹음 (어둠 판에 같이 칠해서 가벼움)
+  g0.globalCompositeOperation = 'source-over';
+  for (const l of lamps) {
+    if (!inView(view, l.x, l.y, l.r)) continue;
+    const g = g0.createRadialGradient(l.x + l.face * 0.4, l.y, 0, l.x, l.y, l.r); g.addColorStop(0, 'rgba(255,190,110,.1)'); g.addColorStop(1, 'rgba(255,190,110,0)');
+    g0.fillStyle = g; g0.fill(l.path);
+  }
+  g0.restore();
+}
+// 떠다니는 먼지: 동굴 어디에나 있지만 어둠에 가려 빛줄기 안에서만 보임
+const hh = (x, y, s) => { let h = (x * 374761393 + y * 668265263 + s * 1442695041) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+function drawMotes(view, t) {
+  if (!lamps.length) return;
+  const x0 = Math.floor(view.x), x1 = Math.ceil(view.x + view.w / view.s), y0 = Math.floor(view.y), y1 = Math.ceil(view.y + view.h / view.s);
+  ctx.globalCompositeOperation = 'lighter';
+  for (let y = Math.max(0, y0); y < Math.min(cave.h, y1); y++) for (let x = Math.max(0, x0); x < Math.min(cave.w, x1); x++) {
+    if (cave.tiles[y * cave.w + x] === S.T.ROCK) continue;
+    let nearL = false; for (const l of lamps) { const dx = l.x - x - 0.5, dy = l.y - y - 0.5; if (dx * dx + dy * dy < l.r * l.r) { nearL = true; break; } }
+    if (!nearL) continue;
+    const a = hh(x, y, 1); if (a < 0.4) continue; // 칸 열에 여섯 개쯤
+    const b = hh(x, y, 2), c = hh(x, y, 3);
+    const px = x + ((a + t * (0.015 + c * 0.04)) % 1), py = y + ((b + t * (0.01 + a * 0.02) + Math.sin(t * 0.6 + c * 9) * 0.04) % 1 + 1) % 1;
+    const tw = 0.25 + 0.3 * (0.5 + 0.5 * Math.sin(t * (1 + c * 2) + a * 20));
+    ctx.fillStyle = `rgba(255,236,205,${tw})`; ctx.beginPath(); ctx.arc(px, py, 0.016 + b * 0.016, 0, 7); ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+// 다녀간 곳: 등불이 비춘 칸을 표시 (0.2초마다)
+function updateExplored(t) {
+  if (!explored || t < exploreAt) return; exploreAt = t + 0.2;
+  for (const l of lamps) {
+    const rr = l.r * 0.9;
+    for (let y = Math.max(0, Math.floor(l.y - rr)); y <= Math.min(cave.h - 1, Math.floor(l.y + rr)); y++)
+      for (let x = Math.max(0, Math.floor(l.x - rr)); x <= Math.min(cave.w - 1, Math.floor(l.x + rr)); x++) {
+        const i = y * cave.w + x; if (explored[i] || cave.tiles[i] === S.T.ROCK) continue;
+        if (L.lit(geo, l.x, l.y, rr, x + 0.5, y + 0.5)) { explored[i] = 1; exploredDirty = true; }
+      }
+  }
+}
+// 탐험대가 함께 쓰는 기름: 화면 가운데에 한 번만 (1명이면 위쪽 띠 아래, 2명이면 위쪽 가운데, 3~4명이면 한가운데)
+function oilHud(n, rects, t) {
+  if (!actors.size) return;
+  const fs = Math.round(16 * DPR), out = oilNow <= 0, low = !out && oilNow <= S.P.OIL_LOW, k = Math.max(0, Math.min(1, oilNow / S.P.OIL_MAX));
+  const sec = Math.ceil(Math.max(0, oilNow)), txt = out ? '기름 없음' : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.font = `800 ${fs}px system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`; ctx.textBaseline = 'middle';
+  const lab = '등불 기름', wL = ctx.measureText(lab).width, wT = ctx.measureText('기름 없음').width, barW = fs * 5.5;
+  const W = fs * 1.9 + wL + fs * 0.6 + barW + fs * 0.6 + wT + fs * 0.9, H = fs * 1.9;
+  let cy;
+  if (n <= 1) { const fsV = Math.round(Math.max(13, Math.min(18, rects[0].h / DPR / 28)) * DPR); cy = 10 * DPR + fsV * 1.9 + 8 * DPR + H / 2; }
+  else if (n === 2) cy = 10 * DPR + H / 2;
+  else cy = VH / 2;
+  const x0 = (VW - W) / 2, y0 = cy - H / 2, blink = (low || out) && Math.sin(t * 7) > 0;
+  ctx.fillStyle = 'rgba(12,14,28,.92)'; ctx.beginPath(); ctx.roundRect(x0, y0, W, H, H / 2); ctx.fill();
+  ctx.lineWidth = 2 * DPR; ctx.strokeStyle = out || low ? `rgba(255,77,94,${blink ? 0.9 : 0.45})` : 'rgba(255,190,90,.55)'; ctx.stroke();
+  let x = x0 + fs * 0.95;
+  // 작은 불꽃
+  const fl = 1 + Math.sin(t * 13) * 0.08;
+  ctx.fillStyle = out ? '#7d8296' : '#ffb347'; ctx.beginPath(); ctx.moveTo(x, cy - fs * 0.5 * fl); ctx.quadraticCurveTo(x + fs * 0.38, cy, x, cy + fs * 0.36); ctx.quadraticCurveTo(x - fs * 0.38, cy, x, cy - fs * 0.5 * fl); ctx.fill();
+  if (!out) { ctx.fillStyle = '#fff3c4'; ctx.beginPath(); ctx.ellipse(x, cy + fs * 0.12, fs * 0.1, fs * 0.17, 0, 0, 7); ctx.fill(); }
+  x += fs * 0.75;
+  ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.textAlign = 'left'; ctx.fillText(lab, x, cy + fs * 0.04); x += wL + fs * 0.6;
+  ctx.fillStyle = 'rgba(255,255,255,.14)'; ctx.beginPath(); ctx.roundRect(x, cy - fs * 0.32, barW, fs * 0.64, fs * 0.32); ctx.fill();
+  if (k > 0) { ctx.fillStyle = low ? (blink ? '#ff4d5e' : '#ff8a5e') : '#ffb347'; ctx.beginPath(); ctx.roundRect(x, cy - fs * 0.32, Math.max(fs * 0.64, barW * Math.min(1, k)), fs * 0.64, fs * 0.32); ctx.fill(); }
+  x += barW + fs * 0.6;
+  ctx.fillStyle = out || low ? '#ff8a95' : '#fff'; ctx.fillText(txt, x, cy + fs * 0.04);
+  ctx.restore();
+}
+// 기름 항아리: 둥근 흙 항아리, 따뜻하게 빛남. 가져갔으면 안 보임
+function drawJars(t) {
+  for (let i = 0; i < cave.jars.length; i++) {
+    if (jarsNow & (1 << i)) continue;
+    const j = cave.jars[i], x = j.x, y = j.y, gk = 0.85 + Math.sin(t * 3 + i) * 0.15;
+    const gl = ctx.createRadialGradient(x, y - 0.35, 0.05, x, y - 0.35, 0.8); gl.addColorStop(0, `rgba(255,190,90,${0.35 * gk})`); gl.addColorStop(1, 'rgba(255,190,90,0)');
+    ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(x, y - 0.35, 0.8, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(x, y, 0.26, 0.05, 0, 0, 7); ctx.fill();
+    const bg = ctx.createLinearGradient(x - 0.27, 0, x + 0.27, 0); bg.addColorStop(0, '#8a4a22'); bg.addColorStop(0.4, '#d48a4c'); bg.addColorStop(1, '#6e3818');
+    ctx.fillStyle = bg; ctx.strokeStyle = '#11121d'; ctx.lineWidth = 0.035;
+    ctx.beginPath(); ctx.moveTo(x - 0.12, y - 0.56); ctx.bezierCurveTo(x - 0.36, y - 0.46, x - 0.32, y - 0.02, x, y - 0.01); ctx.bezierCurveTo(x + 0.32, y - 0.02, x + 0.36, y - 0.46, x + 0.12, y - 0.56); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#a65e2e'; ctx.beginPath(); ctx.roundRect(x - 0.15, y - 0.65, 0.3, 0.1, 0.035); ctx.fill(); ctx.stroke(); // 아가리
+    ctx.fillStyle = '#3a2416'; ctx.beginPath(); ctx.ellipse(x, y - 0.65, 0.1, 0.03, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,214,140,.55)'; ctx.lineWidth = 0.03; ctx.beginPath(); ctx.moveTo(x - 0.24, y - 0.32); ctx.quadraticCurveTo(x, y - 0.27, x + 0.24, y - 0.32); ctx.stroke(); // 띠
+    ctx.fillStyle = '#ffd36b'; ctx.strokeStyle = '#11121d'; ctx.lineWidth = 0.02; // 기름 방울 표시
+    ctx.beginPath(); ctx.moveTo(x, y - 0.24); ctx.quadraticCurveTo(x + 0.08, y - 0.13, x, y - 0.09); ctx.quadraticCurveTo(x - 0.08, y - 0.13, x, y - 0.24); ctx.fill(); ctx.stroke();
+  }
+}
+
 // ---------- 밧줄 ----------
 // 줄 하나 = 앞사람 허리 → 걸린 모서리들 → 뒷사람 허리. 남는 길이만큼 아래로 처지고, 무게가 걸리면 밝아지며 살짝 떨림
 const waistY = (a) => a.y - (a.mode === 'stun' ? 0.22 : 0.45);
@@ -668,6 +842,7 @@ function drawDebug(view) {
   }
   ctx.strokeStyle = '#fff';
   for (const a of actors.values()) ctx.strokeRect(a.x - S.D.HW, a.y - S.D.HT, S.D.HW * 2, S.D.HT);
+  ctx.strokeStyle = 'rgba(255,220,90,.7)'; ctx.lineWidth = 0.03; for (const l of lamps) { if (!l.path) l.path = polyPath(l.pts); ctx.stroke(l.path); ctx.beginPath(); ctx.arc(l.x, l.y, l.r, 0, 7); ctx.stroke(); } // 등불이 비추는 곳
   if (ropesNow) { ctx.fillStyle = '#ff0'; for (const r of ropesNow) for (let i = 4; i + 1 < r.length; i += 2) { ctx.beginPath(); ctx.arc(r[i], r[i + 1], 0.07, 0, 7); ctx.fill(); } } // 줄이 걸린 모서리
 }
 requestAnimationFrame(frame);

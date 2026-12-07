@@ -58,6 +58,12 @@
     O2_TANK: 45,       // 산소통 하나로 채우는 양 (초)
     O2_LOW: 20,        // 이만큼 남으면 폰과 큰 화면이 알려 줌
     O2_SHARE: 0.5,     // 산소가 떨어져 쓰러진 동료를 일으키면 일으킨 사람의 산소를 이만큼 나눠 줌
+    // ---- 등불 기름 (3단계). 탐험대가 함께 씀 ----
+    OIL_MAX: 180,      // 층마다 처음 기름 (초). 누구든 처음 움직인 순간부터 줆
+    OIL_JAR: 20,       // 기름 항아리 하나로 늘어나는 양 (초)
+    OIL_LOW: 30,       // 이만큼 남으면 큰 화면과 폰이 알려 줌
+    LAMP_MAX: 6,       // 기름이 가득일 때 등불이 비추는 반지름 (m)
+    LAMP_MIN: 2,       // 기름이 바닥났을 때 반지름. 그 사이는 남은 기름에 비례해 줄어듦
   };
   const P = Object.assign({}, DEFAULTS);
   // 큰 화면에서 켜 둔 채 바꿔 볼 수 있는 값: [가장 작게, 가장 크게, 한 칸]
@@ -66,6 +72,7 @@
     COYOTE: [0, 0.3, 0.01], BUFFER: [0, 0.3, 0.01], LEDGE: [0, 0.45, 0.05], AIR_ACC: [10, 80, 1], CLIMB: [2, 5, 0.1],
     ROPE_LEN: [3, 8, 0.5], HOLD: [1, 3, 1], HAUL: [0.2, 1, 0.05], SWING: [0, 30, 1],
     STUN_FALL: [2, 6, 0.5], DIE_T: [10, 120, 5], O2_MAX: [30, 300, 10], O2_TANK: [10, 120, 5],
+    OIL_MAX: [30, 600, 10], OIL_JAR: [5, 60, 5], LAMP_MAX: [3, 10, 0.5], LAMP_MIN: [1, 4, 0.5],
   };
   // 위 숫자에서 따라 나오는 값
   const D = { G_UP: 0, JUMP_V: 0, HW: 0, HT: 0 };
@@ -93,7 +100,7 @@
   // 글자 지도(testcave.js 맨 위 설명)를 읽어 칸 배열로 바꿈
   function parseCave(src) {
     const rows = src.rows, h = rows.length, w = rows[0].length;
-    const tiles = new Uint8Array(w * h), spawns = [], flags = [], signs = [], tanks = [];
+    const tiles = new Uint8Array(w * h), spawns = [], flags = [], signs = [], tanks = [], jars = [];
     for (let y = 0; y < h; y++) {
       if (rows[y].length !== w) throw new Error('동굴 지도의 ' + y + '번째 줄 길이가 달라요');
       for (let x = 0; x < w; x++) {
@@ -104,11 +111,12 @@
         else if (ch === 'S') spawns.push({ x: x + 0.5, y: y + 1 });
         else if (ch === 'F') flags.push({ x: x + 0.5, y: y + 1 });
         else if (ch === 'O') tanks.push({ x: x + 0.5, y: y + 1 });
+        else if (ch === 'J') jars.push({ x: x + 0.5, y: y + 1 });
         else if (ch >= 'a' && ch <= 'z') signs.push({ x: x + 0.5, y: y + 0.5, text: (src.signs && src.signs[ch]) || '' });
       }
     }
     if (!spawns.length) spawns.push({ x: 1.5, y: 2 });
-    return { name: src.name || '', w, h, tiles, spawns, flags, signs, tanks, tankBack: src.tankBack || 0 };
+    return { name: src.name || '', w, h, tiles, spawns, flags, signs, tanks, jars, tankBack: src.tankBack || 0, jarBack: src.jarBack || 0 };
   }
   // 동굴 밖은 전부 바위로 침
   function tileAt(c, x, y) { return x < 0 || y < 0 || x >= c.w || y >= c.h ? T.ROCK : c.tiles[y * c.w + x]; }
@@ -127,11 +135,22 @@
   // opts.rope: 모두를 들어온 순서대로 밧줄 한 줄로 이음
   // tanks: 산소통 (taken: 누가 가져감, back: 다시 생기기까지 남은 시간. 시험 동굴은 cave.tankBack초 뒤 다시 생김)
   // wiped: 탐험대가 모두 쓰러짐 (서버가 잠깐 뒤 모두 처음 자리로 돌림)
+  // oil: 탐험대가 함께 쓰는 등불 기름 (초). jars: 기름 항아리 (산소통과 같은 모양). oilLow · oilOut: 알렸는지
   function createWorld(caveSrc, opts) {
     const cave = parseCave(caveSrc);
-    return { cave, t: 0, players: [], ev: [], rope: !!(opts && opts.rope), ropes: [], tanks: cave.tanks.map((t) => ({ x: t.x, y: t.y, taken: false, back: 0 })), wiped: false };
+    const w = { cave, t: 0, players: [], ev: [], rope: !!(opts && opts.rope), ropes: [], wiped: false,
+      tanks: cave.tanks.map((t) => ({ x: t.x, y: t.y, taken: false, back: 0 })), jars: cave.jars.map((t) => ({ x: t.x, y: t.y, taken: false, back: 0 })), oil: 0, oilLow: false, oilOut: false };
+    resetFloor(w);
+    return w;
   }
   function resetTanks(w) { for (const t of w.tanks) { t.taken = false; t.back = 0; } }
+  // 층을 처음부터: 산소통 · 기름 항아리를 다시 놓고 기름을 가득 채움 (서버가 모두 처음 자리로 돌릴 때)
+  function resetFloor(w) {
+    resetTanks(w); for (const j of w.jars) { j.taken = false; j.back = 0; }
+    w.oil = P.OIL_MAX; w.oilLow = false; w.oilOut = false;
+  }
+  // 남은 기름이 oil초일 때 등불 반지름 (m): 가득이면 LAMP_MAX, 바닥나면 LAMP_MIN, 그 사이는 비례
+  function lampR(oil) { return P.LAMP_MIN + (P.LAMP_MAX - P.LAMP_MIN) * Math.max(0, Math.min(1, oil / P.OIL_MAX)); }
   const alive = (p) => !p.dead;
   const down = (p) => p.dead || p.stun > 0;
 
@@ -774,6 +793,25 @@
         break;
       }
     }
+    // 등불 기름: 누구든 처음 움직인 뒤로 줄어듦 (움직일 수 있는 사람이 아무도 없으면 멈춤: 모두 도착 · 쓰러짐 · 끊김)
+    // 바닥나도 등불은 꺼지지 않고 가장 작아짐 (붕괴는 7단계)
+    if (w.oil > 0 && w.players.some((p) => p.go) && w.players.some((p) => !down(p) && !p.away && !p.done)) {
+      w.oil = Math.max(0, w.oil - h);
+      if (w.oil <= P.OIL_LOW && !w.oilLow) { w.oilLow = true; w.ev.push({ k: 'oilLow' }); }
+      if (w.oil <= 0 && !w.oilOut) { w.oilOut = true; w.ev.push({ k: 'oilOut' }); }
+    }
+    // 기름 항아리: 닿으면 탐험대 기름에 더함 (가득 찬 것보다 많아져도 됨. 남긴 기름은 나중에 점수가 됨)
+    for (let i = 0; i < w.jars.length; i++) {
+      const j = w.jars[i];
+      if (j.taken) { if (j.back > 0) { j.back -= h; if (j.back <= 0) { j.taken = false; w.ev.push({ k: 'jarBack', i }); } } continue; }
+      for (const p of w.players) {
+        if (down(p) || Math.abs(p.x - j.x) > 0.6 || p.y < j.y - 1.3 || p.y > j.y + 0.4) continue;
+        w.oil += P.OIL_JAR; if (w.oil > P.OIL_LOW) w.oilLow = false; w.oilOut = false;
+        j.taken = true; j.back = c.jarBack;
+        w.ev.push({ k: 'jar', id: p.id, i, add: P.OIL_JAR });
+        break;
+      }
+    }
     // 모두 쓰러지거나 죽음: 실패 (한 번만 알림. 누가 처음 자리로 돌아가면 풀림)
     if (w.players.length && w.players.every(down)) { if (!w.wiped) { w.wiped = true; w.ev.push({ k: 'wipe' }); } }
     else w.wiped = false;
@@ -797,8 +835,10 @@
       p.stun > 0 ? Math.round(p.stun * 10) / 10 : 0, p.stun > 0 ? Math.round(p.revive / P.REVIVE * 100) / 100 : 0,
       p.slip ? 1 : Math.round(Math.min(1, p.strain / P.SLIP_T) * 100) / 100, Math.round(p.o2 * 10) / 10]);
   }
-  // 산소통 모습: 가져간 통의 번호를 비트로 (0번 통이 1)
-  function tankMask(w) { let m = 0; for (let i = 0; i < w.tanks.length && i < 30; i++) if (w.tanks[i].taken) m |= 1 << i; return m; }
+  // 산소통 · 기름 항아리 모습: 가져간 것의 번호를 비트로 (0번이 1)
+  function takenMask(list) { let m = 0; for (let i = 0; i < list.length && i < 30; i++) if (list[i].taken) m |= 1 << i; return m; }
+  function tankMask(w) { return takenMask(w.tanks); }
+  function jarMask(w) { return takenMask(w.jars); }
   // 밧줄 모습. 줄 하나: [앞사람 id, 뒷사람 id, 남는 길이(m, 0이면 팽팽), 무게가 걸림(0/1), 걸린 모서리 x, y, ...]
   function ropeSnap(w) {
     return w.ropes.map((r) => {
@@ -808,5 +848,5 @@
     });
   }
 
-  return { P, D, DEFAULTS, TUNE, T, tune, tuneReset, jumpInfo, parseCave, tileAt, solid, thin, stand, fits, support, createWorld, addPlayer, removePlayer, getPlayer, respawn, place, moveTo, setInput, pressJump, step, snapshot, ropeSnap, tankMask, resetTanks, limitOf, supportRope, waist };
+  return { P, D, DEFAULTS, TUNE, T, tune, tuneReset, jumpInfo, parseCave, tileAt, solid, thin, stand, fits, support, createWorld, addPlayer, removePlayer, getPlayer, respawn, place, moveTo, setInput, pressJump, step, snapshot, ropeSnap, tankMask, jarMask, resetTanks, resetFloor, lampR, limitOf, supportRope, waist };
 });

@@ -33,6 +33,11 @@
   #o2.mid u s { background: #ffb03a; }
   #o2.low { color: var(--red); font-weight: 800; animation: blink .5s infinite alternate; }
   #o2.low u s { background: var(--red); }
+  #oil { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--dim); white-space: nowrap; }
+  #oil u { position: relative; width: 38px; height: 9px; border-radius: 5px; background: rgba(255,255,255,.15); overflow: hidden; text-decoration: none; }
+  #oil u s { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: #ffb347; }
+  #oil.low { color: #ffb347; font-weight: 800; animation: blink .5s infinite alternate; }
+  #oil.low u s { background: var(--red); }
   @keyframes blink { to { opacity: .45; } }
   #ping { font-size: 12px; color: var(--dim); min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
   #ping.slow { color: var(--red); }
@@ -75,7 +80,7 @@
 </section>
 
 <div id="pad">
-  <div id="bar"><i></i><b id="myname"></b><span id="o2">산소<u><s></s></u><em></em></span><span id="status"></span><span id="ping"></span><button id="again">처음 자리로</button><button id="swapBtn">좌우 바꾸기</button><button id="leave">나가기</button></div>
+  <div id="bar"><i></i><b id="myname"></b><span id="o2">산소<u><s></s></u><em></em></span><span id="oil" title="탐험대가 함께 쓰는 등불 기름">기름<u><s></s></u></span><span id="status"></span><span id="ping"></span><button id="again">처음 자리로</button><button id="swapBtn">좌우 바꾸기</button><button id="leave">나가기</button></div>
   <div class="zone" id="zl"><div id="base"><div id="knob"></div></div><div class="hint" id="stickHint"><b>스틱</b>: 좌우로 걷기 · 위아래로 사다리</div></div>
   <div class="zone" id="zr">
     <div id="tool"><b>도구</b><small>나중 단계에서 생겨요</small></div>
@@ -140,6 +145,9 @@
       else if (m.k === 'o2low') { flash('#ff4d5e'); vibe([90, 70, 90, 70, 90]); }
       else if (m.k === 'tank') { flash('#5fd3ff'); vibe([30, 30, 60]); }
       else if (m.k === 'share') { flash('#bff6ff'); vibe(60); }
+      else if (m.k === 'jar') { flash('#ffb347'); vibe([30, 30, 60]); }
+      else if (m.k === 'oillow') { flash('#ffb347'); vibe([90, 70, 90]); }
+      else if (m.k === 'oilout') { flash('#40465a'); vibe([200, 80, 200]); }
       return;
     }
     if (m.t === 'error') { $('msg').textContent = ERR[m.code] || '참가하지 못했어요'; show('join'); }
@@ -179,10 +187,15 @@
     var k = st.dead ? 0 : st.o2m ? Math.max(0, Math.min(1, st.o2 / st.o2m)) : 1, o2 = $('o2');
     o2.querySelector('s').style.width = (k * 100) + '%'; o2.querySelector('em').textContent = st.dead ? '-' : st.o2 + '초';
     o2.classList.toggle('low', !!st.low && !st.stun); o2.classList.toggle('mid', !st.low && k < 0.34);
+    // 등불 기름 (탐험대가 함께 씀)
+    var ko = st.oilm ? Math.max(0, Math.min(1, st.oil / st.oilm)) : 1, oil = $('oil');
+    oil.querySelector('s').style.width = (ko * 100) + '%'; oil.classList.toggle('low', !!st.oilLow);
     if (st.wiped) over = ['모두 쓰러졌어요', '곧 모두 처음 자리로 돌아가요'];
     else if (st.dead) over = ['사망', st.rope ? '큰 화면에서 모두 처음 자리로 돌아가면 다시 살아나요' : '처음 자리로를 누르면 다시 살아나요'];
     else if (st.stun) { over = ['기절!', st.rev ? '동료가 일으켜 주고 있어요' : '동료를 기다리세요 · ' + st.stun + '초 안에 아무도 안 오면 사망']; }
     else if (st.low) { s = '산소 ' + st.o2 + '초! 산소통을 찾아요'; warn = true; }
+    else if (st.oilLow && st.oil > 0) { s = '기름 ' + st.oil + '초 남음!'; warn = true; }
+    else if (st.oilLow) { s = '기름 바닥! 등불이 작아요'; warn = true; }
     else if (st.slip) { s = '끌려가요! 뒤에서 같이 잡아 주세요'; warn = true; }
     else if (st.strain) { s = '버티는 중 · 한 사람은 ' + (st.load > 1 ? '한 명까지만 버텨요' : '버틸 수 있어요'); warn = true; }
     else if (st.done) { s = '도착! ' + st.time.toFixed(1) + '초' + (st.best && st.best < st.time ? ' (내 최고 ' + st.best.toFixed(1) + '초)' : '') + (st.rope ? ' · 다시 하려면 큰 화면에서 모두 처음 자리로' : ' · 처음 자리로를 누르면 다시'); gold = true; }

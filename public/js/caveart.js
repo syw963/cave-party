@@ -1,7 +1,7 @@
 // 동굴 그림. 칸 지도(네모난 칸)를 그대로 그리지 않고, 바위 테두리를 둥글고 거칠게 다듬어 점 하나하나 칠해요.
 // 한 번 칠한 그림은 8m × 8m 조각으로 보관해 두고, 매 장면에서는 보이는 조각만 붙여 그려요.
 // 판정(sim.js)은 칸 그대로라서, 딛는 바닥 윗면만은 칸과 똑같이 반듯하게 남겨 둬요.
-// 편집 화면(5단계)과 빛 계산(3단계)도 이 파일을 같이 쓸 예정이에요.
+// 빛(3단계)은 host.html이 이 그림 위에 어둠을 덮어 그려요 (수정은 스스로 조금 빛나서 crystals를 내보냄). 편집 화면(5단계)도 이 파일을 같이 쓸 예정이에요.
 
 const CH = 8;    // 조각 한 변 (m)
 const SUB = 8;   // 테두리 계산용 격자: 1m에 8점
@@ -270,5 +270,5 @@ export function createCaveArt(cave, S, Q) {
       ctx.drawImage(get(cx, cy), px, py, px1 - px, py1 - py);
     }
   }
-  return { draw, pump, glints, drips, Q, size, total: cw * chh, left: () => todo.length };
+  return { draw, pump, glints, drips, crystals, Q, size, total: cw * chh, left: () => todo.length };
 }
