@@ -1,6 +1,6 @@
 // 2단계 밧줄 시험 동굴 (손으로 그린 고정 지도). 줄에 매달리기 · 줄 타기 · 끌어올리기 · 버티기 · 모서리에 걸리기를 차례로 해 보는 길이에요.
 // 구덩이 양쪽과 낭떠러지에는 사다리도 있어서 줄을 잘 못 써도 막히지는 않아요.
-// 글자는 testcave.js와 같아요 (# 바위, H 사다리, = 발판, S 출발, F 깃발, O 산소통, J 기름 항아리, a~z 팻말).
+// 글자는 testcave.js와 같아요 (# 바위, H 사다리, = 발판, S 출발, F 깃발, O 산소 구역, J 기름 항아리, a~z 팻말).
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.RopeCave = factory();
@@ -8,8 +8,7 @@
   'use strict';
   return {
     name: "밧줄 동굴",
-    tankBack: 25, // 시험 동굴이라 가져간 산소통이 25초 뒤 다시 생겨요
-    jarBack: 25,  // 기름 항아리도
+    jarBack: 25,  // 시험 동굴이라 가져간 기름 항아리가 25초 뒤 다시 생겨요
     rope: true,
     rows: [
       "##########################################################", // 0

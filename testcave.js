@@ -4,7 +4,7 @@
 //   #  바위            (빈칸) 빈 곳
 //   H  사다리          =  발판 (아래에서 뚫고 올라가고, 스틱을 아래로 하면 내려감)
 //   S  출발 자리        F  도착 깃발
-//   O  산소통         J  기름 항아리
+//   O  산소 구역(지나가면 산소가 가득)  J  기름 항아리
 //   a~z 팻말 (글은 아래 signs에)
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -13,8 +13,7 @@
   'use strict';
   return {
     name: "시험 동굴",
-    tankBack: 25, // 시험 동굴이라 가져간 산소통이 25초 뒤 다시 생겨요
-    jarBack: 25,  // 기름 항아리도
+    jarBack: 25,  // 시험 동굴이라 가져간 기름 항아리가 25초 뒤 다시 생겨요
     rows: [
       "########################################", // 0
       "####                  ######        ####", // 1

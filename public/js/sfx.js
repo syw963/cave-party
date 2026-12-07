@@ -47,4 +47,22 @@ export const sfx = {
   jar() { if (!ac) return; [0, 1, 2].forEach((i) => tone(180 + i * 40, 0.12, 'sine', 0.22, i * 0.09, 120 + i * 50)); noise(0.2, 0.06, 'lowpass', 600, 0.05); },
   oilLow() { if (!ac) return; [0, 0.3, 0.6].forEach((at) => tone(330, 0.2, 'triangle', 0.12, at, 300)); },
   oilOut() { if (!ac) return; noise(0.5, 0.3, 'bandpass', 700); tone(260, 0.6, 'sawtooth', 0.06, 0, 90); },
+  // 보석 (4단계): 캠 (맑게 띵), 큰 보석 (화음), 흘림 (짤랑짤랑 흩어짐), 주움 (작게 띵)
+  gem() { if (!ac) return; tone(1568, 0.16, 'sine', 0.16); tone(2093, 0.22, 'sine', 0.12, 0.06); noise(0.05, 0.05, 'highpass', 5000); },
+  gemBig() { if (!ac) return; [784, 988, 1175, 1568, 1976].forEach((f, i) => tone(f, i === 4 ? 0.6 : 0.2, 'triangle', 0.16, i * 0.07)); noise(0.3, 0.06, 'highpass', 6000, 0.3); },
+  gemDrop() { if (!ac) return; [0, 1, 2, 3, 4].forEach((i) => tone(2400 - i * 260 + Math.random() * 200, 0.08, 'sine', 0.08, i * 0.06)); },
+  pick() { if (!ac) return; tone(1760 + Math.random() * 120, 0.08, 'sine', 0.1); },
+  mine() { if (!ac) return; noise(0.03, 0.08, 'bandpass', 3200 + Math.random() * 800); tone(900 + Math.random() * 200, 0.03, 'square', 0.025); },
+  // 낙석: 천장이 우르르 (예고), 쿵 (떨어짐)
+  rumble() { if (!ac) return; noise(0.9, 0.22, 'lowpass', 160); noise(0.6, 0.05, 'bandpass', 900, 0.15); tone(55, 0.8, 'sawtooth', 0.05, 0, 45); },
+  crash() { if (!ac) return; noise(0.45, 0.8, 'lowpass', 420); tone(70, 0.3, 'sine', 0.45, 0, 38); noise(0.25, 0.15, 'bandpass', 1800, 0.05); },
+  // 승강기: 한 명 탈 때 (딸깍), 출발 (종 + 모터)
+  liftIn() { if (!ac) return; tone(660, 0.07, 'square', 0.05); tone(990, 0.1, 'sine', 0.08, 0.05); },
+  lift() { if (!ac) return; [1047, 1319].forEach((f, i) => tone(f, 0.7, 'sine', 0.16, i * 0.28)); const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + 0.3; o.type = 'sawtooth'; o.frequency.setValueAtTime(48, t); o.frequency.linearRampToValueAtTime(70, t + 2.5); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05, t + 0.4); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.7); o.connect(g); g.connect(master); o.start(t); o.stop(t + 2.8); },
+  // 결과 화면: 보석이 수레에 떨어짐, 별, 칭호, 실패
+  tick(k) { if (!ac) return; tone(1200 + (k || 0) * 900, 0.05, 'triangle', 0.07); },
+  star(on) { if (!ac) return; if (on) { tone(880, 0.12, 'triangle', 0.2); tone(1320, 0.3, 'triangle', 0.16, 0.08); } else tone(220, 0.18, 'triangle', 0.1, 0, 180); },
+  title() { if (!ac) return; [659, 880].forEach((f, i) => tone(f, 0.16, 'square', 0.06, i * 0.08)); },
+  fail() { if (!ac) return; [392, 370, 349, 262].forEach((f, i) => tone(f, i === 3 ? 0.8 : 0.3, 'triangle', 0.16, i * 0.32)); },
+  clear() { if (!ac) return; [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => tone(f, i === 6 ? 0.7 : 0.14, 'triangle', 0.18, i * 0.11)); },
 };
