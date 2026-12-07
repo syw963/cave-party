@@ -195,7 +195,8 @@
   <div class="btns" id="caves"></div>
   <div class="row">시범 봇 <span class="sp"></span><button class="step" id="botm">−</button><b id="botn">0</b><button class="step" id="botp">+</button></div>
   <div class="btns"><button id="kbBtn">키보드로 참가</button><button id="resetBtn">모두 처음 자리로</button></div>
-  <div class="btns b3"><button id="tuneBtn">조작감 조절</button><button id="muteBtn">소리 끄기</button><button id="hallBtn">명예의 전당</button></div>
+  <div class="btns b3"><button id="tuneBtn">조작감 조절</button><button id="sndBtn">소리 조절</button><button id="hallBtn">명예의 전당</button></div>
+  <div id="sndBox"></div>
   <p id="hint">폰으로 QR을 찍고 들어오세요 (<b>최대 4명</b>). 사람마다 큰 화면을 나눠 자기 화면을 보여 줘요. <b>키보드로 참가</b>를 누르면 이 화면에서 <b>방향키 + 스페이스</b>로도 해 볼 수 있어요. 소리는 화면을 한 번 누르면 켜져요. 이 안내판은 <b>H</b>로 접고, 명예의 전당은 <b>K</b>로 봐요. <b>L</b>은 불을 다 켠 것처럼 동굴 전체를 보여 줘요 (시험용). <b>G</b>를 켜고 동굴을 누르면 키보드 탐험가가 그 자리로 가요 (밧줄 동굴 · 1층에서는 탐험대 전체가). 1층은 보석을 캐며 내려가 모두 승강기에 타면 끝나요.</p>
 </div>
 <button id="sideBtn">안내판 펴기 (H)</button>
@@ -358,7 +359,8 @@ $('tuneReset').onclick = () => send({ t: 'tuneReset' });
 $('botm').onclick = () => state && send({ t: 'bots', n: Math.max(0, state.bots - 1) });
 $('botp').onclick = () => state && send({ t: 'bots', n: Math.min(state.max - 1, state.bots + 1) });
 $('resetBtn').onclick = () => send({ t: 'reset' });
-$('muteBtn').onclick = () => { sfx.mute(!sfx.muted); $('muteBtn').textContent = sfx.muted ? '소리 켜기' : '소리 끄기'; };
+const sndSet = sfx.mountSettings($('sndBox')); sndSet.hidden = true; // 소리 크기 막대 (전체 · 음악 · 효과음 · 분위기음, 이 컴퓨터에 저장)
+$('sndBtn').onclick = () => { sndSet.hidden = !sndSet.hidden; $('sndBtn').classList.toggle('on', !sndSet.hidden); };
 function toggleSide() { const h = $('side').classList.toggle('hide'); $('sideBtn').classList.toggle('on', h); if (h) { $('tune').classList.remove('on'); $('tuneBtn').classList.remove('on'); toggleHall(false); } }
 $('sideBtn').onclick = toggleSide;
 
@@ -491,6 +493,7 @@ function sparks(x, y, n, col, pow) {
 function onEvents(list) {
   for (const e of list) {
     const a = actors.get(e.id), p = people.get(e.id);
+    sfx.ev(e, a, cave); // 소리: 이 일이 난 자리 (바로 아래 sfx.* 소리가 그 자리에서 남)
     if (e.k === 'jump') { if (a) { puff(a.x, a.y, 4, 1.6, 0.5); a.squash = -0.7; } sfx.jump(); }
     else if (e.k === 'land') { if (a) { const k = Math.min(1, e.v / 16); if (e.v > 3) puff(a.x, a.y, 3 + Math.round(k * 7), 2 + k * 3, 0.4 + k); a.squash = Math.max(a.squash, 0.25 + k * 0.6); } if (e.v > 2) sfx.land(e.v); }
     else if (e.k === 'stun') { if (a) { puff(a.x, a.y, 12, 5, 1.4); sparks(a.x, a.y - 0.6, 7); a.squash = 0.9; } shake = Math.max(shake, 0.22); sfx.stun(); feed(e.o2 ? `${tag(e.id)} 숨이 막혀 쓰러짐 (산소가 떨어짐)` : e.rock ? `${tag(e.id)} 떨어진 돌에 맞아 기절` : `${tag(e.id)} 기절 (${e.drop}m에서 떨어짐)`); }
@@ -876,8 +879,8 @@ function frame(now) {
     if (a.mode === 'walk') {
       a.phase += Math.abs(s.vx) * dt * 5.6;
       const half = Math.floor(a.phase / Math.PI);
-      if (half !== a.half) { a.half = half; if (Math.abs(s.vx) > 3) puff(a.x - a.face * 0.15, a.y, 1, 0.6, 0.3); if (now - stepSnd > 70) { stepSnd = now; sfx.step(); } }
-    } else if (a.mode === 'climb') { a.phase += Math.abs(s.vy) * dt * 6.5; if (Math.abs(a.y - a.rung) > 0.25) { a.rung = a.y; sfx.rung(); } }
+      if (half !== a.half) { a.half = half; if (Math.abs(s.vx) > 3) puff(a.x - a.face * 0.15, a.y, 1, 0.6, 0.3); if (now - stepSnd > 70) { stepSnd = now; sfx.step(a); } }
+    } else if (a.mode === 'climb') { a.phase += Math.abs(s.vy) * dt * 6.5; if (Math.abs(a.y - a.rung) > 0.25) { a.rung = a.y; sfx.rung(a); } }
     const rest = a.mode === 'air' ? -0.22 * Math.min(1, Math.abs(s.vy) / 9) : 0;
     a.squash += (rest - a.squash) * (1 - Math.exp(-13 * dt));
     if (t > a.nextBlink) { a.blink = 1; a.nextBlink = t + 1.5 + Math.random() * 4; }
@@ -916,6 +919,7 @@ function frame(now) {
   }
   if (n === 3) drawMini(rects[3], order);
   ctx = uctx; oilHud(n, rects, t); liftOverlay(t); stepResult(t);
+  sfx.frame({ views, VW, VH, cave, art, S, actors, ropes: ropesNow, gp: gpNow, oil: oilNow, oilMax: S.P.OIL_MAX, oilLow: S.P.OIL_LOW, phase: phaseNow, wiped: wipedNow, result: res ? { ok: res.r.ok } : null, t, floor: cave.floor || 0 }); // 소리: 음악 · 분위기음 · 이어지는 소리
   if (debug) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#9f9'; ctx.font = `${13 * DPR}px monospace`; ctx.textAlign = 'right'; ctx.textBaseline = 'top'; ctx.fillText(`${fps.toFixed(0)}fps  화면 ${n}칸 (1m=${scaleNow().toFixed(0)}px)  받은 장면 ${frames.length}  조각 ${art.total - art.left()}/${art.total} (1m=${art.Q}px)`, VW - 14 * DPR, VH - 22 * DPR); }
 }
 // ---------- 빛과 그림자 (3단계) ----------

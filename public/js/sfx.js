@@ -1,68 +1,318 @@
-// 소리 (파일 없이 웹 오디오로 만듦. 브라우저 규칙 때문에 화면을 한 번 누르거나 키를 눌러야 켜짐)
-// 지금은 움직임을 느끼는 데 필요한 효과음만 있어요. 분위기음과 음악은 8단계.
-let ac = null, master = null, noiseBuf = null, muted = false;
+// 소리 (8단계): 큰 화면(host.html)이 부르는 단 하나의 창구.
+// 소리를 만드는 곳은 sound/ 폴더예요:
+//   sound/core.js      바탕 (버스 · 층별 동굴 울림 · 나눠 보기 칸별 좌우 · 거리감 · 압축 · 기본 악기)
+//   sound/effects.js   효과음 fx   (지금 있는 동작 · 일)
+//   sound/effects2.js  효과음 fx2  (나중 단계: 도구 · 2·3층 위험 · 붕괴 · 투표)
+//   sound/music.js     음악 music  (층마다, 기름이 줄수록 긴박하게)
+//   sound/ambience.js  분위기음 amb (층마다: 물방울 · 호수 · 용암)
+// 소리 모듈 하나가 고장 나도 게임 화면은 멈추지 않게, 넷은 따로 불러오고 부를 때마다 있는지 확인해요.
+//
+// 큰 화면이 하는 일은 셋뿐:
+//   sfx.ev(e, a, cave)   일어난 일을 하나 처리하기 전에 (그 일이 어디서 났는지 기억 → 바로 뒤의 sfx.jump() 같은 소리가 그 자리에서 남)
+//   sfx.frame({...})     그릴 때마다 한 번 (칸 · 기름 · 층 · 쓰러진 사람 · 밧줄 · 캐는 중인 보석 → 음악 · 분위기음 · 이어지는 소리)
+//   sfx.mountSettings(el) 안내판에 소리 크기 막대를 붙임
+//
+// 나중 단계에서 새 일(이벤트)을 만들면 아래 EV 표에 한 줄을 더하면 소리가 나요. host.html은 고칠 필요 없어요.
+// 이미 이름을 정해 둔 것 (sim.js가 이 이름으로 w.ev.push 하면 됨, 자리는 e.x · e.y 또는 e.id의 탐험가):
+//   도구      mineRock(곡괭이로 금 간 바위를 칠 때마다) · rockBreak(바위가 부서짐) · flash(큰 등불 섬광) · flashReady(섬광 다시 쓸 수 있음)
+//             hook(갈고리 던짐) · hookCatch(고리에 걸림) · hookMiss(빗나감) · shield(방패 듦, e.on 0이면 내림) · shieldBlock(방패에 막힘)
+//   2층       crumbleWarn(바닥에 금이 감) · crumble(바닥이 꺼짐) · bats(박쥐 떼 날갯짓, e.k2 세기 0~1) · batSteal(보석을 채 감) · batScatter(빛에 흩어짐) · bubble · splash(e.v)
+//   3층       lavaWarn(틈이 붉어짐) · lava(불기둥) · lavaHit(용암에 닿음) · lavaBubble
+//   붕괴      collapse(붕괴 시작, 자리 없음) · debris(붕괴 구역 끝에서 돌무더기, 0.3초쯤마다)
+//   층 · 투표 voteOpen · voteTick(e.left 남은 초) · vote(누가 누름, e.down 1/0) · voteEnd(e.down 1/0) · floor(새 층 도착, e.n) · tool(대기실에서 도구 고름, e.tool 'pick'|'lamp'|'hook'|'shield') · count(e.n 3·2·1·0)
+// 붕괴 음악은 frame({ collapse: true })로 켜요.
+import * as C from './sound/core.js';
+
+let fx = {}, fx2 = {}, music = {}, amb = {};
+const broken = new Set();
+function load(path, key, put) {
+  return import(path).then((m) => put(m[key] || {})).catch((err) => console.warn(`[소리] ${path}를 못 불러옴: ${err && err.message}`));
+}
+const loaded = Promise.all([
+  load('./sound/effects.js', 'fx', (v) => { fx = v; }),
+  load('./sound/effects2.js', 'fx2', (v) => { fx2 = v; }),
+  load('./sound/music.js', 'music', (v) => { music = v; }),
+  load('./sound/ambience.js', 'amb', (v) => { amb = v; }),
+]);
+// 모듈의 함수를 안전하게 부름 (없으면 넘어감, 처음 고장 난 것만 한 번 알림)
+function call(o, name, ...args) {
+  if (!C.audio()) return;
+  const f = o && o[name]; if (typeof f !== 'function') return;
+  try { return f.apply(o, args); } catch (err) { const k = name; if (!broken.has(k)) { broken.add(k); console.warn(`[소리] ${name} 고장: ${err && err.message}`); } }
+}
+
+// ---------- 일어난 일의 자리 ----------
+// ev()가 정한 자리는 지금 처리 중인 일에만 쓰이고, 그 처리가 끝나면(마이크로태스크) 저절로 지워져요.
+// 그래서 결과 화면처럼 나중에 타이머로 나는 소리는 가운데에서 나요.
+let here = null, cur = null, clearing = false;
+function setHere(p, e) {
+  here = p; cur = e;
+  if (!clearing) { clearing = true; queueMicrotask(() => { here = null; cur = null; clearing = false; }); }
+}
+const rockAt = new Map(); // 낙석 번호 → 자리 (rockFall에는 자리가 없어서 예고 때 기억)
+const itemAt = (cave, e) => {
+  if (!cave || e.i == null) return null;
+  const list = e.k === 'gem' ? cave.gems : e.k === 'jar' || e.k === 'jarBack' ? cave.jars : null;
+  const it = list && list[e.i]; return it ? { x: it.x, y: it.y - 0.3 } : null;
+};
+const posOf = (a) => (a && a.x != null ? { x: a.x, y: a.y - 0.5 } : null);
+
+// host.html이 따로 소리를 내지 않는 일들. 한 줄 = 일 이름: (자리, 일) => 소리
+const EV = {
+  rockFall: (p, e) => call(fx, 'rockFall', rockAt.get(e.rid) || p),
+  drop: (p) => call(fx, 'drop', p),
+  spawn: (p) => call(fx, 'spawn', p),
+  jarBack: (p) => call(fx, 'jarBack', p),
+  floorDone: () => call(fx, 'liftArrive', null),
+  // 나중 단계 (위 머리 주석의 이름)
+  mineRock: (p) => call(fx2, 'pickSwing', p),
+  rockBreak: (p) => call(fx2, 'rockBreak', p),
+  flash: (p) => call(fx2, 'flash', p),
+  flashReady: (p) => call(fx2, 'flashReady', p),
+  hook: (p) => call(fx2, 'hookThrow', p),
+  hookCatch: (p) => call(fx2, 'hookCatch', p),
+  hookMiss: (p) => call(fx2, 'hookMiss', p),
+  shield: (p, e) => call(fx2, e.on === 0 ? 'shieldDown' : 'shieldUp', p),
+  shieldBlock: (p) => call(fx2, 'shieldBlock', p),
+  crumbleWarn: (p) => call(fx2, 'crumbleWarn', p),
+  crumble: (p) => call(fx2, 'crumble', p),
+  bats: (p, e) => call(fx2, 'bats', p, e.k2 == null ? 0.7 : e.k2),
+  batSteal: (p) => call(fx2, 'batSteal', p),
+  batScatter: (p) => call(fx2, 'batScatter', p),
+  bubble: (p) => call(fx2, 'bubble', p),
+  splash: (p, e) => call(fx2, 'splash', p, e.v || 5),
+  lavaWarn: (p) => call(fx2, 'lavaWarn', p),
+  lava: (p) => call(fx2, 'lavaBurst', p),
+  lavaHit: (p) => call(fx2, 'lavaHit', p),
+  lavaBubble: (p) => call(fx2, 'lavaBubble', p),
+  collapse: () => call(fx2, 'collapseStart', null),
+  debris: (p) => call(fx2, 'collapseDebris', p),
+  voteOpen: () => call(fx2, 'voteOpen', null),
+  voteTick: (p, e) => call(fx2, 'voteTick', null, e.left == null ? 0.5 : Math.max(0, Math.min(1, 1 - e.left / 5))),
+  vote: (p, e) => call(fx2, 'voteCast', null, !!e.down),
+  voteEnd: (p, e) => call(fx2, 'voteResult', null, !!e.down),
+  floor: (p, e) => call(fx2, 'floorEnter', null, e.n || 1),
+  tool: (p, e) => call(fx2, 'toolPick', null, e.tool),
+  count: (p, e) => call(fx2, 'countdown', null, e.n == null ? 0 : e.n),
+};
+
+// ---------- 그릴 때마다 ----------
+// 자리 소리: 산소 구역(cave.airs, 바람이 숨 쉬듯) + 나중 층이 cave.emitters로 주는 물 · 용암 · 버섯
+let emCave = null, emList = [];
+function emittersOf(cave) {
+  if (cave === emCave) return emList;
+  emCave = cave; emList = [];
+  if (cave) { for (const k of cave.airs || []) emList.push({ x: k.x, y: k.y - 1, kind: 'air' }); for (const e of cave.emitters || []) emList.push(e); }
+  return emList;
+}
+let caveNow = null, Sim = null;
+let lastFloor = -1, lastMode = '', lastCollapse = null, lastAmbFloor = -1, coreViews = [];
+const beatAt = new Map(), revAt = new Map(), ropeAt = new Map(), mineAt = new Map();
+// 기름 → 음악의 긴박함 (0 느긋함 ~ 1 아주 급함). 가득 0.1, 절반 0.4, 얼마 안 남음(OIL_LOW) 0.75, 바닥 0.9, 쓰러진 사람 하나마다 +0.05 (최대 +0.15)
+export function intensityFor(oil, oilMax, oilLow, stunned) {
+  let k;
+  if (oil <= 0) k = 0.9;
+  else if (oil <= oilLow) k = 0.75 + (1 - oil / oilLow) * 0.15;
+  else { const u = Math.min(1, (oil - oilLow) / Math.max(1, oilMax - oilLow)); k = 0.1 + 0.65 * Math.pow(1 - u, 1.5); }
+  return Math.min(1, k + Math.min(0.15, 0.05 * (stunned || 0)));
+}
+function modeFor(I) {
+  if (I.result) return I.result.ok ? 'result-ok' : 'result-fail';
+  if (I.phase === 3 || I.wiped) return 'wipe';
+  if (I.phase === 1 || I.phase === 2) return 'lift';
+  return 'play';
+}
+function frame(I) {
+  caveNow = I.cave || caveNow; Sim = I.S || Sim;
+  if (chip) chipShow(!C.ready());
+  if (!C.audio()) return;
+  const VW = I.VW || 1;
+  coreViews = (I.views || []).map((v) => ({ x0: v.x, y0: v.y, x1: v.x + v.w / v.s, y1: v.y + v.h / v.s, sx: v.rect.x / VW, sw: v.rect.w / VW }));
+  C.setViews(coreViews);
+  const floor = I.floor != null ? I.floor : (caveNow && caveNow.floor) || 0;
+  C.setRoom(floor);
+  const t = I.t, actors = I.actors ? [...I.actors.values()] : [];
+  let stunned = 0;
+  // 쓰러진 사람: 사망까지 15초 아래면 심장 소리 (가까울수록 빨리), 동료가 일으키는 중이면 차오르는 소리
+  for (const a of actors) {
+    const down = a.fl & 4 && !(a.fl & 256);
+    if (!down) { beatAt.delete(a.id); revAt.delete(a.id); continue; }
+    stunned++;
+    const left = a.stun || 0;
+    if (left > 0 && left < 15) {
+      const nx = beatAt.get(a.id) || 0;
+      if (t >= nx) { const k = 1 - left / 15; beatAt.set(a.id, t + 0.4 + (left / 15) * 0.8); call(fx, 'heartbeat', posOf(a), k); }
+    }
+    const rv = revAt.get(a.id) || { v: 0, at: 0 };
+    if (a.rev > rv.v + 0.001 && t >= rv.at) { call(fx, 'reviveTick', posOf(a), a.rev); rv.at = t + 0.25; }
+    rv.v = a.rev || 0; revAt.set(a.id, rv);
+  }
+  // 팽팽한 밧줄: 0.5초쯤마다 삐걱 (줄 가운데에서)
+  if (I.ropes && I.actors) {
+    const seen = new Set();
+    for (const r of I.ropes) {
+      if (!r[3]) continue;
+      const A = I.actors.get(r[0]), B = I.actors.get(r[1]); if (!A || !B) continue;
+      const key = r[0] + '-' + r[1]; seen.add(key);
+      const nx = ropeAt.get(key); if (nx == null) { ropeAt.set(key, t + Math.random() * 0.3); continue; }
+      if (t < nx) continue;
+      ropeAt.set(key, t + 0.45 + Math.random() * 0.3);
+      const p = r.length > 5 ? { x: r[4], y: r[5] } : { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 - 0.45 };
+      call(fx, 'ropeStrain', p, Math.max(A.strain || 0, B.strain || 0, 0.4));
+    }
+    for (const k of [...ropeAt.keys()]) if (!seen.has(k)) ropeAt.delete(k);
+  }
+  // 캐는 중인 보석: 진행이 늘 때마다 0.12초쯤 간격으로 톡톡
+  if (I.gp && caveNow) {
+    for (const [i, e] of I.gp) {
+      const g = caveNow.gems[i], prog = e[1] / 100, m = mineAt.get(i) || { v: 0, at: 0 };
+      if (g && prog > m.v + 0.001 && t >= m.at) { call(fx, 'mine', { x: g.x, y: g.y - 0.3 }, prog, !!g.big); m.at = t + (g.big ? 0.16 : 0.12); }
+      m.v = prog; mineAt.set(i, m);
+    }
+    for (const k of [...mineAt.keys()]) if (!I.gp.has(k)) mineAt.delete(k);
+  }
+  // 음악
+  const mode = modeFor(I);
+  if (floor !== lastFloor) { lastFloor = floor; call(music, 'setFloor', floor); }
+  if (mode !== lastMode) { lastMode = mode; call(music, 'setMode', mode); }
+  const col = !!I.collapse; if (col !== lastCollapse) { lastCollapse = col; call(music, 'setCollapse', col); }
+  const oilMax = I.oilMax || 180, oilLow = I.oilLow || 30, oil = I.oil == null ? oilMax : I.oil;
+  call(music, 'setIntensity', intensityFor(oil, oilMax, oilLow, stunned));
+  call(music, 'update', C.now());
+  // 분위기음
+  if (floor !== lastAmbFloor) { lastAmbFloor = floor; call(amb, 'setFloor', floor); }
+  call(amb, 'update', C.now(), { floor, views: coreViews, drips: I.art ? I.art.drips : [], crystals: I.art ? I.art.crystals : [], clock: t, active: mode === 'play' || mode === 'lift', collapse: col, oilK: Math.max(0, Math.min(1, oil / oilMax)), emitters: emittersOf(caveNow) });
+}
+
+// ---------- 켜기 · 끄기 ----------
+let ticker = 0;
 function on() {
-  if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
-  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-  ac = new AC(); master = ac.createGain(); master.gain.value = muted ? 0 : 0.5; master.connect(ac.destination);
-  noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
-  const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  if (!C.audio()) {
+    if (!C.init()) return;
+    // 그리기가 느려지거나 다른 탭으로 가도 음악이 끊기지 않게 따로 50ms마다 앞을 채움
+    if (!ticker) ticker = setInterval(() => { if (C.ready()) call(music, 'update', C.now()); }, 50);
+  } else C.resume();
+  if (chip) chipShow(!C.ready());
 }
-function tone(freq, dur, type, vol, at, slide) {
-  const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + (at || 0);
-  o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t);
-  if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.02);
+
+// ---------- "화면을 한 번 누르면 소리가 나요" 알림 ----------
+let chip = null;
+function chipShow(v) { if (!chip || chip.on === v) return; chip.on = v; chip.el.style.display = v ? 'flex' : 'none'; }
+function makeChip() {
+  if (chip || typeof document === 'undefined' || !document.body) return;
+  const el = document.createElement('div'); el.id = 'sndChip';
+  el.innerHTML = '<span>🔈</span>화면을 한 번 누르면 소리가 나요';
+  el.addEventListener('pointerdown', () => on());
+  document.body.appendChild(el); chip = { el, on: true };
 }
-function noise(dur, vol, type, freq, at) {
-  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), t = ac.currentTime + (at || 0);
-  s.buffer = noiseBuf; f.type = type || 'lowpass'; f.frequency.value = freq || 800;
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t + dur + 0.02);
+const CSS = `
+#sndChip { position: fixed; right: 14px; bottom: 14px; z-index: 20; display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: rgba(14,17,30,.86); color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,.4); animation: sndPulse 2.2s ease-in-out infinite; }
+#sndChip span { font-size: 16px; }
+@keyframes sndPulse { 50% { box-shadow: 0 0 0 4px rgba(255,210,58,.25); } }
+.sndSet { margin: 2px 0 6px; padding: 8px 9px 4px; border-radius: 10px; background: rgba(255,255,255,.07); }
+.sndSet .h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; font-size: 12.5px; font-weight: 800; color: rgba(255,255,255,.75); }
+.sndSet .h button { padding: 3px 9px; font-size: 12px; font-weight: 700; background: rgba(255,255,255,.14); color: #fff; border: 0; border-radius: 8px; cursor: pointer; }
+.sndSet .h button.off { background: #ff4d5e; }
+.sndSet label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; margin-bottom: 3px; }
+.sndSet label span { width: 52px; flex: none; color: rgba(255,255,255,.8); }
+.sndSet label input { flex: 1; min-width: 0; accent-color: #ffd23a; height: 18px; }
+.sndSet label b { width: 26px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: rgba(255,255,255,.7); font-weight: 700; }
+.sndSet.muted label { opacity: .4; }
+`;
+let cssOn = false;
+function css() { if (cssOn || typeof document === 'undefined') return; cssOn = true; const s = document.createElement('style'); s.textContent = CSS; document.head.appendChild(s); }
+if (typeof document !== 'undefined') { css(); if (document.body) makeChip(); else addEventListener('DOMContentLoaded', makeChip); }
+
+// ---------- 소리 크기 막대 (이 컴퓨터에 저장) ----------
+const ROWS = [['master', '전체'], ['music', '음악'], ['sfx', '효과음'], ['amb', '분위기음']];
+const setters = new Set();
+function paintAll() { for (const f of setters) f(); }
+function mountSettings(el) {
+  if (!el) return; css();
+  const box = document.createElement('div'); box.className = 'sndSet';
+  box.innerHTML = `<div class="h">소리<button type="button"></button></div>` + ROWS.map(([k, n]) => `<label data-k="${k}"><span>${n}</span><input type="range" min="0" max="1" step="0.05"><b></b></label>`).join('');
+  const btn = box.querySelector('button');
+  const paint = () => {
+    const v = C.volumes(); btn.textContent = v.muted ? '소리 켜기' : '소리 끄기'; btn.classList.toggle('off', v.muted); box.classList.toggle('muted', v.muted);
+    for (const row of box.querySelectorAll('label')) { const k = row.dataset.k, inp = row.querySelector('input'); if (document.activeElement !== inp) inp.value = v[k]; row.querySelector('b').textContent = Math.round(v[k] * 100); }
+  };
+  btn.onclick = () => { sfx.mute(!C.volumes().muted); };
+  for (const row of box.querySelectorAll('label')) { const inp = row.querySelector('input'); inp.oninput = () => { on(); C.setVolume(row.dataset.k, Number(inp.value)); paintAll(); }; }
+  setters.add(paint); paint();
+  el.appendChild(box); return box;
 }
+
+// ---------- 큰 화면이 부르는 이름들 (예전 이름 그대로) ----------
+// 자리가 있는 소리는 ev()가 기억한 자리에서, 나머지는 가운데에서 나요.
+const P = () => here;
 export const sfx = {
   on,
-  mute(v) { muted = v; if (master) master.gain.value = v ? 0 : 0.5; },
-  get muted() { return muted; },
-  get ready() { return !!ac && ac.state === 'running'; },
-  jump() { if (!ac) return; tone(300, 0.13, 'triangle', 0.16, 0, 620); },
-  land(v) { if (!ac) return; const k = Math.min(1, v / 18); noise(0.06 + k * 0.1, 0.12 + k * 0.5, 'lowpass', 300 + k * 500); if (k > 0.5) tone(90, 0.12, 'sine', 0.3 * k, 0, 50); },
-  step() { if (!ac) return; noise(0.03, 0.05, 'bandpass', 900 + Math.random() * 500); },
-  rung() { if (!ac) return; tone(520 + Math.random() * 80, 0.04, 'triangle', 0.06); noise(0.02, 0.04, 'highpass', 2000); },
-  bump() { if (!ac) return; tone(140, 0.08, 'square', 0.08, 0, 90); },
-  ledge() { if (!ac) return; noise(0.05, 0.1, 'bandpass', 1400); },
-  stun() { if (!ac) return; noise(0.22, 0.6, 'lowpass', 260); tone(420, 0.5, 'triangle', 0.22, 0.03, 110); [0, 1, 2].forEach((i) => tone(1300 + i * 240, 0.1, 'sine', 0.07, 0.25 + i * 0.12)); },
-  wake() { if (!ac) return; [392, 523, 659].forEach((f, i) => tone(f, 0.14, 'triangle', 0.16, i * 0.07)); },
-  flag() { if (!ac) return; [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, i === 4 ? 0.5 : 0.16, 'triangle', 0.22, i * 0.1)); },
-  join() { if (!ac) return; tone(660, 0.1, 'sine', 0.12); tone(880, 0.14, 'sine', 0.12, 0.09); },
-  creak(k) { if (!ac) return; k = k || 0.5; tone(95 + k * 40, 0.16 + k * 0.1, 'sawtooth', 0.05 + k * 0.08, 0, 70); noise(0.08, 0.06 + k * 0.1, 'bandpass', 500); },
-  slip() { if (!ac) return; noise(0.5, 0.25, 'bandpass', 1100); tone(300, 0.4, 'triangle', 0.1, 0, 180); },
-  drip() { if (!ac) return; tone(1500 + Math.random() * 500, 0.06, 'sine', 0.03, 0, 800); },
-  die() { if (!ac) return; [523, 466, 392, 311].forEach((f, i) => tone(f, i === 3 ? 0.7 : 0.22, 'triangle', 0.18, i * 0.2, i === 3 ? 220 : 0)); },
-  wipe() { if (!ac) return; noise(0.6, 0.4, 'lowpass', 200); [392, 330, 262, 196].forEach((f, i) => tone(f, 0.34, 'sawtooth', 0.07, 0.1 + i * 0.26)); },
-  tank() { if (!ac) return; [0, 1, 2, 3].forEach((i) => tone(500 + i * 170, 0.07, 'sine', 0.1, i * 0.05, 700 + i * 200)); noise(0.18, 0.08, 'highpass', 3000); },
-  alarm() { if (!ac) return; [0, 0.22].forEach((at) => tone(880, 0.13, 'square', 0.07, at)); },
-  // 기름: 항아리를 주움 (꿀렁꿀렁), 얼마 안 남음 (낮은 경고), 바닥남 (등불이 푸슉 줄어듦)
-  jar() { if (!ac) return; [0, 1, 2].forEach((i) => tone(180 + i * 40, 0.12, 'sine', 0.22, i * 0.09, 120 + i * 50)); noise(0.2, 0.06, 'lowpass', 600, 0.05); },
-  oilLow() { if (!ac) return; [0, 0.3, 0.6].forEach((at) => tone(330, 0.2, 'triangle', 0.12, at, 300)); },
-  oilOut() { if (!ac) return; noise(0.5, 0.3, 'bandpass', 700); tone(260, 0.6, 'sawtooth', 0.06, 0, 90); },
-  // 보석 (4단계): 캠 (맑게 띵), 큰 보석 (화음), 흘림 (짤랑짤랑 흩어짐), 주움 (작게 띵)
-  gem() { if (!ac) return; tone(1568, 0.16, 'sine', 0.16); tone(2093, 0.22, 'sine', 0.12, 0.06); noise(0.05, 0.05, 'highpass', 5000); },
-  gemBig() { if (!ac) return; [784, 988, 1175, 1568, 1976].forEach((f, i) => tone(f, i === 4 ? 0.6 : 0.2, 'triangle', 0.16, i * 0.07)); noise(0.3, 0.06, 'highpass', 6000, 0.3); },
-  gemDrop() { if (!ac) return; [0, 1, 2, 3, 4].forEach((i) => tone(2400 - i * 260 + Math.random() * 200, 0.08, 'sine', 0.08, i * 0.06)); },
-  pick() { if (!ac) return; tone(1760 + Math.random() * 120, 0.08, 'sine', 0.1); },
-  mine() { if (!ac) return; noise(0.03, 0.08, 'bandpass', 3200 + Math.random() * 800); tone(900 + Math.random() * 200, 0.03, 'square', 0.025); },
-  // 낙석: 천장이 우르르 (예고), 쿵 (떨어짐)
-  rumble() { if (!ac) return; noise(0.9, 0.22, 'lowpass', 160); noise(0.6, 0.05, 'bandpass', 900, 0.15); tone(55, 0.8, 'sawtooth', 0.05, 0, 45); },
-  crash() { if (!ac) return; noise(0.45, 0.8, 'lowpass', 420); tone(70, 0.3, 'sine', 0.45, 0, 38); noise(0.25, 0.15, 'bandpass', 1800, 0.05); },
-  // 승강기: 한 명 탈 때 (딸깍), 출발 (종 + 모터)
-  liftIn() { if (!ac) return; tone(660, 0.07, 'square', 0.05); tone(990, 0.1, 'sine', 0.08, 0.05); },
-  lift() { if (!ac) return; [1047, 1319].forEach((f, i) => tone(f, 0.7, 'sine', 0.16, i * 0.28)); const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + 0.3; o.type = 'sawtooth'; o.frequency.setValueAtTime(48, t); o.frequency.linearRampToValueAtTime(70, t + 2.5); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05, t + 0.4); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.7); o.connect(g); g.connect(master); o.start(t); o.stop(t + 2.8); },
-  // 결과 화면: 보석이 수레에 떨어짐, 별, 칭호, 실패
-  tick(k) { if (!ac) return; tone(1200 + (k || 0) * 900, 0.05, 'triangle', 0.07); },
-  star(on) { if (!ac) return; if (on) { tone(880, 0.12, 'triangle', 0.2); tone(1320, 0.3, 'triangle', 0.16, 0.08); } else tone(220, 0.18, 'triangle', 0.1, 0, 180); },
-  title() { if (!ac) return; [659, 880].forEach((f, i) => tone(f, 0.16, 'square', 0.06, i * 0.08)); },
-  fail() { if (!ac) return; [392, 370, 349, 262].forEach((f, i) => tone(f, i === 3 ? 0.8 : 0.3, 'triangle', 0.16, i * 0.32)); },
-  clear() { if (!ac) return; [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => tone(f, i === 6 ? 0.7 : 0.14, 'triangle', 0.18, i * 0.11)); },
+  mute(v) { C.setVolume('muted', !!v); paintAll(); },
+  get muted() { return C.volumes().muted; },
+  get ready() { return C.ready(); },
+  loaded,
+  mods: () => ({ fx, fx2, music, amb }),
+  intensityFor,
+  // 일 하나를 처리하기 전에: 자리 기억 + host.html이 소리를 안 내는 일은 여기서 냄
+  ev(e, a, cave) {
+    if (!e) { here = null; cur = null; return; }
+    if (cave) caveNow = cave;
+    let p = null;
+    if (e.x != null && e.y != null) p = { x: e.x, y: e.y };
+    else if (a) p = posOf(a);
+    else p = itemAt(cave || caveNow, e);
+    if (e.k === 'rockWarn' && e.rid != null) { rockAt.set(e.rid, { x: e.x, y: e.y + 0.5 }); if (rockAt.size > 40) rockAt.delete(rockAt.keys().next().value); }
+    setHere(p, e);
+    const h = EV[e.k]; if (h) h(p, e);
+  },
+  frame,
+  mountSettings,
+  // 움직임
+  jump() { call(fx, 'jump', P()); },
+  land(v) { call(fx, 'land', P(), v); },
+  step(a) {
+    let p = P(), surf = 'rock';
+    if (a && a.x != null) {
+      p = { x: a.x, y: a.y };
+      if (caveNow && Sim) { const tl = caveNow.tiles[Math.round(a.y) * caveNow.w + Math.floor(a.x)]; if (tl === Sim.T.PLANK) surf = 'plank'; }
+    }
+    call(fx, 'step', p, surf);
+  },
+  rung(a) { call(fx, 'rung', a && a.x != null ? posOf(a) : P()); },
+  bump() { call(fx, 'bump', P()); },
+  ledge() { call(fx, 'ledge', P()); },
+  // 기절 · 일으킴 · 사망
+  stun() { call(fx, 'stun', P(), cur && cur.o2 ? 'o2' : cur && cur.rock ? 'rock' : 'fall'); },
+  wake() { call(fx, 'wake', P()); },
+  die() { call(fx, 'die', P()); },
+  wipe() { call(fx, 'wipe', null); },
+  flag() { call(fx, 'flag', P()); },
+  join() { call(fx, 'join', null); },
+  // 밧줄
+  creak(k) { if (cur && cur.k === 'hold') call(fx, 'hold', P()); else call(fx, 'creak', P(), k); },
+  slip() { call(fx, 'slip', P()); },
+  drip() { call(fx, 'drip', P(), false); },
+  // 산소 · 기름
+  alarm() { call(fx, 'o2low', P()); },
+  tank() { call(fx, 'tank', P()); }, // 산소 구역에 들어서서 산소가 가득 참 (host.html의 'air')
+  jar() { call(fx, 'jar', P()); },
+  oilLow() { call(fx, 'oilLow', null); },
+  oilOut() { call(fx, 'oilOut', null); },
+  // 보석
+  gem() { call(fx, 'gem', P()); },
+  gemBig() { call(fx, 'gemBig', P()); },
+  gemDrop() { call(fx, 'gemDrop', P(), cur && cur.g ? cur.g.length : 3); },
+  pick() { call(fx, 'pick', P()); },
+  mine(k) { call(fx, 'mine', P(), k == null ? 0.5 : k, false); },
+  // 낙석
+  rumble() { call(fx, 'rumble', P()); },
+  crash() { call(fx, 'crash', P(), cur && cur.hit ? cur.hit : 0); },
+  // 승강기 · 결과
+  liftIn() { call(fx, 'liftIn', null, cur ? cur.n : 1, cur ? cur.need : 1); },
+  lift() { call(fx, 'lift', null); },
+  tick(k) { call(fx, 'tick', null, k); },
+  star(v) { call(fx, 'star', null, !!v); },
+  title() { call(fx, 'title', null); },
+  fail() { call(fx, 'fail', null); },
+  clear() { call(fx, 'clear', null); },
 };

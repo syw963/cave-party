@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>동굴 탐험대 · 소리 들어보기</title>
+<style>
+  :root { --ink: #fff; --dim: rgba(255,255,255,.66); --panel: rgba(20,24,42,.92); --line: rgba(255,255,255,.08); --gold: #ffd23a; --blue: #3d7dff; --red: #ff4d5e; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #07080f; color: var(--ink); font-family: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; }
+  body { background: radial-gradient(1200px 600px at 20% -10%, #18213f 0%, #07080f 60%) fixed; padding: 18px max(14px, env(safe-area-inset-left)) 40px; }
+  main { max-width: 1100px; margin: 0 auto; }
+  h1 { margin: 4px 0 2px; font-size: 26px; font-weight: 900; letter-spacing: .3px; }
+  h1 span { color: var(--gold); }
+  .sub { color: var(--dim); font-size: 14px; margin-bottom: 16px; line-height: 1.5; }
+  section { background: var(--panel); border-radius: 16px; padding: 14px 16px 12px; margin-bottom: 14px; border: 1px solid var(--line); }
+  h2 { margin: 0 0 10px; font-size: 17px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+  h2 small { font-size: 12.5px; color: var(--dim); font-weight: 600; }
+  h3 { margin: 12px 0 6px; font-size: 13px; color: var(--dim); font-weight: 800; letter-spacing: .3px; }
+  button { font: inherit; color: #fff; border: 0; border-radius: 10px; cursor: pointer; background: rgba(255,255,255,.12); padding: 9px 10px; font-size: 14px; font-weight: 700; touch-action: manipulation; transition: background .1s, transform .06s; }
+  button:hover { background: rgba(255,255,255,.18); }
+  button:active { transform: scale(.97); }
+  button.on { background: var(--blue); }
+  button.hot { background: #b8343f; }
+  button:disabled { opacity: .35; cursor: default; }
+  button.flash { background: var(--gold); color: #111; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 7px; }
+  .grid button { text-align: left; line-height: 1.25; min-height: 44px; }
+  .grid button small { display: block; font-size: 11.5px; font-weight: 600; color: var(--dim); margin-top: 2px; }
+  .grid button.flash small { color: #333; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 9px; }
+  .row .lab { font-size: 13px; color: var(--dim); font-weight: 700; min-width: 64px; }
+  .seg { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+  .seg button { padding: 7px 11px; font-size: 13.5px; }
+  input[type=range] { accent-color: var(--gold); width: min(420px, 100%); height: 22px; }
+  .read { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: #9fe0a8; background: rgba(0,0,0,.3); border-radius: 8px; padding: 7px 9px; white-space: pre-wrap; word-break: break-all; min-height: 34px; }
+  .k { font-variant-numeric: tabular-nums; font-weight: 800; }
+  .two { display: grid; grid-template-columns: 1fr 300px; gap: 14px; align-items: start; }
+  @media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
+  #space { width: 100%; aspect-ratio: 16 / 9; background: #0b0e1c; border-radius: 10px; display: block; }
+  #setBox { max-width: 460px; }
+  #setBox .sndSet { background: none; padding: 0; }
+  #go { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(5,6,12,.86); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+  #go button { font-size: 22px; padding: 20px 34px; border-radius: 18px; background: var(--gold); color: #111; font-weight: 900; box-shadow: 0 6px 30px rgba(255,210,58,.3); }
+  #go small { display: block; font-size: 13px; font-weight: 700; margin-top: 6px; color: #5a4a10; }
+  #go.hide { display: none; }
+  .miss { font-size: 12.5px; color: #ffb3b9; margin-top: 6px; }
+  #sndChip { display: none !important; }
+</style>
+</head>
+<body>
+<div id="go"><button id="goBtn">눌러서 소리 켜기<small>폰은 무음 모드를 꺼 주세요</small></button></div>
+<main>
+  <h1>동굴 탐험대 · <span>소리 들어보기</span></h1>
+  <div class="sub">게임에서 나는 모든 소리를 하나씩 들어 볼 수 있어요. 게임 큰 화면과 똑같은 소리 파일을 써요. 음악은 기름을 줄여 보면 점점 급해지고, 효과음 단추는 누를 때마다 조금씩 다르게 나요.</div>
+
+  <section>
+    <h2>음악 <small>층마다 다르고, 기름이 줄수록 긴박해져요</small></h2>
+    <div class="row"><span class="lab">층</span><span class="seg" id="mFloor"></span></div>
+    <div class="row"><span class="lab">상황</span><span class="seg" id="mMode"></span></div>
+    <div class="row"><span class="lab">기름</span><input type="range" id="mOil" min="0" max="180" step="1" value="180"><span><b class="k" id="mOilTxt">180초</b> · 긴박함 <b class="k" id="mK">0.10</b></span></div>
+    <div class="row"><span class="lab">쓰러진 사람</span><span class="seg" id="mStun"></span><span class="lab" style="min-width:0;margin-left:10px">붕괴</span><span class="seg"><button id="mCol">꺼짐</button></span></div>
+    <div class="row"><span class="seg"><button id="mSweep">기름 180초 → 0초 빨리 줄여 보기 (40초)</button></span></div>
+    <div class="read" id="mRead">음악 꺼짐</div>
+    <div class="miss" id="mMiss" hidden></div>
+  </section>
+
+  <section>
+    <h2>분위기음 <small>층마다 다른 동굴 소리 (물방울 · 호수 · 용암)</small></h2>
+    <div class="row"><span class="lab">층</span><span class="seg" id="aFloor"></span></div>
+    <div class="read" id="aRead">분위기음 꺼짐</div>
+    <div class="miss" id="aMiss" hidden></div>
+  </section>
+
+  <section>
+    <h2>효과음 <small>지금 게임에 있는 일</small></h2>
+    <div id="fxBox"></div>
+  </section>
+
+  <section>
+    <h2>효과음 <small>나중 단계 (도구 · 2층 · 3층 · 붕괴 · 투표)</small></h2>
+    <div id="fx2Box"></div>
+  </section>
+
+  <section>
+    <div class="two">
+      <div>
+        <h2>들리는 자리 <small>큰 화면을 나눠 볼 때</small></h2>
+        <div class="sub" style="margin-bottom:8px">소리는 그 자리가 보이는 칸 쪽 스피커에서 나요. 어느 칸에도 안 보이면 거리만큼 작고 먹먹해져요. 이어폰으로 들으면 잘 느껴져요.</div>
+        <div class="row"><span class="lab">칸</span><span class="seg" id="sLay"></span></div>
+        <div class="row"><span class="seg" id="sPos"></span></div>
+      </div>
+      <canvas id="space" width="600" height="338"></canvas>
+    </div>
+  </section>
+
+  <section>
+    <h2>소리 크기 <small>이 기기에 저장돼요 (큰 화면은 안내판의 '소리 조절')</small></h2>
+    <div id="setBox"></div>
+    <div class="read" id="cRead"></div>
+  </section>
+</main>
+<script type="module">
+import { sfx } from '/js/sfx.js';
+import * as C from '/js/sound/core.js';
+const $ = (id) => document.getElementById(id);
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+await sfx.loaded;
+const { fx, fx2, music, amb } = sfx.mods();
+const has = (o, n) => o && typeof o[n] === 'function';
+function call(o, n, ...a) { if (!has(o, n) || !C.audio()) return; try { o[n](...a); } catch (err) { console.warn(`[소리] ${n}: ${err.message}`); } }
+
+// ---------- 켜기 ----------
+$('goBtn').onclick = () => { sfx.on(); $('go').classList.add('hide'); setLayout(layout); };
+addEventListener('pointerdown', () => sfx.on());
+
+// ---------- 들리는 자리: 칸 나누기 ----------
+// 게임처럼 동굴 좌표(m)로 칸을 정해요. 칸 1개 = 34m × 19m, 좌우 2개 = 17m × 19m, 4분할 = 17m × 9.5m (칸마다 다른 곳을 봄)
+const LAYOUTS = {
+  1: [{ x0: 0, y0: 0, x1: 34, y1: 19, sx: 0, sw: 1, sy: 0, sh: 1 }],
+  2: [{ x0: 0, y0: 0, x1: 17, y1: 19, sx: 0, sw: 0.5, sy: 0, sh: 1 }, { x0: 40, y0: 10, x1: 57, y1: 29, sx: 0.5, sw: 0.5, sy: 0, sh: 1 }],
+  4: [{ x0: 0, y0: 0, x1: 17, y1: 9.5, sx: 0, sw: 0.5, sy: 0, sh: 0.5 }, { x0: 30, y0: 0, x1: 47, y1: 9.5, sx: 0.5, sw: 0.5, sy: 0, sh: 0.5 },
+    { x0: 0, y0: 30, x1: 17, y1: 39.5, sx: 0, sw: 0.5, sy: 0.5, sh: 0.5 }, { x0: 30, y0: 30, x1: 47, y1: 39.5, sx: 0.5, sw: 0.5, sy: 0.5, sh: 0.5 }],
+};
+let layout = 1, dot = null;
+const mid = (v) => ({ x: (v.x0 + v.x1) / 2, y: (v.y0 + v.y1) / 2 + 1 });
+const here = () => mid(LAYOUTS[layout][0]); // 효과음 단추는 첫 칸 가운데에서
+function setLayout(n) {
+  layout = n; C.setViews(LAYOUTS[n]);
+  for (const b of $('sLay').children) b.classList.toggle('on', Number(b.dataset.n) === n);
+  const v = LAYOUTS[n], P = [];
+  if (n === 1) P.push(['왼쪽 끝', { x: 2, y: 10 }], ['가운데', { x: 17, y: 10 }], ['오른쪽 끝', { x: 32, y: 10 }], ['칸 밖 6m', { x: 40, y: 10 }], ['칸 밖 20m', { x: 54, y: 10 }]);
+  else if (n === 2) P.push(['왼쪽 칸', mid(v[0])], ['오른쪽 칸', mid(v[1])], ['둘 사이 (어느 칸에도 안 보임)', { x: 28.5, y: 14 }], ['멀리 (25m)', { x: 8, y: 50 }]);
+  else P.push(['왼쪽 위 칸', mid(v[0])], ['오른쪽 위 칸', mid(v[1])], ['왼쪽 아래 칸', mid(v[2])], ['오른쪽 아래 칸', mid(v[3])], ['칸 밖 멀리', { x: 23.5, y: 20 }]);
+  $('sPos').innerHTML = ''; for (const [name, p] of P) { const b = document.createElement('button'); b.textContent = name; b.onclick = () => { dot = { p, t: performance.now() }; const q = C.place(p.x, p.y); call(fx, 'land', p, 12); setTimeout(() => call(fx, 'gem', p), 350); b.title = `크기 ${q.g.toFixed(2)} · 좌우 ${q.pan.toFixed(2)}`; }; $('sPos').appendChild(b); }
+}
+for (const n of [1, 2, 4]) { const b = document.createElement('button'); b.dataset.n = n; b.textContent = n === 1 ? '1명 (통째)' : n === 2 ? '2명 (좌우)' : '3~4명 (4분할)'; b.onclick = () => setLayout(n); $('sLay').appendChild(b); }
+setLayout(1);
+function drawSpace() {
+  const cv = $('space'), g = cv.getContext('2d'), W = cv.width, H = cv.height;
+  g.clearRect(0, 0, W, H);
+  const vs = LAYOUTS[layout];
+  vs.forEach((v, i) => { const x = v.sx * W + 3, y = v.sy * H + 3, w = v.sw * W - 6, h = v.sh * H - 6; g.fillStyle = ['#1d2850', '#3a2148', '#163a34', '#3d3016'][i]; g.fillRect(x, y, w, h); g.fillStyle = 'rgba(255,255,255,.6)'; g.font = '600 13px system-ui'; g.fillText(`칸 ${i + 1}`, x + 8, y + 18); });
+  if (dot) {
+    const age = (performance.now() - dot.t) / 1000; if (age > 1.6) { dot = null; return; }
+    const q = C.place(dot.p.x, dot.p.y), x = (q.pan / 0.8 * 0.5 + 0.5) * W;
+    let y = H / 2; for (const v of vs) if (dot.p.x >= v.x0 && dot.p.x <= v.x1 && dot.p.y >= v.y0 && dot.p.y <= v.y1) y = (v.sy + (dot.p.y - v.y0) / (v.y1 - v.y0) * v.sh) * H;
+    g.globalAlpha = Math.max(0, 1 - age / 1.6); g.fillStyle = '#ffd23a'; g.beginPath(); g.arc(x, y, 6 + q.g * 14 + age * 20, 0, 7); g.fill(); g.globalAlpha = 1;
+    g.fillStyle = '#fff'; g.font = '700 13px system-ui'; g.fillText(`크기 ${Math.round(q.g * 100)}% · 좌우 ${q.pan >= 0 ? '오른쪽' : '왼쪽'} ${Math.abs(q.pan / 0.8 * 100).toFixed(0)}%`, 10, H - 12);
+  }
+}
+
+// ---------- 효과음 단추 ----------
+// [이름, 설명, 부르는 법]. 부르는 법이 함수면 여러 소리를 차례로 (실제 게임 흐름처럼)
+const seq = (steps) => async () => { for (const [ms, f] of steps) { await wait(ms); f(); } };
+const P = () => here();
+const FX = [
+  ['움직임', [
+    ['jump', '점프', '', () => call(fx, 'jump', P())],
+    ['land', '착지 (살짝)', '1m쯤', () => call(fx, 'land', P(), 4)],
+    ['land', '착지 (쿵)', '3m 가까이', () => call(fx, 'land', P(), 12)],
+    ['step', '걸음 (바위)', '여섯 걸음', seq([0, 1, 2, 3, 4, 5].map(() => [140, () => call(fx, 'step', P(), 'rock')]))],
+    ['step', '걸음 (나무 발판)', '여섯 걸음', seq([0, 1, 2, 3, 4, 5].map(() => [140, () => call(fx, 'step', P(), 'plank')]))],
+    ['rung', '사다리 오르기', '', seq([0, 1, 2, 3, 4].map(() => [180, () => call(fx, 'rung', P())]))],
+    ['bump', '머리 쿵', '낮은 천장', () => call(fx, 'bump', P())],
+    ['ledge', '턱 올라서기', '', () => call(fx, 'ledge', P())],
+    ['drop', '발판 아래로 내려감', '', () => call(fx, 'drop', P())],
+    ['spawn', '나타남', '처음 자리로', () => call(fx, 'spawn', P())],
+    ['flag', '깃발 도착', '시험 동굴', () => call(fx, 'flag', P())],
+  ]],
+  ['밧줄', [
+    ['creak', '줄에 걸림 (살짝)', '', () => call(fx, 'creak', P(), 0.3)],
+    ['creak', '줄에 걸림 (세게)', '떨어지다 잡힘', () => call(fx, 'creak', P(), 1)],
+    ['ropeStrain', '팽팽한 줄', '매달려 있는 동안', seq([0, 1, 2, 3, 4].map(() => [520, () => call(fx, 'ropeStrain', P(), 0.8)]))],
+    ['slip', '끌려감', '혼자 못 버팀', () => call(fx, 'slip', P())],
+    ['hold', '버텨 냄', '', () => call(fx, 'hold', P())],
+  ]],
+  ['기절 · 구조', [
+    ['stun', '기절 (떨어짐)', '3m 넘게', () => call(fx, 'stun', P(), 'fall')],
+    ['stun', '기절 (낙석)', '', () => call(fx, 'stun', P(), 'rock')],
+    ['stun', '기절 (산소)', '숨이 막힘', () => call(fx, 'stun', P(), 'o2')],
+    ['heartbeat', '사망이 다가옴', '15초 → 0초 심장 소리', async () => { for (let left = 15; left > 0;) { const k = 1 - left / 15; call(fx, 'heartbeat', P(), k); const gap = 0.4 + (left / 15) * 0.8; await wait(gap * 1000); left -= gap * 2.2; } }],
+    ['reviveTick', '일으키는 중', '2초 동안 차오름', seq([...Array(8)].map((_, i) => [250, () => call(fx, 'reviveTick', P(), (i + 1) / 8)]))],
+    ['wake', '일어남', '', () => call(fx, 'wake', P())],
+    ['die', '사망', '유령이 떠오름', () => call(fx, 'die', P())],
+    ['wipe', '모두 쓰러짐', '', () => call(fx, 'wipe', null)],
+  ]],
+  ['산소 · 기름', [
+    ['o2low', '산소 경고', '20초 남음', () => call(fx, 'o2low', P())],
+    ['tank', '산소 가득', '산소 구역에 들어섬', () => call(fx, 'tank', P())],
+    ['jar', '기름 항아리', '+20초', () => call(fx, 'jar', P())],
+    ['jarBack', '기름 항아리 다시 생김', '', () => call(fx, 'jarBack', P())],
+    ['oilLow', '기름 얼마 안 남음', '30초', () => call(fx, 'oilLow', null)],
+    ['oilOut', '기름 바닥', '', () => call(fx, 'oilOut', null)],
+  ]],
+  ['보석', [
+    ['mine', '작은 보석 캐기', '1초 캐고 → 캠', async () => { for (let i = 1; i <= 8; i++) { call(fx, 'mine', P(), i / 8, false); await wait(125); } call(fx, 'gem', P()); }],
+    ['gem', '작은 보석', '캔 순간만', () => call(fx, 'gem', P())],
+    ['gemBig', '큰 보석 (둘이)', '2초 캐고 → 캠', async () => { for (let i = 1; i <= 12; i++) { call(fx, 'mine', P(), i / 12, true); await wait(165); } call(fx, 'gemBig', P()); }],
+    ['gemDrop', '보석 흘림', '기절하며 3개', () => call(fx, 'gemDrop', P(), 3)],
+    ['pick', '흘린 보석 주움', '', () => call(fx, 'pick', P())],
+  ]],
+  ['낙석', [
+    ['rumble', '천장이 우르르', '1초 예고', () => call(fx, 'rumble', P())],
+    ['rockFall', '돌이 떨어지기 시작', '', () => call(fx, 'rockFall', P())],
+    ['crash', '돌이 바닥에 쿵', '', () => call(fx, 'crash', P(), 0)],
+    ['crash', '돌에 맞음', '', () => call(fx, 'crash', P(), 1)],
+    ['rumble', '낙석 처음부터 끝까지', '예고 → 떨어짐 → 쿵', seq([[0, () => call(fx, 'rumble', P())], [1000, () => call(fx, 'rockFall', P())], [420, () => call(fx, 'crash', P(), 0)]])],
+  ]],
+  ['승강기 · 결과', [
+    ['liftIn', '승강기에 한 명', '1/3', () => call(fx, 'liftIn', null, 1, 3)],
+    ['liftIn', '승강기에 모두', '3/3', () => call(fx, 'liftIn', null, 3, 3)],
+    ['lift', '승강기 출발', '3초 내려감', () => call(fx, 'lift', null)],
+    ['liftArrive', '승강기 도착', '', () => call(fx, 'liftArrive', null)],
+    ['clear', '층 통과', '결과 화면', () => call(fx, 'clear', null)],
+    ['fail', '층 실패', '결과 화면', () => call(fx, 'fail', null)],
+    ['tick', '보석 세기', '수레에 쏟아짐', seq([...Array(24)].map((_, i) => [50, () => call(fx, 'tick', null, (i + 1) / 24)]))],
+    ['star', '별 셋', '받음 · 받음 · 못 받음', seq([[0, () => call(fx, 'star', null, true)], [450, () => call(fx, 'star', null, true)], [450, () => call(fx, 'star', null, false)]])],
+    ['title', '칭호', '', () => call(fx, 'title', null)],
+  ]],
+  ['그 밖', [
+    ['join', '들어옴', '폰으로 참가', () => call(fx, 'join', null)],
+    ['leave', '나감', '', () => call(fx, 'leave', null)],
+    ['drip', '물방울', '', () => call(fx, 'drip', P(), false)],
+    ['drip', '큰 물방울', '', () => call(fx, 'drip', P(), true)],
+  ]],
+];
+const FX2 = [
+  ['도구', [
+    ['pickSwing', '곡괭이', '금 간 바위를 네 번', seq([0, 1, 2, 3].map(() => [360, () => call(fx2, 'pickSwing', P())]))],
+    ['rockBreak', '바위가 부서짐', '', () => call(fx2, 'rockBreak', P())],
+    ['pickSwing', '곡괭이로 길 뚫기', '1.5초 → 부서짐', seq([[0, () => call(fx2, 'pickSwing', P())], [370, () => call(fx2, 'pickSwing', P())], [370, () => call(fx2, 'pickSwing', P())], [370, () => call(fx2, 'pickSwing', P())], [380, () => call(fx2, 'rockBreak', P())]])],
+    ['flash', '큰 등불 섬광', '3초', () => call(fx2, 'flash', P())],
+    ['flashReady', '섬광 다시 쓸 수 있음', '', () => call(fx2, 'flashReady', P())],
+    ['hookThrow', '갈고리 던짐', '', () => call(fx2, 'hookThrow', P())],
+    ['hookCatch', '고리에 걸림', '', () => call(fx2, 'hookCatch', P())],
+    ['hookThrow', '던져서 걸기', '던짐 → 걸림', seq([[0, () => call(fx2, 'hookThrow', P())], [380, () => call(fx2, 'hookCatch', P())]])],
+    ['hookMiss', '갈고리 빗나감', '', () => call(fx2, 'hookMiss', P())],
+    ['shieldUp', '방패 듦', '', () => call(fx2, 'shieldUp', P())],
+    ['shieldDown', '방패 내림', '', () => call(fx2, 'shieldDown', P())],
+    ['shieldBlock', '방패에 막힘', '낙석 · 용암', () => call(fx2, 'shieldBlock', P())],
+  ]],
+  ['2층 버섯 호수', [
+    ['crumbleWarn', '바닥에 금', '0.6초 예고', () => call(fx2, 'crumbleWarn', P())],
+    ['crumble', '바닥이 꺼짐', '', () => call(fx2, 'crumble', P())],
+    ['crumbleWarn', '꺼지는 바닥 전체', '금 → 꺼짐', seq([[0, () => call(fx2, 'crumbleWarn', P())], [600, () => call(fx2, 'crumble', P())]])],
+    ['bats', '박쥐 떼 (멀리)', '', () => call(fx2, 'bats', P(), 0.4)],
+    ['bats', '박쥐 떼 (달려듦)', '', () => call(fx2, 'bats', P(), 1)],
+    ['batSteal', '박쥐가 보석을 채 감', '', () => call(fx2, 'batSteal', P())],
+    ['batScatter', '빛에 흩어짐', '', () => call(fx2, 'batScatter', P())],
+    ['bubble', '호수 거품', '', () => call(fx2, 'bubble', P())],
+    ['splash', '물 첨벙', '', () => call(fx2, 'splash', P(), 8)],
+  ]],
+  ['3층 용암굴', [
+    ['lavaWarn', '틈이 붉어짐', '1초 예고', () => call(fx2, 'lavaWarn', P())],
+    ['lavaBurst', '불기둥', '4m', () => call(fx2, 'lavaBurst', P())],
+    ['lavaWarn', '용암 분출 전체', '예고 → 불기둥', seq([[0, () => call(fx2, 'lavaWarn', P())], [1000, () => call(fx2, 'lavaBurst', P())]])],
+    ['lavaHit', '용암에 닿음', '튀겨 나감', () => call(fx2, 'lavaHit', P())],
+    ['lavaBubble', '용암 거품', '', () => call(fx2, 'lavaBubble', P())],
+  ]],
+  ['붕괴', [
+    ['collapseStart', '붕괴 시작', '기름이 바닥난 뒤', () => call(fx2, 'collapseStart', null)],
+    ['collapseDebris', '붕괴 구역 돌무더기', '3초', seq([...Array(10)].map(() => [300, () => call(fx2, 'collapseDebris', P())]))],
+  ]],
+  ['층 · 투표 · 대기실', [
+    ['voteOpen', '투표 시작', '15초', () => call(fx2, 'voteOpen', null)],
+    ['voteTick', '투표 마지막 5초', '', seq([...Array(5)].map((_, i) => [1000, () => call(fx2, 'voteTick', null, (i + 1) / 5)]))],
+    ['voteCast', '누가 "내려간다"', '', () => call(fx2, 'voteCast', null, true)],
+    ['voteCast', '누가 "올라간다"', '', () => call(fx2, 'voteCast', null, false)],
+    ['voteResult', '결과: 더 내려간다', '', () => call(fx2, 'voteResult', null, true)],
+    ['voteResult', '결과: 올라간다', '', () => call(fx2, 'voteResult', null, false)],
+    ['floorEnter', '1층 도착', '수정 동굴', () => call(fx2, 'floorEnter', null, 1)],
+    ['floorEnter', '2층 도착', '버섯 호수', () => call(fx2, 'floorEnter', null, 2)],
+    ['floorEnter', '3층 도착', '용암굴', () => call(fx2, 'floorEnter', null, 3)],
+    ['toolPick', '도구 고름: 곡괭이', '', () => call(fx2, 'toolPick', null, 'pick')],
+    ['toolPick', '도구 고름: 큰 등불', '', () => call(fx2, 'toolPick', null, 'lamp')],
+    ['toolPick', '도구 고름: 갈고리', '', () => call(fx2, 'toolPick', null, 'hook')],
+    ['toolPick', '도구 고름: 방패', '', () => call(fx2, 'toolPick', null, 'shield')],
+    ['countdown', '3 · 2 · 1 · 출발', '', seq([3, 2, 1, 0].map((n) => [n === 3 ? 0 : 1000, () => call(fx2, 'countdown', null, n)]))],
+  ]],
+];
+function buildFx(box, groups, mod) {
+  const listed = new Set();
+  const add = (title, items) => {
+    const h = document.createElement('h3'); h.textContent = title; box.appendChild(h);
+    const g = document.createElement('div'); g.className = 'grid'; box.appendChild(g);
+    for (const [name, label, note, run] of items) {
+      listed.add(name);
+      const b = document.createElement('button'); b.innerHTML = `${label}${note || !has(mod, name) ? `<small>${has(mod, name) ? note : '아직 없음'}</small>` : ''}`;
+      b.disabled = !has(mod, name);
+      b.onclick = () => { sfx.on(); b.classList.add('flash'); setTimeout(() => b.classList.remove('flash'), 160); run(); };
+      g.appendChild(b);
+    }
+  };
+  for (const [title, items] of groups) add(title, items);
+  const extra = Object.keys(mod || {}).filter((k) => typeof mod[k] === 'function' && !listed.has(k));
+  if (extra.length) add('목록에 없는 것', extra.map((k) => [k, k, '', () => call(mod, k, P())]));
+}
+buildFx($('fxBox'), FX, fx); buildFx($('fx2Box'), FX2, fx2);
+
+// ---------- 음악 ----------
+const FLOORS = [[0, '시험 동굴'], [1, '1층 수정 동굴'], [2, '2층 버섯 호수'], [3, '3층 용암굴']];
+const MODES = [['off', '끄기'], ['play', '탐험 중'], ['lift', '승강기'], ['result-ok', '결과: 통과'], ['result-fail', '결과: 실패'], ['wipe', '모두 쓰러짐']];
+const M = { floor: 1, mode: 'off', oil: 180, stun: 0, col: false, sweep: 0 };
+const OIL_MAX = 180, OIL_LOW = 30;
+function seg(el, list, get, set) { el.innerHTML = ''; for (const [v, n] of list) { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { sfx.on(); set(v); paintSeg(); }; b.dataset.v = v; el.appendChild(b); } const paint = () => { for (const b of el.children) b.classList.toggle('on', String(get()) === b.dataset.v); }; segs.push(paint); paint(); }
+const segs = []; const paintSeg = () => segs.forEach((f) => f());
+seg($('mFloor'), FLOORS, () => M.floor, (v) => { M.floor = v; C.setRoom(v); call(music, 'setFloor', v); if (M.mode === 'off') { M.mode = 'play'; call(music, 'setMode', 'play'); } });
+seg($('mMode'), MODES, () => M.mode, (v) => { M.mode = v; call(music, 'setFloor', M.floor); call(music, 'setMode', v); C.setRoom(M.floor); });
+seg($('mStun'), [[0, '0'], [1, '1'], [2, '2'], [3, '3']], () => M.stun, (v) => { M.stun = v; });
+$('mOil').oninput = () => { M.oil = Number($('mOil').value); M.sweep = 0; };
+$('mCol').onclick = () => { sfx.on(); M.col = !M.col; $('mCol').textContent = M.col ? '켜짐' : '꺼짐'; $('mCol').classList.toggle('hot', M.col); call(music, 'setCollapse', M.col); };
+$('mSweep').onclick = () => { sfx.on(); M.sweep = performance.now(); M.oil = OIL_MAX; if (M.mode === 'off') { M.mode = 'play'; call(music, 'setFloor', M.floor); call(music, 'setMode', 'play'); paintSeg(); } };
+if (!music || !has(music, 'update')) { $('mMiss').hidden = false; $('mMiss').textContent = '음악 파일(sound/music.js)이 아직 없어요.'; }
+
+// ---------- 분위기음 ----------
+// 게임처럼 칸 안에 물방울 자리와 수정을 몇 개 흩어 둠 (물방울 소리는 화면에서 물방울이 바닥에 닿는 순간에 남)
+const A = { floor: -1 };
+const drips = [], crystals = [];
+for (let i = 0; i < 9; i++) { const y = 1.5 + Math.random() * 4; drips.push({ x: 2 + Math.random() * 30, y, floor: y + 4 + Math.random() * 9, every: 2.5 + Math.random() * 5, off: Math.random() * 7 }); }
+for (let i = 0; i < 14; i++) crystals.push({ x: 1 + Math.random() * 32, y: 1 + Math.random() * 17, big: 0.6 + Math.random() * 0.7, nx: 0, ny: 1 });
+seg($('aFloor'), [[-1, '끄기'], ...FLOORS], () => A.floor, (v) => { A.floor = v; if (v < 0) call(amb, 'stop'); else { C.setRoom(v); call(amb, 'setFloor', v); } });
+if (!amb || !has(amb, 'update')) { $('aMiss').hidden = false; $('aMiss').textContent = '분위기음 파일(sound/ambience.js)이 아직 없어요.'; }
+
+// ---------- 돌리기 ----------
+sfx.mountSettings($('setBox'));
+let lastRead = 0;
+function loop() {
+  requestAnimationFrame(loop);
+  drawSpace();
+  if (M.sweep) { const u = (performance.now() - M.sweep) / 40000; M.oil = Math.max(0, OIL_MAX * (1 - u)); $('mOil').value = M.oil; if (u >= 1) M.sweep = 0; }
+  const k = sfx.intensityFor(M.oil, OIL_MAX, OIL_LOW, M.stun);
+  $('mOilTxt').textContent = Math.round(M.oil) + '초'; $('mK').textContent = k.toFixed(2);
+  if (!C.audio()) return;
+  call(music, 'setIntensity', k); call(music, 'update', C.now());
+  if (A.floor >= 0) call(amb, 'update', C.now(), { floor: A.floor, views: LAYOUTS[layout], drips, crystals, clock: performance.now() / 1000, active: true, collapse: M.col, oilK: M.oil / OIL_MAX, emitters: [] });
+  const T = performance.now(); if (T - lastRead > 250) {
+    lastRead = T;
+    let st = null; try { st = has(music, 'state') ? music.state() : null; } catch { st = null; }
+    $('mRead').textContent = M.mode === 'off' ? '음악 꺼짐' : st ? Object.entries(st).map(([a, b]) => `${a}: ${typeof b === 'number' ? Math.round(b * 100) / 100 : JSON.stringify(b)}`).join(' · ') : `${M.floor}층 · ${M.mode}`;
+    let as = null; try { as = has(amb, 'state') ? amb.state() : null; } catch { as = null; }
+    $('aRead').textContent = A.floor < 0 ? '분위기음 꺼짐' : as ? Object.entries(as).map(([a, b]) => `${a}: ${typeof b === 'number' ? Math.round(b * 100) / 100 : JSON.stringify(b)}`).join(' · ') : `${A.floor}층 분위기음`;
+    $('cRead').textContent = `지금 울리는 소리 ${C.liveCount()}개 · 동굴 울림 ${C.roomNow()}층 · 오디오 ${C.audio() ? C.audio().state : '꺼짐'} · ${C.audio() ? C.audio().sampleRate + 'Hz' : ''}`;
+  }
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
