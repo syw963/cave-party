@@ -57,6 +57,7 @@
     O2_MAX: 90,        // 산소가 가득 찼을 때 버티는 시간 (초). 처음 움직인 순간부터 줄고, 다 쓰면 숨이 막혀 쓰러짐 (기절과 같음)
     O2_TANK: 45,       // 산소통 하나로 채우는 양 (초)
     O2_LOW: 20,        // 이만큼 남으면 폰과 큰 화면이 알려 줌
+    O2_PICK: 0.5,      // 산소가 가득의 이 비율 아래로 내려간 사람만 산소통을 주움 (넉넉한 사람이 지나가며 다 가져가지 않게, 뒤에 오는 동료 몫)
     O2_SHARE: 0.5,     // 산소가 떨어져 쓰러진 동료를 일으키면 일으킨 사람의 산소를 이만큼 나눠 줌
     // ---- 등불 기름 (3단계). 탐험대가 함께 씀 ----
     OIL_MAX: 180,      // 층마다 처음 기름 (초). 누구든 처음 움직인 순간부터 줆
@@ -64,6 +65,23 @@
     OIL_LOW: 30,       // 이만큼 남으면 큰 화면과 폰이 알려 줌
     LAMP_MAX: 6,       // 기름이 가득일 때 등불이 비추는 반지름 (m)
     LAMP_MIN: 2,       // 기름이 바닥났을 때 반지름. 그 사이는 남은 기름에 비례해 줄어듦
+    // ---- 보석 · 낙석 · 승강기 (4단계) ----
+    GEM_T: 1,          // 작은 보석 옆에 이만큼 서 있으면 캠 (떠나면 캐던 것이 천천히 줄어듦)
+    GEM_BIG_T: 2,      // 큰 보석: 두 사람이 같이 옆에 이만큼 서 있으면 캠
+    GEM_R: 0.9,        // 보석을 캘 수 있는 가로 거리 (몸 가운데에서)
+    GEM_BIG_R: 1.5,    // 큰 보석은 둘이 같이 서야 해서 조금 넓게
+    GEM_BIG: 5,        // 큰 보석 하나의 값 (작은 보석은 1)
+    GEM_DROP: 3,       // 기절하면 그 자리에 흘리는 보석 수 (탐험대가 이번 층에서 캔 보석에서 빠짐. 다시 주울 수 있음)
+    ROCK_EVERY: 12,    // 낙석 평균 간격 (초). 이 값의 2/3 ~ 4/3 사이에서 무작위
+    ROCK_WARN: 1,      // 천장이 흔들리고 먼지가 떨어진 뒤 돌이 떨어지기까지
+    ROCK_NEAR: 4,      // 움직이는 탐험가에게서 가로로 이만큼 안의 낙석 자리에서 떨어짐
+    ROCK_W: 0.8,       // 돌의 너비
+    ROCK_G: 30,        // 돌이 떨어지는 세기
+    ROCK_START: 8,     // 처음 움직인 뒤 이만큼은 낙석이 없음
+    LIFT_WAIT: 1.5,    // 승강기에 모두 탄 채 이만큼 지나면 내려감
+    LIFT_T: 3,         // 승강기가 내려가는 시간
+    OIL_PTS: 10,       // 남긴 기름 이만큼(초)마다 1점
+    STAR_GEMS: 0.6,    // 보석 별: 그 층 보석 값의 이만큼 이상을 수레에 실음
   };
   const P = Object.assign({}, DEFAULTS);
   // 큰 화면에서 켜 둔 채 바꿔 볼 수 있는 값: [가장 작게, 가장 크게, 한 칸]
@@ -73,6 +91,7 @@
     ROPE_LEN: [3, 8, 0.5], HOLD: [1, 3, 1], HAUL: [0.2, 1, 0.05], SWING: [0, 30, 1],
     STUN_FALL: [2, 6, 0.5], DIE_T: [10, 120, 5], O2_MAX: [30, 300, 10], O2_TANK: [10, 120, 5],
     OIL_MAX: [30, 600, 10], OIL_JAR: [5, 60, 5], LAMP_MAX: [3, 10, 0.5], LAMP_MIN: [1, 4, 0.5],
+    GEM_T: [0.2, 3, 0.1], GEM_BIG_T: [0.5, 5, 0.1], ROCK_EVERY: [3, 60, 1], ROCK_WARN: [0.3, 2, 0.1],
   };
   // 위 숫자에서 따라 나오는 값
   const D = { G_UP: 0, JUMP_V: 0, HW: 0, HT: 0 };
@@ -100,7 +119,7 @@
   // 글자 지도(testcave.js 맨 위 설명)를 읽어 칸 배열로 바꿈
   function parseCave(src) {
     const rows = src.rows, h = rows.length, w = rows[0].length;
-    const tiles = new Uint8Array(w * h), spawns = [], flags = [], signs = [], tanks = [], jars = [];
+    const tiles = new Uint8Array(w * h), spawns = [], flags = [], signs = [], tanks = [], jars = [], gemAt = [], rockSpots = [], liftAt = [];
     for (let y = 0; y < h; y++) {
       if (rows[y].length !== w) throw new Error('동굴 지도의 ' + y + '번째 줄 길이가 달라요');
       for (let x = 0; x < w; x++) {
@@ -112,11 +131,36 @@
         else if (ch === 'F') flags.push({ x: x + 0.5, y: y + 1 });
         else if (ch === 'O') tanks.push({ x: x + 0.5, y: y + 1 });
         else if (ch === 'J') jars.push({ x: x + 0.5, y: y + 1 });
+        else if (ch === '*' || ch === '@') gemAt.push({ cx: x, cy: y, big: ch === '@' });
+        else if (ch === '!') rockSpots.push({ cx: x, cy: y });
+        else if (ch === 'E') liftAt.push({ cx: x, cy: y });
         else if (ch >= 'a' && ch <= 'z') signs.push({ x: x + 0.5, y: y + 0.5, text: (src.signs && src.signs[ch]) || '' });
       }
     }
     if (!spawns.length) spawns.push({ x: 1.5, y: 2 });
-    return { name: src.name || '', w, h, tiles, spawns, flags, signs, tanks, jars, tankBack: src.tankBack || 0, jarBack: src.jarBack || 0 };
+    const c = { name: src.name || '', w, h, tiles, spawns, flags, signs, tanks, jars, tankBack: src.tankBack || 0, jarBack: src.jarBack || 0,
+      floor: src.floor || 0, gems: [], rockSpots: [], lift: null };
+    // 보석: 옆 칸이 바위면 그 벽에, 아니면 바닥 · 천장에 박힌 자리 (캐는 거리도 이 자리로 잼)
+    for (const g of gemAt) {
+      const { cx: x, cy: y } = g; let side = 'b', gx = x + 0.5, gy = y + 0.5;
+      if (solid(c, x - 1, y)) { side = 'l'; gx = x + 0.16; gy = y + 0.62; }
+      else if (solid(c, x + 1, y)) { side = 'r'; gx = x + 0.84; gy = y + 0.62; }
+      else if (solid(c, x, y + 1)) { side = 'd'; gy = y + 0.86; }
+      else if (solid(c, x, y - 1)) { side = 'u'; gy = y + 0.14; }
+      c.gems.push({ x: gx, y: gy, big: g.big, side });
+    }
+    // 낙석 자리: 천장 바로 아래 칸. 돌은 천장에서 떨어져 아래로 처음 딛는 곳에 닿음
+    for (const s of rockSpots) {
+      let fy = s.cy; while (fy < h && !stand(c, s.cx, fy, -1)) fy++;
+      c.rockSpots.push({ x: s.cx + 0.5, top: s.cy, land: fy });
+    }
+    // 승강기: 'E' 칸들 (한 줄). 그 아래 바위 윗면이 승강기 바닥
+    if (liftAt.length) {
+      const y = liftAt[0].cy; let x0 = 1e9, x1 = -1;
+      for (const e of liftAt) if (e.cy === y) { x0 = Math.min(x0, e.cx); x1 = Math.max(x1, e.cx + 1); }
+      c.lift = { x0, x1, y: y + 1 };
+    }
+    return c;
   }
   // 동굴 밖은 전부 바위로 침
   function tileAt(c, x, y) { return x < 0 || y < 0 || x >= c.w || y >= c.h ? T.ROCK : c.tiles[y * c.w + x]; }
@@ -136,19 +180,40 @@
   // tanks: 산소통 (taken: 누가 가져감, back: 다시 생기기까지 남은 시간. 시험 동굴은 cave.tankBack초 뒤 다시 생김)
   // wiped: 탐험대가 모두 쓰러짐 (서버가 잠깐 뒤 모두 처음 자리로 돌림)
   // oil: 탐험대가 함께 쓰는 등불 기름 (초). jars: 기름 항아리 (산소통과 같은 모양). oilLow · oilOut: 알렸는지
+  // 층(4단계): phase 'play' 하는 중 → 'lift' 모두 승강기에 타서 내려가는 중 → 'done' 층을 마침. 모두 쓰러지면 'fail'
+  //   (승강기가 없는 연습 동굴은 늘 'play'이고, 모두 쓰러지면 예전처럼 wiped만 켜짐)
+  // gems: 보석 (taken: 캠, prog: 캐는 중 0~1). bag: 이번 층에서 캔 보석 값 (승강기에 타면 cart로 옮겨 실음)
+  // loose: 기절해서 흘린 보석 (다시 주울 수 있음). rocks: 떨어지는 중인 낙석
+  // opts.seed: 낙석 자리 · 간격을 고르는 난수의 씨앗 (같은 씨앗이면 같은 판이 나옴. 시험용)
   function createWorld(caveSrc, opts) {
     const cave = parseCave(caveSrc);
     const w = { cave, t: 0, players: [], ev: [], rope: !!(opts && opts.rope), ropes: [], wiped: false,
-      tanks: cave.tanks.map((t) => ({ x: t.x, y: t.y, taken: false, back: 0 })), jars: cave.jars.map((t) => ({ x: t.x, y: t.y, taken: false, back: 0 })), oil: 0, oilLow: false, oilOut: false };
-    resetFloor(w);
+      tanks: cave.tanks.map((t) => ({ x: t.x, y: t.y, taken: false, back: 0 })), jars: cave.jars.map((t) => ({ x: t.x, y: t.y, taken: false, back: 0 })), oil: 0, oilLow: false, oilOut: false,
+      gems: cave.gems.map((g) => ({ x: g.x, y: g.y, big: g.big, taken: false, prog: 0, n: 0 })), loose: [], looseId: 1, rocks: [], rockId: 1, rockT: 0,
+      phase: 'play', bag: 0, cart: 0, carried: 0, liftWait: 0, liftT: 0, liftIn: 0, liftNeed: 0, goT: -1, mined: { small: 0, big: 0 }, result: null,
+      rnd: rng((opts && opts.seed) || 12345) };
+    resetRun(w);
     return w;
   }
+  // 씨앗이 있는 난수 (0 ~ 1)
+  function rng(seed) { let s = seed | 0; return () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   function resetTanks(w) { for (const t of w.tanks) { t.taken = false; t.back = 0; } }
-  // 층을 처음부터: 산소통 · 기름 항아리를 다시 놓고 기름을 가득 채움 (서버가 모두 처음 자리로 돌릴 때)
+  // 층을 처음부터: 산소통 · 기름 항아리 · 보석을 다시 놓고 기름을 가득 채움
   function resetFloor(w) {
     resetTanks(w); for (const j of w.jars) { j.taken = false; j.back = 0; }
     w.oil = P.OIL_MAX; w.oilLow = false; w.oilOut = false;
+    for (const g of w.gems) { g.taken = false; g.prog = 0; g.n = 0; }
+    w.loose = []; w.rocks = []; w.rockT = P.ROCK_EVERY; w.goT = -1;
+    w.phase = 'play'; w.bag = 0; w.carried = 0; w.liftWait = 0; w.liftT = 0; w.liftIn = 0; w.liftNeed = 0; w.result = null; w.wiped = false;
+    w.mined = { small: 0, big: 0 };
   }
+  // 한 판을 처음부터 (수레 · 사람마다 센 것까지 비움). 서버가 '다시 하기' · '모두 처음 자리로'에서 부름
+  function resetRun(w) {
+    resetFloor(w); w.cart = 0;
+    for (const p of w.players) p.st = newStats();
+  }
+  // 결과 화면에서 쓰는 사람마다 센 것: 캔 보석 값, 일으켜 준 횟수, 떨어진 횟수(높이 떨어져 기절 + 떨어지다 줄에 걸림), 쓰러진 횟수
+  function newStats() { return { mined: 0, revives: 0, falls: 0, stuns: 0 }; }
   // 남은 기름이 oil초일 때 등불 반지름 (m): 가득이면 LAMP_MAX, 바닥나면 LAMP_MIN, 그 사이는 비례
   function lampR(oil) { return P.LAMP_MIN + (P.LAMP_MAX - P.LAMP_MIN) * Math.max(0, Math.min(1, oil / P.OIL_MAX)); }
   const alive = (p) => !p.dead;
@@ -185,6 +250,11 @@
       limp: false,     // 몸을 맡김: 버티지 않고 줄에 끌려감 (따라오는 봇이 막혔을 때)
       haulK: 1, pullX: 0, pullY: 0, // 끌며 걸을 때 속도 비율과 줄이 당기는 쪽
       px: 0, py: 0, rdx: 0, rdy: 0, // 이번 계산을 시작한 자리, 줄에 끌려 움직인 양
+      // 4단계
+      st: newStats(),  // 결과 화면에서 쓰는 사람마다 센 것
+      inLift: false,   // 승강기 안에 서 있음
+      mine: -1,        // 지금 캐고 있는 보석 번호 (없으면 -1). 큰 보석을 혼자 붙잡고 있으면 mineAlone
+      mineAlone: false,
     };
     const n = w.players.length, i = at == null ? n : Math.max(0, Math.min(n, at));
     w.players.splice(i, 0, p);
@@ -295,17 +365,35 @@
     const drop = p.y - p.fallFrom, v = p.vy;
     p.ground = true; p.vy = 0; p.coyote = 0; p.fallFrom = p.y;
     if (drop > P.STUN_FALL - 0.01 && !(p.stun > 0) && !p.dead) {
-      faint(w, p); p.vx *= 0.3;
+      p.st.falls++;
       w.ev.push({ k: 'stun', id: p.id, drop: Math.round(drop * 10) / 10 });
+      faint(w, p); p.vx *= 0.3;
     } else if (!p.dead) w.ev.push({ k: 'land', id: p.id, v: Math.round(v * 10) / 10 });
   }
-  // 쓰러짐 (높이 떨어짐 · 산소 떨어짐): DIE_T 안에 동료가 일으켜 주지 않으면 사망
-  function faint(w, p) { p.stun = P.DIE_T; p.revive = 0; p.rescuer = 0; p.buf = 0; }
+  // 쓰러짐 (높이 떨어짐 · 산소 떨어짐 · 낙석): DIE_T 안에 동료가 일으켜 주지 않으면 사망. 탐험대가 캔 보석을 몇 개 흘림
+  function faint(w, p) { p.stun = P.DIE_T; p.revive = 0; p.rescuer = 0; p.buf = 0; p.st.stuns++; dropGems(w, p); }
+  // 흘린 보석: 쓰러진 자리 양옆 바닥에 흩어짐. 멀쩡한 사람이 닿으면 다시 주움
+  function dropGems(w, p) {
+    const n = Math.min(P.GEM_DROP, Math.floor(w.bag)); if (n <= 0 || w.phase !== 'play') return;
+    const c = w.cave, out = [];
+    w.bag -= n;
+    for (let k = 0; k < n; k++) {
+      let x = p.x + (k - (n - 1) / 2) * 0.6;
+      const r0 = Math.floor(p.y - 0.5);
+      if (solid(c, Math.floor(x), r0)) x = p.x; // 벽 속이면 몸 자리에
+      const col = Math.floor(x); let y = r0;
+      while (y < c.h && y < r0 + 16 && !stand(c, col, y, -1)) y++;
+      const l = { id: w.looseId++, x, y, age: 0 };
+      w.loose.push(l); out.push([l.id, Math.round(x * 100) / 100, y]);
+    }
+    w.ev.push({ k: 'gemDrop', id: p.id, x: Math.round(p.x * 100) / 100, y: Math.round((p.y - 0.5) * 100) / 100, g: out });
+  }
   // 일으켜 줌. 산소가 떨어져 쓰러진 사람이면 일으킨 사람(q)이 자기 산소를 나눠 줌
   function wake(w, p, q) {
     p.stun = 0; p.revive = 0; p.rescuer = 0;
     let give = 0;
     if (p.o2 <= 0 && q) { give = q.o2 * P.O2_SHARE; q.o2 -= give; p.o2 = give; p.low = false; }
+    if (q) q.st.revives++;
     w.ev.push({ k: 'wake', id: p.id, by: q ? q.id : 0, o2: Math.round(give) });
   }
   // 사망: 줄에서 빠지고(앞뒤 사람을 바로 이음) 그 자리에 쓰러져 있음
@@ -695,7 +783,10 @@
       let hang = p.rdy < -1e-6;
       if (!hang && p.wasHang) { const s = supportRope(p); hang = !!s && s.u.y < 0 && limitOf(s.r) - Rope.length(s.r.g) < 0.05; }
       p.hang = hang;
-      if (hang) { p.fallFrom = p.y; p.coyote = 0; if (!p.wasHang && p.vyIn > 6) w.ev.push({ k: 'catch', id: p.id, v: Math.round(p.vyIn * 10) / 10 }); }
+      if (hang) {
+        p.fallFrom = p.y; p.coyote = 0;
+        if (!p.wasHang && p.vyIn > 6) { w.ev.push({ k: 'catch', id: p.id, v: Math.round(p.vyIn * 10) / 10 }); if (p.vyIn >= 9) p.st.falls++; } // (떨어지다 줄에 걸린 것도 '떨어진 횟수')
+      }
     }
     // 6) 꼭대기 모서리까지 왔으면 올라섬 (스틱 위로 타고 왔거나, 기절해서 끌려왔거나, 위에서 끌어당겨 막혔을 때)
     for (const p of ps) {
@@ -756,10 +847,118 @@
     }
   }
 
+  // ---------- 보석 · 낙석 · 승강기 (4단계) ----------
+  const mult = (w) => Math.max(1, w.cave.floor || 1); // 보석 값 배수: 1층 1배, 2층 2배, 3층 3배
+  // 캘 수 있는 사람: 멀쩡하고 폰이 붙어 있고, 땅에 섰거나 사다리를 잡음 (공중 · 줄에 매달림은 안 됨)
+  const canMine = (p) => !down(p) && !p.away && (p.ground || p.climb);
+  const reach = (p, g) => Math.abs(p.x - g.x) <= (g.big ? P.GEM_BIG_R : P.GEM_R) && g.y >= p.y - 1.5 && g.y <= p.y + 0.5;
+  // 보석 캐기: 작은 보석은 한 사람이 GEM_T, 큰 보석은 두 사람이 같이 GEM_BIG_T 동안 옆에 서 있으면 캠.
+  // 떠나면 캐던 것이 천천히 줄어듦. 캔 값은 같이 캔 사람들이 나눠 가짐 (결과 화면의 '캔 보석')
+  function stepGems(w, h) {
+    for (const p of w.players) { p.mine = -1; p.mineAlone = false; }
+    for (let i = 0; i < w.gems.length; i++) {
+      const g = w.gems[i]; if (g.taken) continue;
+      const who = []; for (const p of w.players) if (canMine(p) && reach(p, g)) who.push(p);
+      const need = g.big ? 2 : 1; g.n = who.length;
+      for (const p of who) if (p.mine < 0) { p.mine = i; p.mineAlone = who.length < need; }
+      if (who.length < need) { g.prog = Math.max(0, g.prog - h * 0.5); continue; }
+      g.prog += h / (g.big ? P.GEM_BIG_T : P.GEM_T);
+      if (g.prog < 1) continue;
+      const v = g.big ? P.GEM_BIG : 1;
+      g.taken = true; g.prog = 0; w.bag += v; if (g.big) w.mined.big++; else w.mined.small++;
+      for (const p of who) { p.st.mined += v / who.length; p.mine = -1; }
+      w.ev.push({ k: 'gem', i, v, big: g.big ? 1 : 0, ids: who.map((p) => p.id) });
+    }
+    // 흘린 보석: 흩어지고(0.6초) 나서 멀쩡한 사람이 닿으면 다시 주움
+    for (let k = w.loose.length - 1; k >= 0; k--) {
+      const l = w.loose[k]; l.age += h; if (l.age < 0.6) continue;
+      for (const p of w.players) {
+        if (down(p) || p.away || Math.abs(p.x - l.x) > 0.55 || p.y < l.y - 1.3 || p.y > l.y + 0.4) continue;
+        w.bag += 1; w.loose.splice(k, 1);
+        w.ev.push({ k: 'pick', id: p.id, lid: l.id });
+        break;
+      }
+    }
+  }
+  // 낙석: 처음 움직이고 ROCK_START가 지난 뒤, 평균 ROCK_EVERY초마다 움직이는 탐험가 가까이의 낙석 자리('!')에서 하나.
+  // ROCK_WARN 동안 천장이 흔들리고 먼지가 떨어진 뒤 돌이 떨어짐. 맞으면 기절. 떨어지는 돌은 한 번에 하나.
+  // 두 사람 이상 쓰러져 있으면 새 낙석이 생기지 않음 (기획서 '완급 조절'의 한 줄을 먼저 넣음)
+  function stepRocks(w, h) {
+    const c = w.cave;
+    if (c.rockSpots.length && w.goT >= 0 && w.t - w.goT >= P.ROCK_START && !w.rocks.length && w.players.filter((p) => p.stun > 0).length < 2) {
+      w.rockT -= h;
+      if (w.rockT <= 0) w.rockT = spawnRock(w) ? P.ROCK_EVERY * (2 / 3 + w.rnd() * 2 / 3) : 1;
+    }
+    for (let k = w.rocks.length - 1; k >= 0; k--) {
+      const r = w.rocks[k]; r.t += h;
+      if (r.st === 0) { if (r.t >= P.ROCK_WARN) { r.st = 1; r.t = 0; w.ev.push({ k: 'rockFall', rid: r.id }); } continue; }
+      r.vy += P.ROCK_G * h; r.y = Math.min(r.land, r.y + r.vy * h);
+      for (const p of w.players) { // 몸 상자와 돌이 겹치면 맞음 (한 사람은 한 번만)
+        if (down(p) || r.hit.includes(p.id)) continue;
+        if (Math.abs(p.x - r.x) < P.ROCK_W / 2 + D.HW && r.y > p.y - D.HT && r.y - P.ROCK_W < p.y) {
+          r.hit.push(p.id); w.ev.push({ k: 'stun', id: p.id, rock: 1 }); faint(w, p); p.vx *= 0.3;
+        }
+      }
+      if (r.y >= r.land) { w.ev.push({ k: 'rockLand', rid: r.id, x: r.x, y: r.land, hit: r.hit.length }); w.rocks.splice(k, 1); }
+    }
+  }
+  function spawnRock(w) {
+    const c = w.cave, who = w.players.filter((p) => !down(p) && !p.away && !p.inLift && (p.ground || p.climb || p.hang));
+    if (!who.length) return false;
+    const p = who[Math.floor(w.rnd() * who.length)], L = c.lift;
+    const near = c.rockSpots.filter((s) => Math.abs(s.x - p.x) <= P.ROCK_NEAR && s.land >= p.y - 1.2 && s.land <= p.y + 1.2 && s.top < p.y - D.HT - 0.5 && !(L && s.x > L.x0 - 1 && s.x < L.x1 + 1));
+    if (!near.length) return false;
+    const s = near[Math.floor(w.rnd() * near.length)];
+    const r = { id: w.rockId++, x: s.x, y: s.top, land: s.land, st: 0, t: 0, vy: 0, hit: [] };
+    w.rocks.push(r);
+    w.ev.push({ k: 'rockWarn', rid: r.id, x: r.x, y: s.top, land: s.land });
+    return true;
+  }
+  // 승강기: 멀쩡하든 쓰러졌든 살아 있는 사람(끊긴 폰은 빼고)이 모두 승강기 바닥에 있으면 LIFT_WAIT 뒤 내려감.
+  // 내려가면 이번 층에서 캔 보석이 수레에 실리고 (흘린 채 못 주운 보석은 두고 감), 사망한 사람도 같이 실려 가서 다음 층에서 살아남
+  function stepLift(w, h) {
+    const L = w.cave.lift; if (!L) return;
+    let need = 0, inn = 0;
+    for (const p of w.players) {
+      p.inLift = !p.dead && p.ground && Math.abs(p.y - L.y) < 0.01 && p.x >= L.x0 + 0.2 && p.x <= L.x1 - 0.2;
+      if (p.dead || p.away) continue;
+      need++; if (p.inLift) inn++;
+    }
+    if (inn !== w.liftIn) w.ev.push({ k: 'liftIn', n: inn, need });
+    w.liftIn = inn; w.liftNeed = need;
+    if (!need || inn < need) { w.liftWait = 0; return; }
+    w.liftWait += h;
+    if (w.liftWait < P.LIFT_WAIT) return;
+    w.phase = 'lift'; w.liftT = 0; w.carried = w.bag; w.cart += w.bag * mult(w); w.bag = 0; w.loose = []; w.rocks = [];
+    w.ev.push({ k: 'lift', gems: w.carried });
+  }
+  // 결과: 수레의 보석 · 남긴 기름 · 기절 횟수로 별 셋, 사람마다 센 것으로 칭호 셋
+  //   별: 보석 (그 층 보석 값의 STAR_GEMS 이상. 혼자면 큰 보석을 못 캐니 작은 보석만 셈), 기름 (OIL_LOW초 이상 남김), 기절 (탐험대 인원 수 이하)
+  //   칭호: 구조왕 (가장 많이 일으켜 줌), 보석왕 (가장 많이 캠), 낙하왕 (가장 많이 떨어짐). 같으면 같이 받음
+  function gemTotal(w) { let s = 0; for (const g of w.cave.gems) s += g.big ? P.GEM_BIG : 1; return s * mult(w); }
+  function makeResult(w, ok, lost, cartLost) {
+    const ps = w.players, total = gemTotal(w);
+    const gems = ok ? w.carried * mult(w) : 0, oil = ok ? Math.max(0, Math.floor(w.oil)) : 0, oilPts = ok ? Math.floor(oil / P.OIL_PTS) : 0;
+    const stuns = ps.reduce((s, p) => s + p.st.stuns, 0), deaths = ps.filter((p) => p.dead).length;
+    const can = ps.length >= 2 ? total : w.cave.gems.filter((g) => !g.big).length * mult(w), goal = Math.ceil(can * P.STAR_GEMS - 1e-9);
+    const stars = ok ? [gems >= goal, oil >= P.OIL_LOW, stuns <= ps.length] : [false, false, false];
+    const titles = [];
+    for (const [k, key] of [['rescue', 'revives'], ['miner', 'mined'], ['faller', 'falls']]) {
+      let best = 0; for (const p of ps) best = Math.max(best, p.st[key]);
+      if (best > 0.001) titles.push({ k, n: Math.round(best * 10) / 10, ids: ps.filter((p) => Math.abs(p.st[key] - best) < 1e-6).map((p) => p.id) });
+    }
+    return { ok, floor: w.cave.floor || 1, name: w.cave.name, mult: mult(w), gems, small: w.mined.small, big: w.mined.big, total,
+      goal, lost: lost || 0, cartLost: cartLost || 0, cart: w.cart, oil, oilPts, score: w.cart + oilPts, stuns, deaths, n: ps.length, stars, starN: stars.filter(Boolean).length, titles,
+      players: ps.map((p) => ({ id: p.id, mined: Math.round(p.st.mined * 10) / 10, revives: p.st.revives, falls: p.st.falls, stuns: p.st.stuns, dead: p.dead ? 1 : 0 })) };
+  }
+
   // ---------- 한 번 계산 ----------
   function step(w) {
     const h = P.H, c = w.cave;
     w.t += h;
+    // 승강기가 내려가는 중: 모두 멈춰 있고(산소 · 기름도 그대로), 다 내려가면 층을 마침
+    if (w.phase === 'lift') { w.liftT += h; if (w.liftT >= P.LIFT_T) { w.phase = 'done'; w.result = makeResult(w, true); w.ev.push({ k: 'floorDone' }); } return; }
+    if (w.phase !== 'play') return; // 층을 마쳤거나 실패: 서버가 결과를 보여 주고 다시 시작할 때까지 멈춤
     for (const p of w.players) { p.px = p.x; p.py = p.y; }
     for (const p of w.players) stepPlayer(w, p, h);
     if (w.rope && w.ropes.length) solveRopes(w, h);
@@ -778,14 +977,14 @@
       if (!p.go || down(p) || p.away || p.done) continue;
       p.o2 = Math.max(0, p.o2 - h);
       if (p.o2 <= P.O2_LOW && !p.low) { p.low = true; w.ev.push({ k: 'o2low', id: p.id }); }
-      if (p.o2 <= 0) { faint(w, p); p.vx *= 0.3; w.ev.push({ k: 'stun', id: p.id, o2: 1 }); }
+      if (p.o2 <= 0) { w.ev.push({ k: 'stun', id: p.id, o2: 1 }); faint(w, p); p.vx *= 0.3; }
     }
-    // 산소통: 닿으면 가져감. 산소가 거의 가득 찬 사람(통의 1/4도 안 빔)은 동료 몫으로 남겨 둠
+    // 산소통: 닿으면 가져감. 산소가 절반(O2_PICK) 넘게 남은 사람은 그냥 지나감 (줄 앞사람이 다 가져가지 않게 뒤에 오는 동료 몫으로)
     for (let i = 0; i < w.tanks.length; i++) {
       const t = w.tanks[i];
       if (t.taken) { if (t.back > 0) { t.back -= h; if (t.back <= 0) { t.taken = false; w.ev.push({ k: 'tankBack', i }); } } continue; }
       for (const p of w.players) {
-        if (down(p) || P.O2_MAX - p.o2 < P.O2_TANK * 0.25 || Math.abs(p.x - t.x) > 0.6 || p.y < t.y - 1.3 || p.y > t.y + 0.4) continue;
+        if (down(p) || p.o2 > P.O2_MAX * P.O2_PICK || Math.abs(p.x - t.x) > 0.6 || p.y < t.y - 1.3 || p.y > t.y + 0.4) continue;
         const add = Math.min(P.O2_TANK, P.O2_MAX - p.o2);
         p.o2 += add; if (p.o2 > P.O2_LOW) p.low = false;
         t.taken = true; t.back = c.tankBack;
@@ -812,9 +1011,23 @@
         break;
       }
     }
-    // 모두 쓰러지거나 죽음: 실패 (한 번만 알림. 누가 처음 자리로 돌아가면 풀림)
-    if (w.players.length && w.players.every(down)) { if (!w.wiped) { w.wiped = true; w.ev.push({ k: 'wipe' }); } }
-    else w.wiped = false;
+    if (w.goT < 0 && w.players.some((p) => p.go)) w.goT = w.t;
+    stepGems(w, h);
+    stepRocks(w, h);
+    stepLift(w, h);
+    // 모두 쓰러지거나 죽음: 실패 (한 번만 알림)
+    //   승강기가 있는 층: 이번 층에서 캔 보석은 사라지고 수레의 보석도 절반을 잃음 → 서버가 결과를 보여 주고 다시 시작
+    //   연습 동굴: 누가 처음 자리로 돌아가면 풀림 (서버가 잠깐 뒤 모두 처음 자리로)
+    if (w.players.length && w.players.every(down)) {
+      if (!w.wiped) {
+        w.wiped = true; w.ev.push({ k: 'wipe' });
+        if (c.lift && w.phase === 'play') {
+          const lost = w.bag + w.loose.length, cartLost = Math.ceil(w.cart / 2); // (흘린 채 못 주운 보석도 잃음)
+          w.bag = 0; w.cart -= cartLost; w.loose = []; w.rocks = []; w.phase = 'fail';
+          w.result = makeResult(w, false, lost, cartLost); w.ev.push({ k: 'fail' });
+        }
+      }
+    } else w.wiped = false;
     // 도착 깃발
     for (const f of c.flags) for (const p of w.players) {
       if (p.done || !p.running || down(p)) continue;
@@ -827,11 +1040,13 @@
   }
 
   // 화면에 보낼 모습. 탐험가 한 명: [id, x, y, vx, vy, 상태, 사망까지 남은 시간(기절 중), 일으키기 0~1, 버티기 0~1, 남은 산소(초)]
-  // 상태(더한 값): 1 딛고 섬, 2 사다리, 4 기절, 8 오른쪽을 봄, 16 폰 끊김, 32 도착함, 64 줄에 매달림, 128 미끄러지는 중, 256 사망, 512 산소가 얼마 안 남음
+  // 상태(더한 값): 1 딛고 섬, 2 사다리, 4 기절, 8 오른쪽을 봄, 16 폰 끊김, 32 도착함, 64 줄에 매달림, 128 미끄러지는 중, 256 사망, 512 산소가 얼마 안 남음,
+  //               1024 승강기 안, 2048 보석을 캐는 중, 4096 큰 보석 옆에 혼자 (한 명 더 와야 캠)
   const r3 = (v) => Math.round(v * 1000) / 1000;
   function snapshot(w) {
     return w.players.map((p) => [p.id, r3(p.x), r3(p.y), r3(p.vx), r3(p.vy),
-      (p.ground ? 1 : 0) | (p.climb ? 2 : 0) | (p.stun > 0 ? 4 : 0) | (p.face > 0 ? 8 : 0) | (p.away ? 16 : 0) | (p.done ? 32 : 0) | (p.hang ? 64 : 0) | (p.slip ? 128 : 0) | (p.dead ? 256 : 0) | (p.low && !p.dead ? 512 : 0),
+      (p.ground ? 1 : 0) | (p.climb ? 2 : 0) | (p.stun > 0 ? 4 : 0) | (p.face > 0 ? 8 : 0) | (p.away ? 16 : 0) | (p.done ? 32 : 0) | (p.hang ? 64 : 0) | (p.slip ? 128 : 0) | (p.dead ? 256 : 0) | (p.low && !p.dead ? 512 : 0)
+        | (p.inLift ? 1024 : 0) | (p.mine >= 0 && !p.mineAlone ? 2048 : 0) | (p.mine >= 0 && p.mineAlone ? 4096 : 0),
       p.stun > 0 ? Math.round(p.stun * 10) / 10 : 0, p.stun > 0 ? Math.round(p.revive / P.REVIVE * 100) / 100 : 0,
       p.slip ? 1 : Math.round(Math.min(1, p.strain / P.SLIP_T) * 100) / 100, Math.round(p.o2 * 10) / 10]);
   }
@@ -839,6 +1054,13 @@
   function takenMask(list) { let m = 0; for (let i = 0; i < list.length && i < 30; i++) if (list[i].taken) m |= 1 << i; return m; }
   function tankMask(w) { return takenMask(w.tanks); }
   function jarMask(w) { return takenMask(w.jars); }
+  // 보석은 많아서 30개씩 끊어 여러 수로: [0~29번, 30~59번, ...]
+  function gemMask(w) { const out = []; for (let i = 0; i < w.gems.length; i += 30) { let m = 0; for (let k = 0; k < 30 && i + k < w.gems.length; k++) if (w.gems[i + k].taken) m |= 1 << k; out.push(m); } return out; }
+  // 캐는 중인 보석: [번호, 0~100, 옆에 선 사람 수]
+  function gemProg(w) { const out = []; for (let i = 0; i < w.gems.length; i++) { const g = w.gems[i]; if (!g.taken && (g.prog > 0 || g.n > 0)) out.push([i, Math.round(g.prog * 100), g.n]); } return out; }
+  // 흘린 보석: [번호, x, y]. 낙석: [번호, x, y(돌 아랫면), 0 예고 · 1 떨어지는 중, 닿는 높이]
+  function looseSnap(w) { return w.loose.map((l) => [l.id, r3(l.x), l.y]); }
+  function rockSnap(w) { return w.rocks.map((r) => [r.id, r.x, r3(r.y), r.st, r.land]); }
   // 밧줄 모습. 줄 하나: [앞사람 id, 뒷사람 id, 남는 길이(m, 0이면 팽팽), 무게가 걸림(0/1), 걸린 모서리 x, y, ...]
   function ropeSnap(w) {
     return w.ropes.map((r) => {
@@ -848,5 +1070,6 @@
     });
   }
 
-  return { P, D, DEFAULTS, TUNE, T, tune, tuneReset, jumpInfo, parseCave, tileAt, solid, thin, stand, fits, support, createWorld, addPlayer, removePlayer, getPlayer, respawn, place, moveTo, setInput, pressJump, step, snapshot, ropeSnap, tankMask, jarMask, resetTanks, resetFloor, lampR, limitOf, supportRope, waist };
+  return { P, D, DEFAULTS, TUNE, T, tune, tuneReset, jumpInfo, parseCave, tileAt, solid, thin, stand, fits, support, createWorld, addPlayer, removePlayer, getPlayer, respawn, place, moveTo, setInput, pressJump, step, snapshot, ropeSnap, tankMask, jarMask, resetTanks, resetFloor, resetRun, lampR, limitOf, supportRope, waist,
+    gemMask, gemProg, looseSnap, rockSnap, gemTotal, mult, reach };
 });

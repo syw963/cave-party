@@ -65,6 +65,41 @@
   #wipe.on { display: block; animation: in .25s; }
   #wipe b { display: block; font-size: 32px; font-weight: 900; color: var(--red); margin-bottom: 4px; }
   #wipe span { color: var(--dim); font-size: 16px; }
+  /* 결과 화면 (4단계): 층을 마치거나 실패하면 가운데에 */
+  #result { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(720px, 94vw); max-height: 94vh; overflow: hidden; padding: 20px 26px 16px; display: none; text-align: center; background: rgba(12,14,28,.94); border: 2px solid rgba(255,210,58,.35); }
+  #result.on { display: block; animation: pop .35s cubic-bezier(.2,1.4,.4,1); }
+  #result.fail { border-color: rgba(255,77,94,.45); }
+  @keyframes pop { from { transform: translate(-50%, -50%) scale(.7); opacity: 0; } }
+  #rFloor { font-size: 15px; font-weight: 700; color: var(--dim); }
+  #rTitle { display: block; font-size: 40px; font-weight: 900; color: var(--gold); margin: 2px 0 2px; letter-spacing: .5px; }
+  #result.fail #rTitle { color: var(--red); }
+  #rSub { font-size: 15px; color: var(--dim); min-height: 18px; }
+  #rMid { display: flex; align-items: center; justify-content: center; gap: 18px; margin: 10px 0 6px; }
+  #rCart { position: static; inset: auto; width: 300px; height: 150px; flex: none; }
+  #rNums { text-align: left; font-size: 17px; font-weight: 700; line-height: 1.75; color: var(--dim); min-width: 220px; }
+  #rNums b { color: #fff; font-size: 22px; font-variant-numeric: tabular-nums; }
+  #rNums .sc b { color: var(--gold); font-size: 34px; }
+  #rNums .hid { visibility: hidden; }
+  #rStars { display: flex; justify-content: center; gap: 22px; margin: 4px 0 10px; }
+  #rStars div { width: 150px; opacity: 0; transform: scale(.4); transition: opacity .2s, transform .35s cubic-bezier(.2,1.8,.4,1); }
+  #rStars div.on { opacity: 1; transform: none; }
+  #rStars svg { width: 64px; height: 64px; display: block; margin: 0 auto 2px; }
+  #rStars span { font-size: 13px; color: var(--dim); font-weight: 700; }
+  #rStars div.got span { color: #fff; }
+  #rTitles { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; min-height: 40px; margin-bottom: 8px; }
+  #rTitles div { padding: 6px 14px 7px; border-radius: 999px; background: rgba(255,255,255,.08); font-size: 15px; font-weight: 800; animation: pop2 .3s cubic-bezier(.2,1.6,.4,1); }
+  #rTitles small { color: var(--dim); font-weight: 700; margin-left: 4px; }
+  #rTitles em { font-style: normal; color: var(--gold); margin-right: 6px; }
+  @keyframes pop2 { from { transform: scale(.5); opacity: 0; } }
+  #rTable { width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 10px; opacity: 0; transition: opacity .4s; }
+  #rTable.on { opacity: 1; }
+  #rTable th { color: var(--dim); font-weight: 700; padding: 3px 6px; font-size: 12.5px; }
+  #rTable td { padding: 4px 6px; border-top: 1px solid rgba(255,255,255,.08); font-variant-numeric: tabular-nums; }
+  #rTable td:first-child { text-align: left; font-weight: 800; white-space: nowrap; }
+  #rTable i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+  #rFoot { display: flex; align-items: center; justify-content: center; gap: 14px; }
+  #againBtn { padding: 10px 26px; font-size: 17px; font-weight: 800; background: #3d7dff; }
+  #rAgain { color: var(--dim); font-size: 14px; }
 </style>
 </head>
 <body>
@@ -72,7 +107,7 @@
 <canvas id="dk"></canvas>
 <canvas id="ui"></canvas>
 
-<div class="panel" id="title">동굴 <span>탐험대</span><small id="stage">3단계 · 빛과 기름</small></div>
+<div class="panel" id="title">동굴 <span>탐험대</span><small id="stage">4단계</small></div>
 <div class="panel" id="side">
   <img id="qr" alt="QR" src="/qr.svg">
   <div id="url"></div>
@@ -81,7 +116,7 @@
   <div class="row">시범 봇 <span class="sp"></span><button class="step" id="botm">−</button><b id="botn">0</b><button class="step" id="botp">+</button></div>
   <div class="btns"><button id="kbBtn">키보드로 참가</button><button id="resetBtn">모두 처음 자리로</button></div>
   <div class="btns"><button id="tuneBtn">조작감 조절</button><button id="muteBtn">소리 끄기</button></div>
-  <p id="hint">폰으로 QR을 찍고 들어오세요 (<b>최대 4명</b>). 사람마다 큰 화면을 나눠 자기 화면을 보여 줘요. <b>키보드로 참가</b>를 누르면 이 화면에서 <b>방향키 + 스페이스</b>로도 해 볼 수 있어요. 소리는 화면을 한 번 누르면 켜져요. 이 안내판은 <b>H</b>로 접어요. <b>L</b>은 불을 다 켠 것처럼 동굴 전체를 보여 줘요 (시험용). <b>G</b>를 켜고 동굴을 누르면 키보드 탐험가가 그 자리로 가요 (밧줄 동굴에서는 탐험대 전체가).</p>
+  <p id="hint">폰으로 QR을 찍고 들어오세요 (<b>최대 4명</b>). 사람마다 큰 화면을 나눠 자기 화면을 보여 줘요. <b>키보드로 참가</b>를 누르면 이 화면에서 <b>방향키 + 스페이스</b>로도 해 볼 수 있어요. 소리는 화면을 한 번 누르면 켜져요. 이 안내판은 <b>H</b>로 접어요. <b>L</b>은 불을 다 켠 것처럼 동굴 전체를 보여 줘요 (시험용). <b>G</b>를 켜고 동굴을 누르면 키보드 탐험가가 그 자리로 가요 (밧줄 동굴 · 1층에서는 탐험대 전체가). 1층은 보석을 캐며 내려가 모두 승강기에 타면 끝나요.</p>
 </div>
 <button id="sideBtn">안내판 펴기 (H)</button>
 <div class="panel" id="tune">
@@ -94,6 +129,15 @@
 <div class="panel" id="load">동굴을 그리는 중…</div>
 <div class="panel" id="join"><img alt="QR" src="/qr.svg"><div>폰으로 찍고 들어와요<small id="url2"></small></div></div>
 <div class="panel" id="wipe"><b>탐험대가 모두 쓰러졌어요</b><span>곧 모두 처음 자리로 돌아가요</span></div>
+<div class="panel" id="result">
+  <div id="rFloor"></div><b id="rTitle"></b><div id="rSub"></div>
+  <div id="rMid"><canvas id="rCart"></canvas><div id="rNums"></div></div>
+  <div id="rStars"></div>
+  <div id="rTitles"></div>
+  <table id="rTable"></table>
+  <div id="rFoot"><button id="againBtn">다시 하기</button><span id="rAgain"></span></div>
+</div>
+
 
 <script src="/hub.js"></script>
 <script src="/rope.js"></script>
@@ -144,7 +188,7 @@ function onFrame(m) {
   if (frames.length && (m.T < frames[frames.length - 1].T || d - clockOff > 400)) { frames.length = 0; clockOff = d; } // 서버가 다시 켜졌거나 한참 멈췄다 옴
   clockOff = Math.min(clockOff + 0.02, d);
   const map = new Map(); for (const a of m.p) map.set(a[0], a);
-  frames.push({ T: m.T, p: map, r: m.r, k: m.k, j: m.j, o: m.o, w: m.w }); if (frames.length > 90) frames.shift();
+  frames.push({ T: m.T, p: map, r: m.r, k: m.k, j: m.j, o: m.o, w: m.w, g: m.g, gp: m.gp, lg: m.lg, rk: m.rk, ph: m.ph, bag: m.bag, cart: m.cart, li: m.li }); if (frames.length > 90) frames.shift();
 }
 let ropesNow = null, tanksNow = 0, wipedNow = false; // 지금 그릴 밧줄 · 가져간 산소통 · 모두 쓰러짐 (sample이 고름)
 function sample(now) {
@@ -164,6 +208,15 @@ function sample(now) {
     out.push({ id, x, y, vx: n[3], vy: n[4], fl: n[5], stun: n[6], rev: n[7], strain: n[8] || 0, o2: n[9] || 0 });
   }
   const N = k > 0.5 ? B : A; ropesNow = N.r; tanksNow = N.k || 0; jarsNow = N.j || 0; wipedNow = !!N.w;
+  // 4단계: 보석 · 흘린 보석 · 낙석(높이는 사이를 메움) · 승강기
+  gemsNow = N.g || []; gpNow = new Map(); if (N.gp) for (const e of N.gp) gpNow.set(e[0], e);
+  looseNow = N.lg || []; phaseNow = N.ph || 0; bagNow = N.bag || 0; cartNow = N.cart || 0; liftNow = N.li || [0, 0, 0, 0];
+  rocksNow = [];
+  for (const rb of B.rk || []) {
+    const ra = (A.rk || []).find((q) => q[0] === rb[0]) || rb;
+    let info = rockSeen.get(rb[0]); if (!info) { info = { t0: now / 1000, top: ra[3] === 0 ? ra[2] : rb[2] }; rockSeen.set(rb[0], info); }
+    rocksNow.push({ id: rb[0], x: rb[1], y: ra[2] + (rb[2] - ra[2]) * k, st: rb[3], land: rb[4], top: info.top });
+  }
   oilNow = A.o == null ? S.P.OIL_MAX : B.o == null ? A.o : A.o + (B.o - A.o) * k;
   return out;
 }
@@ -191,7 +244,8 @@ $('plist').addEventListener('click', (e) => { const id = e.target && e.target.da
 
 // 조작감 조절: 값마다 막대 하나. 바꾸면 서버의 계산에 바로 먹힘
 const TUNE_NAMES = { WALK: ['걷는 속도', 'm/s'], JUMP_H: ['점프 높이', 'm'], JUMP_T: ['올라가는 시간', '초'], FALL_G: ['떨어지는 세기', ''], COYOTE: ['늦게 눌러도 뜀', '초'], BUFFER: ['미리 눌러도 뜀', '초'], LEDGE: ['턱 올려 주기', 'm'], AIR_ACC: ['공중에서 방향', ''], CLIMB: ['사다리 속도', 'm/s'], ROPE_LEN: ['줄 길이', 'm'], HOLD: ['한 명이 버티는 수', '명'], HAUL: ['끌어올리는 속도', '배'], SWING: ['매달려 흔들기', ''],
-  STUN_FALL: ['기절하는 높이', 'm'], DIE_T: ['사망까지', '초'], O2_MAX: ['산소', '초'], O2_TANK: ['산소통 하나', '초'], OIL_MAX: ['등불 기름', '초'], OIL_JAR: ['기름 항아리 하나', '초'], LAMP_MAX: ['등불 (기름 가득)', 'm'], LAMP_MIN: ['등불 (기름 바닥)', 'm'] };
+  STUN_FALL: ['기절하는 높이', 'm'], DIE_T: ['사망까지', '초'], O2_MAX: ['산소', '초'], O2_TANK: ['산소통 하나', '초'], OIL_MAX: ['등불 기름', '초'], OIL_JAR: ['기름 항아리 하나', '초'], LAMP_MAX: ['등불 (기름 가득)', 'm'], LAMP_MIN: ['등불 (기름 바닥)', 'm'],
+  GEM_T: ['보석 캐는 시간', '초'], GEM_BIG_T: ['큰 보석 (둘이)', '초'], ROCK_EVERY: ['낙석 간격 (평균)', '초'], ROCK_WARN: ['낙석 예고', '초'] };
 function buildTune() {
   $('tuneRows').innerHTML = Object.keys(tuneRange).map((k) => { const [a, b, st] = tuneRange[k], nm = TUNE_NAMES[k] || [k, '']; return `<label class="t" data-k="${k}"><span>${nm[0]}</span><input type="range" min="${a}" max="${b}" step="${st}"><b></b></label>`; }).join('');
   for (const el of $('tuneRows').querySelectorAll('input')) el.oninput = () => send({ t: 'tune', k: el.parentNode.dataset.k, v: Number(el.value) });
@@ -225,12 +279,14 @@ function connect() {
     let m; try { m = JSON.parse(ev.data); } catch { return; }
     if (m.t === 'f') return onFrame(m);
     if (m.t === 'ev') return onEvents(m.e);
+    if (m.t === 'result') return showResult(m);
     if (m.t === 'cave') {
       cave = S.parseCave(m.cave); tuneRange = m.tuneRange; tuneDef = m.tuneDef; caveList = m.caves; caveName = m.cave.name || '';
-      $('stage').textContent = `3단계 · ${caveName}`;
-      frames.length = 0; actors.clear(); parts.length = 0; ropesNow = null;
+      $('stage').textContent = `4단계 · ${caveName}`;
+      frames.length = 0; actors.clear(); parts.length = 0; ropesNow = null; floats.length = 0; looseFx.clear(); rockSeen.clear();
       art = createCaveArt(cave, S, artQ()); buildTune(); paintTune(); paintCaves();
-      cams.clear(); miniMap = null; lightSetup();
+      cams.clear(); miniMap = null; lightSetup(); liftSetup();
+      $('wipe').querySelector('span').textContent = cave.lift ? '이 층은 실패예요. 곧 결과가 나와요' : '곧 모두 처음 자리로 돌아가요';
       return;
     }
     if (m.t === 'state') {
@@ -299,7 +355,7 @@ function onEvents(list) {
     const a = actors.get(e.id), p = people.get(e.id);
     if (e.k === 'jump') { if (a) { puff(a.x, a.y, 4, 1.6, 0.5); a.squash = -0.7; } sfx.jump(); }
     else if (e.k === 'land') { if (a) { const k = Math.min(1, e.v / 16); if (e.v > 3) puff(a.x, a.y, 3 + Math.round(k * 7), 2 + k * 3, 0.4 + k); a.squash = Math.max(a.squash, 0.25 + k * 0.6); } if (e.v > 2) sfx.land(e.v); }
-    else if (e.k === 'stun') { if (a) { puff(a.x, a.y, 12, 5, 1.4); sparks(a.x, a.y - 0.6, 7); a.squash = 0.9; } shake = Math.max(shake, 0.22); sfx.stun(); feed(e.o2 ? `${tag(e.id)} 숨이 막혀 쓰러짐 (산소가 떨어짐)` : `${tag(e.id)} 기절 (${e.drop}m에서 떨어짐)`); }
+    else if (e.k === 'stun') { if (a) { puff(a.x, a.y, 12, 5, 1.4); sparks(a.x, a.y - 0.6, 7); a.squash = 0.9; } shake = Math.max(shake, 0.22); sfx.stun(); feed(e.o2 ? `${tag(e.id)} 숨이 막혀 쓰러짐 (산소가 떨어짐)` : e.rock ? `${tag(e.id)} 떨어진 돌에 맞아 기절` : `${tag(e.id)} 기절 (${e.drop}m에서 떨어짐)`); }
     else if (e.k === 'wake') { if (a) sparks(a.x, a.y - 0.5, 6, '#bff6ff', 2); sfx.wake(); if (e.by) { const pb = people.get(e.by), pi = people.get(e.id); feed(`<b style="color:${pb ? pb.color : '#fff'}">${esc(jo(pb ? pb.name : '?', '이', '가'))}</b> <b style="color:${pi ? pi.color : '#fff'}">${esc(jo(pi ? pi.name : '?', '을', '를'))}</b> 일으킴${e.o2 ? ` (산소 ${e.o2}초 나눠 줌)` : ''}`); } }
     else if (e.k === 'die') { if (a) { parts.push({ k: 'soul', x: a.x, y: a.y - 0.8, vx: 0, vy: -0.6, g: 0, life: 0, max: 2.2, r0: 0.2, col: '#eef4ff', rot: 0 }); puff(a.x, a.y, 10, 2, 0.8, '200,205,220'); } sfx.die(); feed(`${tag(e.id)} 사망… 동료가 제때 오지 못했어요`); }
     else if (e.k === 'wipe') { shake = Math.max(shake, 0.4); sfx.wipe(); }
@@ -310,7 +366,24 @@ function onEvents(list) {
     else if (e.k === 'jarBack') { const jr = cave.jars[e.i]; if (jr) puff(jr.x, jr.y - 0.2, 6, 1.2, 0.6, '255,210,150'); }
     else if (e.k === 'oilLow') { sfx.oilLow(); feed(`등불 기름이 ${Math.round(S.P.OIL_LOW)}초 남았어요. 기름 항아리를 찾아요`); }
     else if (e.k === 'oilOut') { sfx.oilOut(); shake = Math.max(shake, 0.12); feed('기름이 바닥났어요! 등불이 가장 작아졌어요'); }
-    else if (e.k === 'reset') { if (explored) { explored.fill(0); exploredDirty = true; } }
+    else if (e.k === 'reset') { if (explored) { explored.fill(0); exploredDirty = true; } floats.length = 0; looseFx.clear(); rockSeen.clear(); }
+    else if (e.k === 'gem') { // 보석을 캠: 반짝이 + '+1' (큰 보석은 크게)
+      const g = cave.gems[e.i], T = performance.now() / 1000; if (!g) continue;
+      sparks(g.x, g.y, e.big ? 26 : 10, e.big ? '#ffe46b' : GEM_PAL[e.i % 4][0], e.big ? 5.5 : 3);
+      if (e.big) { for (const c of ['#ff4d6d', '#3ee08a', '#ff7ce6']) sparks(g.x, g.y, 6, c, 4.5); shake = Math.max(shake, 0.12); }
+      floats.push({ x: g.x, y: g.y - 0.35, txt: '+' + e.v, col: e.big ? '#ffe46b' : GEM_PAL[e.i % 4][1], t0: T });
+      if (e.big) { sfx.gemBig(); feed(`${e.ids.map(tag).join(' · ')} 같이 큰 보석을 캤어요 +${e.v}`); } else sfx.gem();
+    }
+    else if (e.k === 'gemDrop') { const T = performance.now() / 1000; for (const q of e.g) looseFx.set(q[0], { x0: e.x, y0: e.y, t0: T }); sfx.gemDrop(); feed(`${tag(e.id)} 보석 ${e.g.length}개를 흘렸어요! 다시 주워요`); }
+    else if (e.k === 'pick') { if (a) { sparks(a.x, a.y - 0.4, 6, '#fff3c4', 2.5); floats.push({ x: a.x, y: a.y - 1.2, txt: '+1', col: '#fff3c4', t0: performance.now() / 1000 }); } sfx.pick(); }
+    else if (e.k === 'rockWarn') { rockSeen.set(e.rid, { t0: performance.now() / 1000, top: e.y }); sfx.rumble(); puff(e.x, e.y + 0.1, 6, 1.6, 0.1, '150,130,112'); }
+    else if (e.k === 'rockLand') {
+      puff(e.x, e.y, 14, 4.5, 1.3, '160,140,120');
+      for (let i = 0; i < 9; i++) parts.push({ k: 'grit', x: e.x + (Math.random() - 0.5) * 0.6, y: e.y - 0.1, vx: (Math.random() - 0.5) * 6, vy: -2 - Math.random() * 3.5, g: 16, life: 0, max: 0.6 + Math.random() * 0.3, r0: 0.04 + Math.random() * 0.05, col: '#7a6656', rot: 0 });
+      shake = Math.max(shake, 0.16); sfx.crash();
+    }
+    else if (e.k === 'liftIn') { if (e.n > 0 && phaseNow === 0) sfx.liftIn(); }
+    else if (e.k === 'lift') { sfx.lift(); feed(`모두 탔어요! 보석 ${e.gems}개를 싣고 승강기가 내려가요`); }
     else if (e.k === 'flag') { if (a) { for (const c of ['#ffe066', '#ff7ccb', '#62dd6c', '#5b9bff']) sparks(a.x, a.y - 0.6, 6, c, 4.5); } sfx.flag(); feed(`${tag(e.id)} 도착! ${e.t.toFixed(2)}초`); }
     else if (e.k === 'ledge') { if (a) { puff(a.x, a.y, 3, 1.5, 0.6); a.squash = 0.35; } sfx.ledge(); }
     else if (e.k === 'bump') { if (a) { parts.push({ k: 'star', x: a.x, y: a.y - 0.95, vx: 0, vy: -0.5, g: 3, life: 0, max: 0.3, r0: 0.07, col: '#fff', rot: 0 }); a.squash = Math.max(a.squash, 0.3); } sfx.bump(); }
@@ -394,6 +467,8 @@ function drawMini(rect, order) {
   for (const f of cave.flags) { if (!seenTile(Math.floor(f.x), Math.floor(f.y - 0.5))) continue; ctx.fillStyle = '#ffd23a'; ctx.fillRect(f.x - 0.1, f.y - 1.6, 0.2, 1.6); ctx.beginPath(); ctx.moveTo(f.x + 0.1, f.y - 1.6); ctx.lineTo(f.x + 1, f.y - 1.3); ctx.lineTo(f.x + 0.1, f.y - 1); ctx.fill(); }
   for (let i = 0; i < cave.jars.length; i++) if (!(jarsNow & (1 << i)) && seenTile(Math.floor(cave.jars[i].x), Math.floor(cave.jars[i].y - 0.5))) { ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(cave.jars[i].x, cave.jars[i].y - 0.4, 0.35, 0, 7); ctx.fill(); }
   for (let i = 0; i < cave.tanks.length; i++) if (!(tanksNow & (1 << i)) && seenTile(Math.floor(cave.tanks[i].x), Math.floor(cave.tanks[i].y - 0.5))) { ctx.fillStyle = '#8fe3ff'; ctx.beginPath(); ctx.arc(cave.tanks[i].x, cave.tanks[i].y - 0.4, 0.35, 0, 7); ctx.fill(); }
+  for (let i = 0; i < cave.gems.length; i++) { const gm = cave.gems[i]; if (gemTaken(i) || !seenNear(Math.floor(gm.x), Math.floor(gm.y))) continue; ctx.fillStyle = gm.big ? '#ffe46b' : GEM_PAL[i % 4][0]; const r = gm.big ? 0.55 : 0.35; ctx.beginPath(); ctx.moveTo(gm.x, gm.y - r); ctx.lineTo(gm.x + r, gm.y); ctx.lineTo(gm.x, gm.y + r); ctx.lineTo(gm.x - r, gm.y); ctx.fill(); }
+  if (cave.lift) { const L = cave.lift; ctx.strokeStyle = '#5dff8a'; ctx.lineWidth = 0.3; ctx.strokeRect(L.x0, L.y - 2.5, L.x1 - L.x0, 2.5); } // 승강기 (안 가 봤어도 목표로 보여 줌)
   if (ropesNow) for (const r of ropesNow) {
     const A = actors.get(r[0]), B = actors.get(r[1]); if (!A || !B) continue;
     ctx.strokeStyle = '#d9a35f'; ctx.lineWidth = 0.18; ctx.beginPath(); ctx.moveTo(A.x, A.y - 0.45); for (let i = 4; i + 1 < r.length; i += 2) ctx.lineTo(r[i], r[i + 1]); ctx.lineTo(B.x, B.y - 0.45); ctx.stroke();
@@ -466,6 +541,7 @@ function drawParts() {
       ctx.fillStyle = '#2a2f45'; for (const ex of [-0.07, 0.07]) { ctx.beginPath(); ctx.ellipse(x + ex, p.y, 0.028, 0.04, 0, 0, 7); ctx.fill(); }
       ctx.globalAlpha = 1;
     }
+    else if (p.k === 'grit') { ctx.globalAlpha = 1 - k * k; ctx.fillStyle = p.col; ctx.fillRect(p.x - p.r0, p.y - p.r0, p.r0 * 2, p.r0 * 2); ctx.globalAlpha = 1; } // 돌 부스러기
     else { ctx.globalAlpha = 1 - k * k; star(ctx, p.x, p.y, p.r0 * (1 - k * 0.4), p.col); ctx.globalAlpha = 1; }
   }
 }
@@ -540,14 +616,14 @@ function viewHud(view, t, split) {
   x += barW + fs * 0.5;
   ctx.fillStyle = low ? '#ff8a95' : '#fff'; ctx.fillText(o2t, x, yc + fs * 0.04); x += wT + gap;
   ctx.fillStyle = 'rgba(255,255,255,.68)'; ctx.fillText(depth, x, yc + fs * 0.04);
-  // 쓰러짐 · 사망 알림
-  if (!out && !dead) return;
+  // 쓰러짐 · 사망 알림 (층이 끝나 결과를 보여 주는 중이면 안 띄움)
+  if ((!out && !dead) || res || phaseNow >= 2) return;
   if (dead) { ctx.fillStyle = 'rgba(14,16,26,.42)'; ctx.fillRect(0, 0, r.w, r.h); }
   else { const g = ctx.createRadialGradient(r.w / 2, r.h / 2, r.h * 0.2, r.w / 2, r.h / 2, r.h * 0.8); g.addColorStop(0, 'rgba(255,40,60,0)'); g.addColorStop(1, 'rgba(255,40,60,.32)'); ctx.fillStyle = g; ctx.fillRect(0, 0, r.w, r.h); }
   const big = Math.round(fs * 2), cy = r.h - big * 2.1;
   const l1 = dead ? '사망' : a.rev > 0 ? '일으켜 주는 중…' : `기절! ${Math.ceil(a.stun)}초`;
   const watch = cams.get(view.id) && cams.get(view.id).watch, wp = watch != null ? people.get(watch) : null;
-  const l2 = dead ? (wp ? `${jo(wp.name, '을', '를')} 따라 구경하는 중 · ` : '') + (state && state.rope ? '모두 처음 자리로 돌아가면 다시 살아나요' : '처음 자리로를 누르면 다시 살아나요')
+  const l2 = dead ? (wp ? `${jo(wp.name, '을', '를')} 따라 구경하는 중 · ` : '') + (cave.lift ? '동료들이 승강기를 타면 다음 층에서 다시 살아나요' : state && state.rope ? '모두 처음 자리로 돌아가면 다시 살아나요' : '처음 자리로를 누르면 다시 살아나요')
     : '동료가 옆에 2초 서 있으면 일어나요. 시간 안에 못 오면 사망';
   ctx.textAlign = 'center';
   ctx.font = `900 ${big}px system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`; const w1 = ctx.measureText(l1).width;
@@ -571,7 +647,7 @@ function drawView(view, order, t, split) {
   ctx.lineJoin = 'round';
   drawDrips(view, t); drawGlints(view, t);
   for (const f of cave.flags) drawFlag(f, t);
-  drawTanks(t); drawJars(t);
+  drawTanks(t); drawJars(t); drawLift(t); drawGems(t); drawLoose(t);
   drawRopes(t);
   for (const a of order) {
     const p = people.get(a.id) || { color: '#888888', name: '?' };
@@ -580,6 +656,7 @@ function drawView(view, order, t, split) {
     drawExplorer(ctx, { color: p.color, face: a.face, mode: a.mode, phase: a.phase, vx: a.vx, vy: a.vy, squash: a.squash, blink: a.blink, t: t + a.id * 1.7, away: !!(a.fl & 16), strain: a.strain, pull: a.pull });
     ctx.restore();
   }
+  drawRocks(t);
   drawParts();
   if (lightOn) { drawMotes(view, t); drawDark(view); }
   dctx.setTransform(1, 0, 0, 1, 0, 0); dctx.drawImage(vignette, r.x * LQ, r.y * LQ, r.w * LQ, r.h * LQ); // 칸 가장자리를 어둡게 (어둠 판에 같이)
@@ -589,8 +666,10 @@ function drawView(view, order, t, split) {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
   if (debug) { ctx.setTransform(s, 0, 0, s, r.x - view.x * s, r.y - view.y * s); ctx.lineJoin = 'round'; drawDebug(view); }
   ctx.setTransform(1, 0, 0, 1, r.x, r.y);
+  drawRockUi(view, t); drawGemUi(view, t); drawLiftUi(view, t);
   const tags = []; // 이름표가 겹치면 위로 쌓음
   for (const a of order) { const p = people.get(a.id); if (p) { nameTag(a, p, view, tags); if (a.id !== view.id) edgeArrow(a, p, view); } }
+  drawFloats(view, t);
   viewHud(view, t, split);
   ctx.restore(); ctx = wctx;
 }
@@ -630,6 +709,12 @@ function frame(now) {
     a.blink = Math.max(0, a.blink - dt * 7);
   }
   for (const id of [...actors.keys()]) if (!seen.has(id)) actors.delete(id);
+  const drop = liftDrop(); if (drop) for (const a of actors.values()) if (a.fl & 1024) a.y += drop; // 승강기에 탄 사람은 같이 내려감
+  for (const r of rocksNow) if (r.st === 0 && Math.random() < dt * 30) parts.push({ k: 'grit', x: r.x + (Math.random() - 0.5) * 0.7, y: r.top + 0.05, vx: 0, vy: 0.5 + Math.random(), g: 12, life: 0, max: 0.55, r0: 0.025 + Math.random() * 0.03, col: '#8a7866', rot: 0 }); // 예고: 천장에서 부스러기
+  for (let i = floats.length - 1; i >= 0; i--) if (t - floats[i].t0 > 1.2) floats.splice(i, 1);
+  for (const [id, info] of rockSeen) if (t - info.t0 > 8) rockSeen.delete(id);
+  for (const [id, fx] of looseFx) if (t - fx.t0 > 2) looseFx.delete(id);
+  if (bagNow !== bagWas) { if (bagNow > bagWas) bagPulse = t; bagWas = bagNow; }
   stepParts(dt);
   shake *= Math.exp(-8 * dt);
   computeLamps(t); if (lightOn) updateExplored(t);
@@ -643,7 +728,7 @@ function frame(now) {
   }
   const humansN = state ? state.players.filter((p) => !p.bot).length : 0;
   $('join').classList.toggle('on', split && humansN < ((state && state.max) || 4) && $('side').classList.contains('hide'));
-  $('wipe').classList.toggle('on', wipedNow);
+  $('wipe').classList.toggle('on', wipedNow && !res);
   for (const id of [...cams.keys()]) if (!owners.includes(id)) cams.delete(id);
   const rank = (a) => (a.fl & 256 ? 0 : a.fl & 4 ? 1 : 2);
   const order = [...actors.values()].sort((a, b) => rank(a) - rank(b) || a.id - b.id); // 쓰러진 사람을 먼저(뒤에) 그림
@@ -655,7 +740,7 @@ function frame(now) {
     drawView(view, order, t, split);
   }
   if (n === 3) drawMini(rects[3], order);
-  ctx = uctx; oilHud(n, rects, t);
+  ctx = uctx; oilHud(n, rects, t); liftOverlay(t); stepResult(t);
   if (debug) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#9f9'; ctx.font = `${13 * DPR}px monospace`; ctx.textAlign = 'right'; ctx.textBaseline = 'top'; ctx.fillText(`${fps.toFixed(0)}fps  화면 ${n}칸 (1m=${scaleNow().toFixed(0)}px)  받은 장면 ${frames.length}  조각 ${art.total - art.left()}/${art.total} (1m=${art.Q}px)`, VW - 14 * DPR, VH - 22 * DPR); }
 }
 // ---------- 빛과 그림자 (3단계) ----------
@@ -714,6 +799,9 @@ function drawDark(view) {
   for (const e of glowsStatic) glow(e.x, e.y, e.r, e.a);
   for (let i = 0; i < cave.tanks.length; i++) if (!(tanksNow & (1 << i))) glow(cave.tanks[i].x, cave.tanks[i].y - 0.45, 1.3, 0.62);
   for (let i = 0; i < cave.jars.length; i++) if (!(jarsNow & (1 << i))) glow(cave.jars[i].x, cave.jars[i].y - 0.4, 1.3, 0.62);
+  for (let i = 0; i < cave.gems.length; i++) if (!gemTaken(i)) { const gm = cave.gems[i]; glow(gm.x, gm.y, gm.big ? 1.7 : 0.85, gm.big ? 0.6 : 0.42); } // 보석: 스스로 반짝여 멀리서도 보임
+  for (const l of looseNow) glow(l[1], l[2] - 0.2, 0.7, 0.5);
+  for (const r of rocksNow) glow(r.x, r.st === 0 ? r.top + 0.3 : r.y - 0.4, 1.0, 0.35); // 떨어지는 돌은 보이게
   // 등불 빛의 따뜻한 색: 밝힌 곳에 주황빛을 살짝 얹음 (어둠 판에 같이 칠해서 가벼움)
   g0.globalCompositeOperation = 'source-over';
   for (const l of lamps) {
@@ -753,7 +841,7 @@ function updateExplored(t) {
       }
   }
 }
-// 탐험대가 함께 쓰는 기름: 화면 가운데에 한 번만 (1명이면 위쪽 띠 아래, 2명이면 위쪽 가운데, 3~4명이면 한가운데)
+// 탐험대가 함께 쓰는 기름과 캔 보석: 화면 가운데에 한 번만 (1~2명이면 위쪽 띠 아래, 3~4명이면 한가운데)
 function oilHud(n, rects, t) {
   if (!actors.size) return;
   const fs = Math.round(16 * DPR), out = oilNow <= 0, low = !out && oilNow <= S.P.OIL_LOW, k = Math.max(0, Math.min(1, oilNow / S.P.OIL_MAX));
@@ -761,10 +849,10 @@ function oilHud(n, rects, t) {
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.font = `800 ${fs}px system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`; ctx.textBaseline = 'middle';
   const lab = '등불 기름', wL = ctx.measureText(lab).width, wT = ctx.measureText('기름 없음').width, barW = fs * 5.5;
-  const W = fs * 1.9 + wL + fs * 0.6 + barW + fs * 0.6 + wT + fs * 0.9, H = fs * 1.9;
+  const gemOn = cave.gems.length > 0, gemTxt = `보석 ${phaseNow === 1 || phaseNow === 2 ? cartNow : bagNow}`, wG = gemOn ? fs * 2.3 + ctx.measureText('보석 00').width : 0;
+  const W = fs * 1.9 + wL + fs * 0.6 + barW + fs * 0.6 + wT + fs * 0.9 + wG, H = fs * 1.9;
   let cy;
-  if (n <= 1) { const fsV = Math.round(Math.max(13, Math.min(18, rects[0].h / DPR / 28)) * DPR); cy = 10 * DPR + fsV * 1.9 + 8 * DPR + H / 2; }
-  else if (n === 2) cy = 10 * DPR + H / 2;
+  if (n <= 2) { const fsV = Math.round(Math.max(13, Math.min(18, rects[0].h / DPR / 28)) * DPR); cy = 10 * DPR + fsV * 1.9 + 8 * DPR + H / 2; } // (2명이면 두 칸 위쪽 띠 사이가 좁아서 그 아래로)
   else cy = VH / 2;
   const x0 = (VW - W) / 2, y0 = cy - H / 2, blink = (low || out) && Math.sin(t * 7) > 0;
   ctx.fillStyle = 'rgba(12,14,28,.92)'; ctx.beginPath(); ctx.roundRect(x0, y0, W, H, H / 2); ctx.fill();
@@ -780,6 +868,12 @@ function oilHud(n, rects, t) {
   if (k > 0) { ctx.fillStyle = low ? (blink ? '#ff4d5e' : '#ff8a5e') : '#ffb347'; ctx.beginPath(); ctx.roundRect(x, cy - fs * 0.32, Math.max(fs * 0.64, barW * Math.min(1, k)), fs * 0.64, fs * 0.32); ctx.fill(); }
   x += barW + fs * 0.6;
   ctx.fillStyle = out || low ? '#ff8a95' : '#fff'; ctx.fillText(txt, x, cy + fs * 0.04);
+  if (gemOn) { // 캔 보석 (탐험대 함께). 늘어나면 통 튐
+    x += wT + fs * 0.55; ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(x, cy - fs * 0.5, 2 * DPR, fs); x += fs * 0.95;
+    const pu = Math.max(0, 1 - (t - bagPulse) / 0.35), sc = 1 + pu * 0.45;
+    gemBody(ctx, x, cy, 0, fs * 0.95 * sc, fs * 0.9 * sc, GEM_PAL[1]);
+    ctx.fillStyle = pu > 0 ? '#ffe46b' : '#fff'; ctx.textAlign = 'left'; ctx.font = `800 ${fs}px system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`; ctx.fillText(gemTxt, x + fs * 0.75, cy + fs * 0.04);
+  }
   ctx.restore();
 }
 // 기름 항아리: 둥근 흙 항아리, 따뜻하게 빛남. 가져갔으면 안 보임
@@ -799,6 +893,273 @@ function drawJars(t) {
     ctx.fillStyle = '#ffd36b'; ctx.strokeStyle = '#11121d'; ctx.lineWidth = 0.02; // 기름 방울 표시
     ctx.beginPath(); ctx.moveTo(x, y - 0.24); ctx.quadraticCurveTo(x + 0.08, y - 0.13, x, y - 0.09); ctx.quadraticCurveTo(x - 0.08, y - 0.13, x, y - 0.24); ctx.fill(); ctx.stroke();
   }
+}
+
+// ---------- 보석 · 낙석 · 승강기 · 결과 (4단계) ----------
+// 보석: 벽에 박힌 보석 (작은 것 1, 큰 것 5). 옆에 서 있으면 둘레에 고리가 차오르며 캠. 큰 보석은 둘이 같이 서야 차오름.
+// 낙석: 천장에서 돌이 삐져나와 떨고 먼지가 떨어진 뒤(예고) 떨어짐. 떨어질 자리는 어둠 위 판(ui)에 빨갛게 표시해서 깜깜해도 보임.
+// 승강기: 층 끝. 모두 타면 등이 초록으로 바뀌고 내려감. 그다음 결과 화면.
+const GEM_PAL = [['#ff4d6d', '#ffd0d8', '#9e1230'], ['#ffbf3a', '#fff3c4', '#a46400'], ['#3ee08a', '#d2ffe6', '#0c7a44'], ['#ff7ce6', '#ffe0f8', '#a0228a']];
+const BIG_PAL = ['#ffe9a0', '#ffffff', '#ff9fd6'];
+const SIDE_ANG = { l: Math.PI / 2, r: -Math.PI / 2, d: 0, u: Math.PI, b: 0 }; // 박힌 쪽 → 보석 바깥쪽이 향하는 각도
+let gemsNow = [], gpNow = new Map(), looseNow = [], rocksNow = [], phaseNow = 0, bagNow = 0, cartNow = 0, liftNow = [0, 0, 0, 0];
+const looseFx = new Map();  // 흘린 보석 번호 → 흩어지는 모습 { x0, y0, t0 }
+const rockSeen = new Map(); // 낙석 번호 → { t0 처음 본 시각, top 천장 높이 }
+const floats = [];          // 떠오르는 '+1' 글자
+let bagPulse = 0, bagWas = 0, liftTop = 0;
+const gemTaken = (i) => !!(gemsNow[(i / 30) | 0] & (1 << (i % 30)));
+function gemShape(g, w, h) { g.beginPath(); g.moveTo(-w * 0.5, -h * 0.14); g.lineTo(-w * 0.28, -h * 0.5); g.lineTo(w * 0.28, -h * 0.5); g.lineTo(w * 0.5, -h * 0.14); g.lineTo(0, h * 0.5); g.closePath(); }
+// 보석 하나 (g는 그릴 판, m 단위든 px 단위든). ang: 보석 윗면이 향하는 쪽, pal: [가운데, 밝은 쪽, 어두운 쪽]
+function gemBody(g, x, y, ang, w, h, pal) {
+  g.save(); g.translate(x, y); g.rotate(ang);
+  gemShape(g, w, h);
+  const gr = g.createLinearGradient(-w * 0.5, -h * 0.5, w * 0.4, h * 0.5); gr.addColorStop(0, pal[1]); gr.addColorStop(0.42, pal[0]); gr.addColorStop(1, pal[2]);
+  g.fillStyle = gr; g.fill(); g.lineWidth = w * 0.08; g.strokeStyle = '#11121d'; g.stroke();
+  g.lineWidth = w * 0.04; g.strokeStyle = 'rgba(255,255,255,.5)'; // 깎은 면
+  g.beginPath(); g.moveTo(-w * 0.5, -h * 0.14); g.lineTo(w * 0.5, -h * 0.14); g.moveTo(-w * 0.28, -h * 0.5); g.lineTo(-w * 0.12, -h * 0.14); g.lineTo(0, h * 0.5); g.lineTo(w * 0.12, -h * 0.14); g.lineTo(w * 0.28, -h * 0.5); g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.8)'; g.beginPath(); g.moveTo(-w * 0.32, -h * 0.18); g.lineTo(-w * 0.2, -h * 0.44); g.lineTo(-w * 0.08, -h * 0.18); g.closePath(); g.fill();
+  g.restore();
+}
+function drawGems(t) {
+  for (let i = 0; i < cave.gems.length; i++) {
+    if (gemTaken(i)) continue;
+    const g = cave.gems[i], ang = SIDE_ANG[g.side] || 0, ox = Math.sin(ang), oy = -Math.cos(ang), tx = Math.cos(ang), ty = Math.sin(ang); // 바깥쪽 · 옆쪽
+    const gp = gpNow.get(i), shk = gp && gp[1] > 0 ? Math.sin(t * 55 + i) * 0.02 * (0.4 + gp[1] / 100) : 0; // 캐는 중이면 떨림
+    const x = g.x + shk, y = g.y;
+    ctx.fillStyle = 'rgba(6,6,12,.55)'; ctx.beginPath(); ctx.ellipse(x - ox * 0.08, y - oy * 0.08, g.big ? 0.62 : 0.3, g.big ? 0.5 : 0.24, ang, 0, 7); ctx.fill(); // 박힌 홈
+    if (g.big) {
+      const pk = 0.75 + 0.25 * Math.sin(t * 2.2 + i);
+      ctx.globalCompositeOperation = 'lighter';
+      const hl = ctx.createRadialGradient(x, y, 0.1, x, y, 1.3); hl.addColorStop(0, `rgba(255,220,150,${0.35 * pk})`); hl.addColorStop(1, 'rgba(255,220,150,0)');
+      ctx.fillStyle = hl; ctx.beginPath(); ctx.arc(x, y, 1.3, 0, 7); ctx.fill(); ctx.globalCompositeOperation = 'source-over';
+      gemBody(ctx, x - tx * 0.42 - ox * 0.02, y - ty * 0.42 - oy * 0.02, ang - 0.5, 0.34, 0.34, GEM_PAL[(i + 2) % 4]);
+      gemBody(ctx, x + tx * 0.42 - ox * 0.02, y + ty * 0.42 - oy * 0.02, ang + 0.5, 0.34, 0.34, GEM_PAL[i % 4]);
+      gemBody(ctx, x + ox * 0.08, y + oy * 0.08, ang, 0.8, 0.74, BIG_PAL);
+    } else gemBody(ctx, x + ox * 0.04, y + oy * 0.04, ang, 0.4, 0.38, GEM_PAL[i % 4]);
+    const v = Math.sin(t * (1.3 + (i % 5) * 0.21) + i * 2.7); // 가끔 반짝
+    if (v > 0.8) { ctx.globalAlpha = (v - 0.8) * 5; star(ctx, x - 0.08 + ox * 0.18, y - 0.1 + oy * 0.18, g.big ? 0.2 : 0.12, '#ffffff'); ctx.globalAlpha = 1; }
+  }
+}
+// 흘린 보석: 쓰러진 자리에서 튀어 흩어진 뒤 바닥에서 통통 (0.6초 뒤부터 주울 수 있음)
+function loosePos(l, t) {
+  const fx = looseFx.get(l[0]), u = fx ? Math.min(1, (t - fx.t0) / 0.6) : 1;
+  if (u >= 1) return [l[1], l[2]];
+  return [fx.x0 + (l[1] - fx.x0) * u, fx.y0 + (l[2] - fx.y0) * u - Math.sin(Math.PI * u) * 0.9];
+}
+function drawLoose(t) {
+  for (const l of looseNow) {
+    const [x, y] = loosePos(l, t), b = Math.abs(Math.sin(t * 4 + l[0])) * 0.08;
+    ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(x, l[2], 0.16, 0.04, 0, 0, 7); ctx.fill();
+    gemBody(ctx, x, y - 0.17 - b, Math.sin(t * 3 + l[0]) * 0.3, 0.3, 0.3, GEM_PAL[l[0] % 4]);
+  }
+}
+// 낙석 돌: 울퉁불퉁한 바위 덩이 (yb = 아랫면)
+function boulder(x, yb, d, seed, rot) {
+  ctx.save(); ctx.translate(x, yb - d / 2); ctx.rotate(rot);
+  ctx.beginPath();
+  for (let k = 0; k < 9; k++) { const a = k / 9 * 6.283, rr = d / 2 * (0.84 + 0.16 * hh(seed, k, 7)); if (k) ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); else ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+  ctx.closePath();
+  const gr = ctx.createRadialGradient(-d * 0.15, -d * 0.18, d * 0.05, 0, 0, d * 0.6); gr.addColorStop(0, '#a08a74'); gr.addColorStop(1, '#4a3d33');
+  ctx.fillStyle = gr; ctx.fill(); ctx.lineWidth = 0.05; ctx.strokeStyle = '#11121d'; ctx.stroke();
+  ctx.strokeStyle = 'rgba(30,22,16,.6)'; ctx.lineWidth = 0.03; ctx.beginPath(); ctx.moveTo(-d * 0.2, -d * 0.05); ctx.lineTo(d * 0.02, d * 0.08); ctx.lineTo(d * 0.18, -d * 0.12); ctx.stroke();
+  ctx.restore();
+}
+function drawRocks(t) {
+  for (const r of rocksNow) {
+    if (r.st === 0) { // 예고: 천장이 갈라지고 돌이 삐져나와 덜덜 떨림
+      ctx.strokeStyle = 'rgba(20,14,10,.85)'; ctx.lineWidth = 0.045; ctx.beginPath();
+      ctx.moveTo(r.x - 0.75, r.top - 0.02); ctx.lineTo(r.x - 0.38, r.top - 0.14); ctx.lineTo(r.x - 0.12, r.top - 0.03); ctx.moveTo(r.x + 0.78, r.top - 0.02); ctx.lineTo(r.x + 0.42, r.top - 0.12); ctx.stroke();
+      boulder(r.x + Math.sin(t * 70 + r.id) * 0.035, r.top + 0.2, S.P.ROCK_W, r.id, 0);
+    } else boulder(r.x, r.y, S.P.ROCK_W, r.id, (r.y - r.top) * 1.6);
+  }
+}
+// 어둠 위 판: 떨어질 자리 (바닥에 빨간 그림자 · 천장에 느낌표 · 떨어지는 길 점선)
+function drawRockUi(view, t) {
+  const s = view.s;
+  for (const r of rocksNow) {
+    const x = (r.x - view.x) * s, yl = (r.land - view.y) * s;
+    if (x < -s * 2 || x > view.w + s * 2) continue;
+    const info = rockSeen.get(r.id), u = r.st === 0 ? Math.min(1, (t - info.t0) / S.P.ROCK_WARN) : 1;
+    const k = r.st === 0 ? 0.35 + 0.35 * u : 0.7 + 0.3 * Math.min(1, (r.y - r.top) / Math.max(0.1, r.land - r.top));
+    ctx.fillStyle = `rgba(255,70,60,${0.3 * k + 0.12 * Math.sin(t * 16)})`; ctx.beginPath(); ctx.ellipse(x, yl, (0.6 + 0.25 * k) * s, 0.15 * s, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = `rgba(255,90,70,${0.85 * k})`; ctx.lineWidth = 0.06 * s; ctx.stroke();
+    if (r.st !== 0) continue;
+    ctx.setLineDash([0.12 * s, 0.14 * s]); ctx.strokeStyle = `rgba(255,120,90,${0.4 * u})`; ctx.lineWidth = 0.035 * s; ctx.beginPath(); ctx.moveTo(x, (r.top + 1.15 - view.y) * s); ctx.lineTo(x, yl - 0.2 * s); ctx.stroke(); ctx.setLineDash([]);
+    { // 천장 밑 느낌표 (두근두근)
+      const yt = (r.top + 0.85 - view.y) * s, R = 0.3 * s * (1 + 0.15 * Math.sin(t * 18));
+      ctx.fillStyle = '#ff4d5e'; ctx.beginPath(); ctx.moveTo(x, yt - R); ctx.lineTo(x + R * 1.05, yt + R * 0.8); ctx.lineTo(x - R * 1.05, yt + R * 0.8); ctx.closePath(); ctx.fill();
+      ctx.lineWidth = 0.04 * s; ctx.strokeStyle = '#11121d'; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = `900 ${R * 1.15}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('!', x, yt + R * 0.22);
+    }
+  }
+}
+// 말풍선 (보석 옆): 사람 둘 그림 + 글. full = 채운 사람 수 (2면 '둘이 캐요', 1이면 '한 명 더!')
+function bubble(x, y, txt, s, t, full) {
+  const fs = Math.max(11 * DPR, Math.min(18 * DPR, s * 0.24)), hot = full === 1;
+  ctx.font = `800 ${fs}px system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
+  const w = ctx.measureText(txt).width + fs * 2.7, h = fs * 1.6, yy = y + (hot ? Math.sin(t * 8) * fs * 0.12 : 0);
+  ctx.fillStyle = hot ? 'rgba(255,176,58,.96)' : 'rgba(10,12,24,.74)'; ctx.beginPath(); ctx.roundRect(x - w / 2, yy - h / 2, w, h, h / 2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x - fs * 0.3, yy + h / 2 - 1); ctx.lineTo(x, yy + h / 2 + fs * 0.4); ctx.lineTo(x + fs * 0.3, yy + h / 2 - 1); ctx.fill();
+  const ink = hot ? '42,26,0' : '255,255,255', px = x - w / 2 + fs * 0.85;
+  for (let k = 0; k < 2; k++) { const cx = px + k * fs * 0.62; ctx.fillStyle = `rgba(${ink},${k < full ? 1 : 0.35})`; ctx.beginPath(); ctx.arc(cx, yy - fs * 0.22, fs * 0.17, 0, 7); ctx.fill(); ctx.beginPath(); ctx.ellipse(cx, yy + fs * 0.27, fs * 0.25, fs * 0.2, 0, Math.PI, 0); ctx.fill(); }
+  ctx.fillStyle = `rgb(${ink})`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, px + fs * 0.95, yy + fs * 0.04);
+}
+// 어둠 위 판: 캐는 고리, 큰 보석 말풍선
+function drawGemUi(view, t) {
+  const s = view.s;
+  for (const [i, e] of gpNow) {
+    if (gemTaken(i)) continue;
+    const g = cave.gems[i], x = (g.x - view.x) * s, y = (g.y - view.y) * s, R = (g.big ? 0.8 : 0.42) * s;
+    if (x < -R * 3 || y < -R * 3 || x > view.w + R * 3 || y > view.h + R * 3) continue;
+    ctx.lineWidth = 0.1 * s; ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(10,12,24,.6)'; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.stroke();
+    if (e[1] > 0) { ctx.strokeStyle = g.big ? '#ffe46b' : '#fff3c4'; ctx.beginPath(); ctx.arc(x, y, R, -Math.PI / 2, -Math.PI / 2 + e[1] / 100 * 6.283); ctx.stroke(); }
+    if (g.big && e[2] === 1) bubble(x, (g.y - 2.2 - view.y) * s, '한 명 더!', s, t, 1); // (이름표 위)
+  }
+  for (let i = 0; i < cave.gems.length; i++) { // 큰 보석: 가까이 오면 '둘이 캐요'
+    const g = cave.gems[i]; if (!g.big || gemTaken(i) || (gpNow.get(i) && gpNow.get(i)[2] > 0)) continue;
+    let near = false; for (const a of actors.values()) if (!(a.fl & 256) && Math.abs(a.x - g.x) < 4.5 && Math.abs(a.y - g.y) < 3) near = true;
+    if (near) bubble((g.x - view.x) * s, (g.y - 2.2 - view.y) * s, '둘이 캐요', s, t, 2);
+  }
+}
+// 떠오르는 '+1' (이름표 위에 그림)
+function drawFloats(view, t) {
+  const s = view.s, fs = Math.max(14 * DPR, s * 0.42);
+  ctx.font = `900 ${fs}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  for (const f of floats) {
+    const u = (t - f.t0) / 1.1; if (u < 0 || u > 1) continue;
+    const x = (f.x - view.x) * s, y = (f.y - 0.9 * u - view.y) * s;
+    ctx.globalAlpha = u < 0.7 ? 1 : (1 - u) / 0.3;
+    ctx.lineWidth = fs * 0.2; ctx.strokeStyle = '#11121d'; ctx.strokeText(f.txt, x, y); ctx.fillStyle = f.col; ctx.fillText(f.txt, x, y);
+    ctx.globalAlpha = 1;
+  }
+}
+// 승강기: 바닥에 뚫린 굴 위의 철창 우리. 내려가는 동안 우리와 탄 사람이 같이 내려감
+const liftDrop = () => (phaseNow === 1 || phaseNow === 2 ? Math.pow(Math.min(1, liftNow[3] / S.P.LIFT_T), 2) * 7 : 0);
+function liftSetup() {
+  const L = cave.lift; if (!L) return;
+  const cx = Math.floor((L.x0 + L.x1) / 2); let y = L.y - 1; while (y > 0 && !S.solid(cave, cx, y - 1)) y--; liftTop = y;
+  glowsStatic.push({ x: (L.x0 + L.x1) / 2, y: L.y - 1.6, r: 2.6, a: 0.5 }); // 승강기 등: 멀리서도 보이는 목표
+}
+function drawLift(t) {
+  const L = cave.lift; if (!L) return;
+  const d = liftDrop(), y = L.y + d, x0 = L.x0, x1 = L.x1, H = 2.5;
+  ctx.fillStyle = '#05050b'; ctx.fillRect(x0 - 0.05, L.y, x1 - x0 + 0.1, 2.2); // 바닥의 굴 (내려가면 보임)
+  const sg = ctx.createLinearGradient(0, L.y, 0, L.y + 2.2); sg.addColorStop(0, 'rgba(70,60,48,.7)'); sg.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = sg; ctx.fillRect(x0 - 0.05, L.y, x1 - x0 + 0.1, 2.2);
+  ctx.strokeStyle = '#2b2d38'; ctx.lineWidth = 0.07; // 매단 줄
+  for (const cx of [x0 + 0.5, x1 - 0.5]) { ctx.beginPath(); ctx.moveTo(cx, liftTop); ctx.lineTo(cx, y - H - 0.2); ctx.stroke(); }
+  ctx.fillStyle = 'rgba(40,44,60,.35)'; ctx.fillRect(x0 + 0.1, y - H, x1 - x0 - 0.2, H); // 뒤 철망
+  ctx.strokeStyle = 'rgba(150,160,190,.25)'; ctx.lineWidth = 0.025; ctx.beginPath();
+  for (let gx = x0 + 0.1; gx <= x1 - 0.1 + 1e-6; gx += 0.35) { ctx.moveTo(gx, y - H); ctx.lineTo(gx, y); }
+  ctx.moveTo(x0 + 0.1, y - H * 0.5); ctx.lineTo(x1 - 0.1, y - H * 0.5); ctx.stroke();
+  ctx.fillStyle = '#5d6680'; ctx.strokeStyle = '#11121d'; ctx.lineWidth = 0.04; // 기둥 · 들보 · 바닥판
+  for (const px of [x0 + 0.02, x1 - 0.2]) { ctx.beginPath(); ctx.rect(px, y - H, 0.18, H); ctx.fill(); ctx.stroke(); }
+  ctx.fillStyle = '#6f7a98'; ctx.beginPath(); ctx.rect(x0 - 0.05, y - H - 0.22, x1 - x0 + 0.1, 0.24); ctx.fill(); ctx.stroke();
+  const pg = ctx.createLinearGradient(0, y, 0, y + 0.3); pg.addColorStop(0, '#9aa5c4'); pg.addColorStop(1, '#4a5270');
+  ctx.fillStyle = pg; ctx.beginPath(); ctx.rect(x0 - 0.05, y, x1 - x0 + 0.1, 0.28); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#2b2d38'; for (let rx = x0 + 0.3; rx < x1 - 0.1; rx += 0.8) { ctx.beginPath(); ctx.arc(rx, y + 0.14, 0.04, 0, 7); ctx.fill(); }
+  const all = liftNow[1] > 0 && liftNow[0] >= liftNow[1], some = liftNow[0] > 0; // 등: 누가 타면 초록 깜빡, 다 타면 초록
+  const lc = all || phaseNow === 1 ? '#5dff8a' : some && Math.sin(t * 8) > 0 ? '#5dff8a' : '#ffd36b';
+  ctx.fillStyle = lc; ctx.beginPath(); ctx.arc((x0 + x1) / 2, y - H - 0.22, 0.17, Math.PI, 0); ctx.fill(); ctx.stroke();
+}
+function drawLiftUi(view, t) {
+  const L = cave.lift; if (!L || phaseNow !== 0 || !liftNow[0]) return;
+  const s = view.s, x = ((L.x0 + L.x1) / 2 - view.x) * s, y = (L.y - 3.35 - view.y) * s;
+  const all = liftNow[0] >= liftNow[1], fs = Math.max(12 * DPR, Math.min(20 * DPR, s * 0.27));
+  const txt = all ? '모두 탔어요! 출발' : `${liftNow[0]}/${liftNow[1]}명 탔어요 · 모두 타면 내려가요`;
+  ctx.font = `800 ${fs}px system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
+  const w = ctx.measureText(txt).width + fs * 1.6, h = fs * 1.7;
+  ctx.fillStyle = all ? 'rgba(40,170,90,.95)' : 'rgba(10,12,24,.8)'; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2); ctx.fill();
+  ctx.strokeStyle = '#5dff8a'; ctx.lineWidth = 2 * DPR; ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y + fs * 0.04);
+  if (all) { const k = Math.min(1, liftNow[2] / S.P.LIFT_WAIT); ctx.fillStyle = '#d9ffe5'; ctx.fillRect(x - w / 2 + h / 2, y + h / 2 + fs * 0.25, (w - h) * k, fs * 0.22); }
+}
+// 내려가는 동안: 화면이 어두워지며 '1층 통과!'
+function liftOverlay(t) {
+  if (phaseNow !== 1 && phaseNow !== 2) return;
+  const k = phaseNow === 2 ? 1 : Math.max(0, Math.min(1, (liftNow[3] - 0.5) / (S.P.LIFT_T - 0.5)));
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = `rgba(4,5,10,${0.92 * k})`; ctx.fillRect(0, 0, VW, VH);
+  if (!res) {
+    const a = Math.min(1, liftNow[3] / 0.4), fs = Math.round(54 * DPR);
+    ctx.globalAlpha = a; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `900 ${fs}px system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`; ctx.lineWidth = fs * 0.14; ctx.lineJoin = 'round'; ctx.strokeStyle = '#11121d';
+    const txt = `${(cave.floor || 1)}층 통과!`; ctx.strokeText(txt, VW / 2, VH * 0.42); ctx.fillStyle = '#ffd23a'; ctx.fillText(txt, VW / 2, VH * 0.42);
+    ctx.font = `800 ${Math.round(fs * 0.42)}px system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`; ctx.fillStyle = '#fff';
+    ctx.fillText(`보석 ${cartNow}개를 싣고 내려가요`, VW / 2, VH * 0.42 + fs * 0.95);
+  }
+  ctx.restore();
+}
+// 결과 화면 (DOM): 수레에 보석이 쏟아지며 숫자가 오르고, 별 셋이 하나씩, 칭호가 하나씩
+const TITLE_NAMES = { rescue: ['구조왕', (n) => `${n}번 일으킴`], miner: ['보석왕', (n) => `${n}개 캠`], faller: ['낙하왕', (n) => `${n}번 떨어짐`] };
+const starSvg = (on) => `<svg viewBox="-12 -12 24 24"><path d="${Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 4.6 : 10.5; return (i ? 'L' : 'M') + (Math.cos(a) * r).toFixed(2) + ' ' + (Math.sin(a) * r).toFixed(2); }).join('')}Z" fill="${on ? '#ffd23a' : 'rgba(255,255,255,.1)'}" stroke="${on ? '#11121d' : 'rgba(255,255,255,.25)'}" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
+let res = null;
+function showResult(m) {
+  if (!m.r) { res = null; $('result').classList.remove('on'); return; }
+  const r = m.r, now = performance.now() / 1000, who = m.who || {};
+  const nm = (id, el) => { const w = who[id] || [(people.get(id) || {}).name || '?', (people.get(id) || {}).color || '#888']; return `<${el || 'b'} style="color:${w[1]}">${esc(w[0])}</${el || 'b'}>`; };
+  const per = Math.max(1, Math.ceil(r.cart / 54)); // 수레에 그릴 보석 하나가 몇 개인지 (많으면 묶어서)
+  const pour = r.ok ? Math.min(2, 0.4 + r.cart * 0.05) : 0; // 보석이 다 쏟아지는 데 걸리는 시간
+  res = { r, t0: now, againAt: now + (m.again != null ? m.again : 30), per, pour, acts: [], gems: [], shown: r.ok ? 0 : r.cart, tickAt: 0 };
+  const el = $('result'); el.classList.toggle('fail', !r.ok); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+  $('rFloor').textContent = r.name;
+  $('rTitle').textContent = r.ok ? `${r.floor}층 통과!` : `${r.floor}층 실패`;
+  $('rSub').textContent = r.ok ? (r.deaths ? `사망한 ${r.deaths}명도 승강기에 실려 다음 층에서 다시 살아나요` : '모두 무사히 승강기를 탔어요') : r.lost + r.cartLost ? `탐험대가 모두 쓰러져 캔 보석 ${r.lost}개를 잃었어요${r.cartLost ? ` (수레에서도 ${r.cartLost}개)` : ''}` : '탐험대가 모두 쓰러졌어요';
+  $('rNums').innerHTML = (r.ok ? `<div>수레 보석 <b id="rGems">0</b> <small>/ 이 층 ${r.total}</small></div><div id="rOil" class="hid">남긴 기름 <b>${r.oil}초</b> → <b>+${r.oilPts}</b>점</div>`
+    : `<div>잃은 보석 <b>${r.lost + r.cartLost}</b></div><div>수레 보석 <b id="rGems">${r.cart}</b></div>`) + `<div id="rScore" class="sc hid">점수 <b>${r.score}</b></div>`;
+  const starTxt = [`보석 ${r.goal}개 이상`, `기름 ${Math.round(S.P.OIL_LOW)}초 이상 남김`, `기절 ${r.n}번 이하 (${r.stuns}번)`];
+  $('rStars').innerHTML = r.stars.map((on, i) => `<div class="${on ? 'got' : ''}">${starSvg(on)}<span>${starTxt[i]}</span></div>`).join('');
+  $('rTitles').innerHTML = ''; $('rTable').classList.remove('on');
+  $('rTable').innerHTML = '<tr><th></th><th>캔 보석</th><th>일으킴</th><th>떨어짐</th><th>쓰러짐</th></tr>' + r.players.map((p) => `<tr><td>${nm(p.id, 'span')}${p.dead ? ' <small style="color:var(--dim)">사망</small>' : ''}</td><td>${p.mined}</td><td>${p.revives}</td><td>${p.falls}</td><td>${p.stuns}</td></tr>`).join('');
+  const T = pour + 0.3, A = res.acts;
+  A.push([T, () => { const o = $('rOil'); if (o) o.classList.remove('hid'); sfx.tick(0.4); }]);
+  A.push([T + 0.4, () => { $('rScore').classList.remove('hid'); sfx.tick(1); }]);
+  for (let i = 0; i < 3; i++) A.push([T + 0.9 + i * 0.45, () => { $('rStars').children[i].classList.add('on'); sfx.star(r.stars[i]); }]);
+  const T2 = T + 0.9 + 3 * 0.45 + 0.25;
+  r.titles.forEach((ti, i) => A.push([T2 + i * 0.45, () => {
+    const d = document.createElement('div'), nmz = TITLE_NAMES[ti.k] || [ti.k, (n) => n];
+    d.innerHTML = `<em>${nmz[0]}</em>${ti.ids.map((id) => nm(id)).join(' · ')}<small>${nmz[1](ti.n)}</small>`; $('rTitles').appendChild(d); sfx.title();
+  }]));
+  A.push([T2 + r.titles.length * 0.45 + 0.2, () => $('rTable').classList.add('on')]);
+  const c = $('rCart'); c.width = 300 * DPR; c.height = 150 * DPR;
+  $('wipe').classList.remove('on');
+  if (r.ok) sfx.clear(); else sfx.fail();
+}
+$('againBtn').onclick = () => send({ t: 'again' });
+function stepResult(t) {
+  if (!res || !$('result').classList.contains('on')) return;
+  const r = res.r, e = t - res.t0;
+  if (r.ok) {
+    const want = Math.min(r.cart, Math.floor(Math.max(0, e - 0.3) / Math.max(0.01, res.pour - 0.3) * r.cart));
+    if (want > res.shown) {
+      for (let k = Math.floor(res.shown / res.per); k < Math.floor(want / res.per); k++) res.gems.push({ k, t0: t + (Math.random() * 0.05) });
+      res.shown = want; const el = $('rGems'); if (el) el.textContent = want;
+      if (t > res.tickAt) { res.tickAt = t + 0.045; sfx.tick(want / Math.max(1, r.cart)); }
+    }
+  }
+  while (res.acts.length && e >= res.acts[0][0]) res.acts.shift()[1]();
+  $('rAgain').textContent = `${Math.max(0, Math.ceil(res.againAt - t))}초 뒤 처음부터`;
+  drawCart(t);
+}
+// 수레: 보석이 위에서 떨어져 쌓임 (한 줄 9개, 아래에서부터)
+function drawCart(t) {
+  const c = $('rCart'), g = c.getContext('2d');
+  g.setTransform(DPR, 0, 0, DPR, 0, 0); g.clearRect(0, 0, 300, 150);
+  g.strokeStyle = '#5a4a3a'; g.lineWidth = 4; g.beginPath(); g.moveTo(10, 143); g.lineTo(290, 143); g.stroke(); // 레일
+  g.fillStyle = '#1a1520'; g.beginPath(); g.moveTo(58, 66); g.lineTo(242, 66); g.lineTo(226, 122); g.lineTo(74, 122); g.closePath(); g.fill(); // 안쪽
+  const slot = (k) => { const row = Math.floor(k / 9), col = k % 9; return [86 + col * 16 + (row % 2) * 8, 92 - row * 9]; };
+  const all = res.gems.length + (res.r.ok ? 0 : Math.floor(res.r.cart / res.per));
+  for (let k = 0; k < all; k++) {
+    const q = res.gems[k], [x, y] = slot(k), u = q ? Math.min(1, (t - q.t0) / 0.32) : 1;
+    if (u < 0) continue;
+    const yy = q ? -12 + (y + 12) * u * u : y;
+    gemBody(g, x, yy, (k * 1.7) % 1 - 0.5, 15, 14, k % 11 === 7 ? BIG_PAL : GEM_PAL[k % 4]);
+  }
+  const bg = g.createLinearGradient(0, 74, 0, 124); bg.addColorStop(0, '#8a6a48'); bg.addColorStop(1, '#5a4028'); // 앞판 (보석 아래쪽을 가림)
+  g.fillStyle = bg; g.strokeStyle = '#11121d'; g.lineWidth = 3; g.beginPath(); g.moveTo(54, 100); g.lineTo(246, 100); g.lineTo(228, 126); g.lineTo(72, 126); g.closePath(); g.fill(); g.stroke();
+  g.strokeStyle = '#3e2c1c'; g.lineWidth = 2; for (const x of [100, 150, 200]) { g.beginPath(); g.moveTo(x, 103); g.lineTo(x - (x - 150) * 0.1, 124); g.stroke(); }
+  g.fillStyle = '#8f99b8'; g.fillRect(50, 96, 200, 7); g.strokeStyle = '#11121d'; g.lineWidth = 2; g.strokeRect(50, 96, 200, 7); // 테두리
+  for (const x of [100, 200]) { g.fillStyle = '#3a3f52'; g.beginPath(); g.arc(x, 129, 13, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#8f99b8'; g.beginPath(); g.arc(x, 129, 4, 0, 7); g.fill(); }
 }
 
 // ---------- 밧줄 ----------
@@ -844,6 +1205,9 @@ function drawDebug(view) {
   for (const a of actors.values()) ctx.strokeRect(a.x - S.D.HW, a.y - S.D.HT, S.D.HW * 2, S.D.HT);
   ctx.strokeStyle = 'rgba(255,220,90,.7)'; ctx.lineWidth = 0.03; for (const l of lamps) { if (!l.path) l.path = polyPath(l.pts); ctx.stroke(l.path); ctx.beginPath(); ctx.arc(l.x, l.y, l.r, 0, 7); ctx.stroke(); } // 등불이 비추는 곳
   if (ropesNow) { ctx.fillStyle = '#ff0'; for (const r of ropesNow) for (let i = 4; i + 1 < r.length; i += 2) { ctx.beginPath(); ctx.arc(r[i], r[i + 1], 0.07, 0, 7); ctx.fill(); } } // 줄이 걸린 모서리
+  ctx.strokeStyle = 'rgba(255,120,90,.8)'; for (const r of cave.rockSpots || []) { ctx.beginPath(); ctx.moveTo(r.x - 0.3, r.top); ctx.lineTo(r.x, r.top + 0.4); ctx.lineTo(r.x + 0.3, r.top); ctx.stroke(); ctx.beginPath(); ctx.moveTo(r.x, r.top + 0.4); ctx.lineTo(r.x, r.land); ctx.setLineDash([0.1, 0.15]); ctx.stroke(); ctx.setLineDash([]); } // 낙석 자리
+  if (cave.lift) { const L = cave.lift; ctx.strokeStyle = 'rgba(93,255,138,.9)'; ctx.strokeRect(L.x0 + 0.2, L.y - 1.6, L.x1 - L.x0 - 0.4, 1.6); } // 승강기에 탔다고 치는 곳
+  for (const gm of cave.gems) { ctx.strokeStyle = 'rgba(255,230,120,.7)'; const R = gm.big ? S.P.GEM_BIG_R : S.P.GEM_R; ctx.strokeRect(gm.x - R, gm.y - 0.5, R * 2, 2); } // 보석에 손이 닿는 곳 (대략)
 }
 requestAnimationFrame(frame);
 </script>

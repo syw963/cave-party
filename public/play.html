@@ -66,6 +66,30 @@
   #over.on { display: flex; }
   #over b { font-size: 44px; font-weight: 900; }
   #over span { font-size: 18px; color: var(--dim); }
+  /* 4단계: 탐험대가 캔 보석 · 결과 */
+  #gems { display: none; align-items: center; gap: 4px; font-size: 13px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #gems.on { display: flex; }
+  #gems em { font-style: normal; }
+  #gems i { width: 11px; height: 11px; border-radius: 2px; background: var(--gold); transform: rotate(45deg); flex: none; }
+  #gems.pop { animation: gpop .3s; }
+  @keyframes gpop { 50% { transform: scale(1.35); color: var(--gold); } }
+  #mine { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; font-size: 14px; font-weight: 800; background: rgba(255,210,58,.16); color: var(--gold); display: none; z-index: 4; pointer-events: none; white-space: nowrap; }
+  #mine.on { display: block; }
+  #mine u { display: inline-block; vertical-align: middle; width: 70px; height: 8px; margin-left: 8px; border-radius: 4px; background: rgba(255,255,255,.15); overflow: hidden; text-decoration: none; }
+  #mine u s { display: block; height: 100%; background: var(--gold); }
+  #mine.alone { background: rgba(255,176,58,.9); color: #2a1a00; animation: blink .45s infinite alternate; }
+  #res { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 10px 16px; background: #0a0c18; z-index: 7; text-align: center; }
+  #res.on { display: flex; }
+  #resT { font-size: 34px; font-weight: 900; color: var(--gold); }
+  #res.fail #resT { color: var(--red); }
+  #resStars { font-size: 34px; letter-spacing: 6px; color: rgba(255,255,255,.18); line-height: 1; }
+  #resStars b { color: var(--gold); }
+  #resMe { font-size: 15px; color: var(--dim); line-height: 1.55; }
+  #resMe b { color: #fff; }
+  #resTitle { font-size: 17px; font-weight: 800; color: var(--gold); min-height: 22px; }
+  #resBtn { margin-top: 6px; padding: 12px 34px; font: inherit; font-size: 18px; font-weight: 800; border: 0; border-radius: 14px; background: #3d7dff; color: #fff; }
+  #resBtn:disabled { opacity: .4; }
+  #resWait { font-size: 13px; color: var(--dim); }
   #net { position: fixed; left: 0; right: 0; bottom: 0; padding: 6px; text-align: center; font-size: 13px; background: var(--red); display: none; z-index: 9; }
   #net.on { display: block; }
 </style>
@@ -80,13 +104,15 @@
 </section>
 
 <div id="pad">
-  <div id="bar"><i></i><b id="myname"></b><span id="o2">산소<u><s></s></u><em></em></span><span id="oil" title="탐험대가 함께 쓰는 등불 기름">기름<u><s></s></u></span><span id="status"></span><span id="ping"></span><button id="again">처음 자리로</button><button id="swapBtn">좌우 바꾸기</button><button id="leave">나가기</button></div>
+  <div id="bar"><i></i><b id="myname"></b><span id="o2">산소<u><s></s></u><em></em></span><span id="oil" title="탐험대가 함께 쓰는 등불 기름">기름<u><s></s></u></span><span id="gems" title="탐험대가 캔 보석"><i></i><em id="gemN">0</em></span><span id="status"></span><span id="ping"></span><button id="again">처음 자리로</button><button id="swapBtn">좌우 바꾸기</button><button id="leave">나가기</button></div>
   <div class="zone" id="zl"><div id="base"><div id="knob"></div></div><div class="hint" id="stickHint"><b>스틱</b>: 좌우로 걷기 · 위아래로 사다리</div></div>
   <div class="zone" id="zr">
     <div id="tool"><b>도구</b><small>나중 단계에서 생겨요</small></div>
     <div id="jump"><b>점프</b><small>여기 어디든 누르면 돼요</small></div>
   </div>
   <div id="over"><b id="overT"></b><span id="overS"></span></div>
+  <div id="mine"></div>
+  <div id="res"><div id="resT"></div><div id="resStars"></div><div id="resTitle"></div><div id="resMe"></div><button id="resBtn">다시 하기</button><div id="resWait"></div></div>
   <div id="flash"></div>
 </div>
 <div id="net">다시 연결하는 중…</div>
@@ -148,8 +174,13 @@
       else if (m.k === 'jar') { flash('#ffb347'); vibe([30, 30, 60]); }
       else if (m.k === 'oillow') { flash('#ffb347'); vibe([90, 70, 90]); }
       else if (m.k === 'oilout') { flash('#40465a'); vibe([200, 80, 200]); }
+      else if (m.k === 'gem') { flash('#ffd23a'); vibe(50); }
+      else if (m.k === 'gemBig') { flash('#ffd23a'); vibe([60, 40, 60, 40, 200]); }
+      else if (m.k === 'pick') { vibe(25); }
+      else if (m.k === 'lift') { flash('#5dff8a'); vibe([80, 60, 200]); }
       return;
     }
+    if (m.t === 'result') { showRes(m); return; }
     if (m.t === 'error') { $('msg').textContent = ERR[m.code] || '참가하지 못했어요'; show('join'); }
   }
   function join() {
@@ -182,7 +213,7 @@
   function paint() {
     if (!st) return;
     var VIEWS = st.nv >= 3 ? ['왼쪽 위', '오른쪽 위', '왼쪽 아래', '오른쪽 아래'] : st.nv === 2 ? ['왼쪽', '오른쪽'] : [];
-    var s = (st.rope ? '밧줄 동굴 · ' : '시험 동굴 · ') + st.n + '명' + (VIEWS[st.v] ? ' · 내 화면: ' + VIEWS[st.v] : ''), over = null, gold = false, warn = false;
+    var s = (st.lift ? '1층 · ' : st.rope ? '밧줄 동굴 · ' : '시험 동굴 · ') + st.n + '명' + (VIEWS[st.v] ? ' · 내 화면: ' + VIEWS[st.v] : ''), over = null, gold = false, warn = false;
     // 산소
     var k = st.dead ? 0 : st.o2m ? Math.max(0, Math.min(1, st.o2 / st.o2m)) : 1, o2 = $('o2');
     o2.querySelector('s').style.width = (k * 100) + '%'; o2.querySelector('em').textContent = st.dead ? '-' : st.o2 + '초';
@@ -190,22 +221,51 @@
     // 등불 기름 (탐험대가 함께 씀)
     var ko = st.oilm ? Math.max(0, Math.min(1, st.oil / st.oilm)) : 1, oil = $('oil');
     oil.querySelector('s').style.width = (ko * 100) + '%'; oil.classList.toggle('low', !!st.oilLow);
-    if (st.wiped) over = ['모두 쓰러졌어요', '곧 모두 처음 자리로 돌아가요'];
-    else if (st.dead) over = ['사망', st.rope ? '큰 화면에서 모두 처음 자리로 돌아가면 다시 살아나요' : '처음 자리로를 누르면 다시 살아나요'];
+    // 탐험대가 캔 보석 (늘면 통 튐)
+    $('gems').classList.toggle('on', !!st.lift);
+    if (st.lift && String(st.bag) !== $('gemN').textContent) { if (st.bag > Number($('gemN').textContent)) { var g = $('gems'); g.classList.remove('pop'); void g.offsetWidth; g.classList.add('pop'); } $('gemN').textContent = st.bag; }
+    // 보석 캐는 중 (큰 보석을 혼자 붙잡고 있으면 동료를 부르라고)
+    var mi = $('mine'); mi.classList.toggle('on', !!st.mine && !st.stun && !st.dead); mi.classList.toggle('alone', st.mine === 2);
+    if (st.mine === 1) mi.innerHTML = '보석 캐는 중<u><s style="width:' + st.mp + '%"></s></u>';
+    else if (st.mine === 2) mi.textContent = '큰 보석은 둘이 캐요! 동료를 불러요';
+    if (st.ph === 1 || st.ph === 2) over = ['1층 통과!', '승강기가 내려가요'];
+    else if (st.wiped) over = ['모두 쓰러졌어요', st.lift ? '이 층은 실패예요 · 곧 결과가 나와요' : '곧 모두 처음 자리로 돌아가요'];
+    else if (st.dead) over = ['사망', st.lift ? '동료들이 승강기를 타면 다음 층에서 다시 살아나요' : st.rope ? '큰 화면에서 모두 처음 자리로 돌아가면 다시 살아나요' : '처음 자리로를 누르면 다시 살아나요'];
     else if (st.stun) { over = ['기절!', st.rev ? '동료가 일으켜 주고 있어요' : '동료를 기다리세요 · ' + st.stun + '초 안에 아무도 안 오면 사망']; }
     else if (st.low) { s = '산소 ' + st.o2 + '초! 산소통을 찾아요'; warn = true; }
     else if (st.oilLow && st.oil > 0) { s = '기름 ' + st.oil + '초 남음!'; warn = true; }
     else if (st.oilLow) { s = '기름 바닥! 등불이 작아요'; warn = true; }
     else if (st.slip) { s = '끌려가요! 뒤에서 같이 잡아 주세요'; warn = true; }
     else if (st.strain) { s = '버티는 중 · 한 사람은 ' + (st.load > 1 ? '한 명까지만 버텨요' : '버틸 수 있어요'); warn = true; }
+    else if (st.lin) { s = '승강기 ' + st.ln + '/' + st.lnd + '명' + (st.ln >= st.lnd ? ' · 곧 내려가요!' : ' · 모두 타면 출발'); gold = true; }
     else if (st.done) { s = '도착! ' + st.time.toFixed(1) + '초' + (st.best && st.best < st.time ? ' (내 최고 ' + st.best.toFixed(1) + '초)' : '') + (st.rope ? ' · 다시 하려면 큰 화면에서 모두 처음 자리로' : ' · 처음 자리로를 누르면 다시'); gold = true; }
     else if (st.best) s += ' · 내 최고 ' + st.best.toFixed(1) + '초';
     $('status').textContent = s; $('status').style.color = warn ? '#ffb03a' : gold ? 'var(--gold)' : '';
     $('again').style.display = st.rope ? 'none' : ''; // 밧줄로 이어져 있으면 혼자 처음 자리로 못 감
     $('stickHint').innerHTML = st.hang ? '<b>매달림</b>: 위로 밀면 줄 타고 오르기 · 좌우로 흔들기' : st.rope ? '<b>스틱</b>: 좌우로 걷기 · 위아래로 사다리 · 줄이 위로 가면 위로 밀어 잡기' : '<b>스틱</b>: 좌우로 걷기 · 위아래로 사다리';
     $('over').classList.toggle('on', !!over);
-    if (over) { $('overT').textContent = over[0]; $('overS').textContent = over[1]; $('overT').style.color = st.dead && !st.wiped ? '#c3c8d8' : 'var(--red)'; }
+    if (over) { $('overT').textContent = over[0]; $('overS').textContent = over[1]; $('overT').style.color = st.ph === 1 || st.ph === 2 ? 'var(--gold)' : st.dead && !st.wiped ? '#c3c8d8' : 'var(--red)'; }
   }
+
+  // ---------- 결과 (층을 마치거나 실패) ----------
+  var TITLES = { rescue: '구조왕', miner: '보석왕', faller: '낙하왕' }, resTimer = null, resAgain = 0, resAt = 0;
+  function showRes(m) {
+    var el = $('res'); clearInterval(resTimer);
+    if (!m.r) { el.classList.remove('on'); return; }
+    var r = m.r, mine = null; for (var i = 0; i < r.players.length; i++) if (me && r.players[i].id === me.id) mine = r.players[i];
+    el.classList.toggle('fail', !r.ok); el.classList.add('on');
+    $('resT').textContent = r.ok ? r.floor + '층 통과!' : r.floor + '층 실패';
+    $('resStars').innerHTML = r.stars.map(function (on) { return on ? '<b>★</b>' : '★'; }).join('');
+    var my = []; for (var k = 0; k < r.titles.length; k++) if (me && r.titles[k].ids.indexOf(me.id) >= 0) my.push(TITLES[r.titles[k].k] || r.titles[k].k);
+    $('resTitle').textContent = my.length ? '내 칭호: ' + my.join(' · ') : '';
+    $('resMe').innerHTML = (r.ok ? '수레 보석 <b>' + r.cart + '</b> · 점수 <b>' + r.score + '</b>' : '잃은 보석 <b>' + (r.lost + r.cartLost) + '</b>') +
+      (mine ? '<br>내가 캔 보석 <b>' + mine.mined + '</b> · 일으킴 <b>' + mine.revives + '</b> · 떨어짐 <b>' + mine.falls + '</b>' : '');
+    resAt = performance.now(); resAgain = resAt + (m.again != null ? m.again : 30) * 1000;
+    var tickRes = function () { var now = performance.now(), wait = Math.max(0, Math.ceil((resAgain - now) / 1000)); $('resBtn').disabled = now - resAt < 4000; $('resWait').textContent = wait + '초 뒤 처음부터 · 큰 화면에서 결과를 보세요'; };
+    tickRes(); resTimer = setInterval(tickRes, 250);
+    vibe(r.ok ? [60, 40, 60, 40, 200] : [300, 100, 300]);
+  }
+  $('resBtn').onclick = function () { send({ t: 'again' }); };
 
   // ---------- 화면 배치: 세로면 통째로 돌려서 가로로 ----------
   var rotated = false;

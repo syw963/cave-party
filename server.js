@@ -2,9 +2,10 @@
 // - 메인 화면(이 컴퓨터): http://localhost:PORT/host
 // - 폰: http://<컴퓨터 주소>:PORT/  (터치만 쓰니까 웹소켓으로 주고받음. HTTPS 경고 없음)
 // - 판정은 전부 서버가 함. 폰은 스틱 방향과 '점프를 눌렀다'만 보냄. 규칙 · 물리 숫자는 sim.js에 모여 있어요.
-// 지금은 3단계: 밧줄 동굴과 걷기 시험 동굴이 어두워지고, 헬멧 등불이 바위에 막혀 그림자를 만들어요. 등불 기름은 탐험대가 함께 쓰고 줄수록 등불이 작아져요 (보석 · 낙석은 다음 단계).
+// 지금은 4단계: 수정 동굴 1층을 처음부터 끝까지 해요. 벽의 보석을 캐고(큰 보석은 둘이), 떨어지는 돌을 피하고, 모두 승강기에 타면 층을 마치고 결과 화면이 나와요.
+// 모두 쓰러지면 실패(캔 보석을 잃음). 결과가 나오고 30초 뒤(또는 '다시 하기') 처음부터 다시 해요.
 // 최대 4명. 큰 화면은 사람마다 자기 화면을 하나씩 보여 줘요 (1명이면 통째로, 2명이면 좌우 반, 3~4명이면 4분할).
-// 처음 켤 때의 동굴은 CAVE=test 로 바꿀 수 있어요 (기본은 밧줄 동굴).
+// 처음 켤 때의 동굴은 CAVE=rope (밧줄 연습 동굴) · CAVE=test (걷기 시험 동굴)로 바꿀 수 있어요 (기본은 1층).
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -16,12 +17,17 @@ const qrcode = require('qrcode-generator');
 const S = require('./sim.js');
 const TestCave = require('./testcave.js');
 const RopeCave = require('./ropecave.js');
+const Floor1 = require('./floor1.js');
 const Pilot = require('./pilot.js');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 let port = Number(process.env.PORT) || 3005;
 const MAX_PLAYERS = 4;       // 큰 화면을 사람마다 나눠 보여 주므로 4명까지
-const WIPE_MS = 4000;       // 모두 쓰러지면 이만큼 보여 준 뒤 모두 처음 자리로
+const WIPE_MS = 4000;       // 연습 동굴(승강기 없음): 모두 쓰러지면 이만큼 보여 준 뒤 모두 처음 자리로
+const FAIL_MS = 2500;       // 1층: 모두 쓰러지면 이만큼 보여 준 뒤 결과 화면 (실패)
+const AGAIN_MS = 30000;     // 결과 화면을 이만큼 보여 준 뒤 처음부터 다시 (사람이 없고 봇만 있으면 AGAIN_BOT_MS)
+const AGAIN_BOT_MS = 12000;
+const AGAIN_PHONE_MS = 4000; // 결과가 나오고 이만큼 지나야 폰의 '다시 하기'가 먹힘 (결과를 볼 틈)
 const LOOP_MS = 4;          // 이 간격으로 깨어나 밀린 계산(초당 120번)을 함
 const GONE_MS = 30000;      // 끊긴 폰을 이만큼 기다렸다가 뺌
 const COLORS = ['#ff5a4f', '#5b9bff', '#ffe14a', '#62dd6c', '#ffa53a', '#3ed2d6', '#b47dff', '#ff7ccb']; // 앞의 넷이 한 판의 색 (서로 잘 구별되게)
@@ -60,10 +66,10 @@ function isLocal(addr) {
 // 사람도 봇도 참가자 목록에 똑같이 들어가요 (봇은 연결만 없음). 참가자 id = 동굴 안 탐험가 id.
 // 밧줄 동굴에서는 줄 순서가 사람 먼저(들어온 차례), 그 뒤에 봇이에요.
 const players = new Map(); // key(폰이 만든 비밀 값) → { key, id, name, color, ws, up, acct, bot, pilot, follower, lostAt, rtt }
-const CAVES = { rope: RopeCave, test: TestCave };
-const settings = { bots: Math.max(0, Math.min(MAX_PLAYERS - 1, Number(process.env.BOTS) || 0)), cave: process.env.CAVE === 'test' ? 'test' : 'rope' };
+const CAVES = { floor1: Floor1, rope: RopeCave, test: TestCave };
+const settings = { bots: Math.max(0, Math.min(MAX_PLAYERS - 1, Number(process.env.BOTS) || 0)), cave: CAVES[process.env.CAVE] ? process.env.CAVE : 'floor1' };
 let world = newWorld();
-function newWorld() { const src = CAVES[settings.cave]; return S.createWorld(src, { rope: !!src.rope }); }
+function newWorld() { const src = CAVES[settings.cave]; return S.createWorld(src, { rope: !!src.rope, seed: (Date.now() % 2147483647) || 1 }); } // (낙석 자리 · 때는 판마다 다르게)
 const hosts = new Set();
 let nextId = 1, botSeq = 0;
 const byId = (id) => { for (const p of players.values()) if (p.id === id) return p; return null; };
@@ -75,8 +81,9 @@ function send(ws, m) { if (ws && ws.readyState === 1) ws.send(typeof m === 'stri
 
 // 시범 봇. 사람이 들어와 자리가 모자라면 봇이 빠져요.
 // - 시험 동굴: 정해진 길을 계속 도는 길잡이 봇
-// - 밧줄 동굴: 줄 맨 앞이면 길잡이(밧줄 동굴 길), 아니면 앞사람을 따라오는 봇
-function botBrain(n) { return { pilot: Pilot.createPilot(settings.cave === 'rope' ? Pilot.ROPE_ROUTE : [['wait', n * 1.3], ...Pilot.TEST_ROUTE], { loop: settings.cave !== 'rope' }), follower: Pilot.createFollower(), rest: 0 }; }
+// - 1층 · 밧줄 동굴: 줄 맨 앞이면 길잡이(그 동굴의 길. 1층은 보석을 캐며 승강기까지), 아니면 앞사람을 따라오는 봇
+const ROUTES = { floor1: Pilot.FLOOR1_ROUTE, rope: Pilot.ROPE_ROUTE };
+function botBrain(n) { const r = ROUTES[settings.cave]; return { pilot: Pilot.createPilot(r || [['wait', n * 1.3], ...Pilot.TEST_ROUTE], { loop: !r }), follower: Pilot.createFollower(), rest: 0, wasLead: false }; }
 function resetBots() { let n = 0; for (const p of players.values()) if (p.bot) Object.assign(p, botBrain(n++)); }
 // 사람은 줄에서 마지막 사람 뒤(봇 앞)에 섬
 const humanSlot = () => world.players.filter((sp) => { const p = byId(sp.id); return p && !p.bot; }).length;
@@ -96,6 +103,7 @@ function syncBots() {
 function setCave(id) {
   if (!CAVES[id] || id === settings.cave) return;
   const order = world.players.map((sp) => sp.id);
+  clearResult();
   settings.cave = id; world = newWorld();
   for (const pid of order) S.addPlayer(world, pid);
   for (const sp of world.players) S.respawn(world, sp); // 각자 출발 자리로
@@ -106,16 +114,20 @@ function setCave(id) {
   pushAll();
   console.log(`  동굴: ${CAVES[id].name}`);
 }
-let wipeAt = 0; // 모두 쓰러진 뒤 처음 자리로 돌아갈 시각
+let wipeAt = 0;   // (연습 동굴) 모두 쓰러진 뒤 처음 자리로 돌아갈 시각
+let resultAt = 0; // (1층) 실패를 보여 준 뒤 결과 화면을 띄울 시각
+let againAt = 0, shownAt = 0, shown = null; // 결과 화면: 처음부터 다시 할 시각, 띄운 시각, 띄운 결과
+// 처음부터 다시: 1층이면 수레 · 사람마다 센 것까지 비우고, 연습 동굴이면 산소통 · 기름만 처음처럼
 function resetAll() {
-  wipeAt = 0;
-  S.resetFloor(world); // 산소통 · 기름 항아리 · 기름을 처음처럼
+  clearResult();
+  if (world.cave.lift) S.resetRun(world); else S.resetFloor(world); // 산소통 · 기름 항아리 · 기름 · 보석을 처음처럼 (죽은 사람도 다시 살아남)
   for (const sp of world.players) S.respawn(world, sp);
   world.ev.push({ k: 'reset' }); // (큰 화면: 다녀간 곳 지도를 지움)
   resetBots(); for (const p of players.values()) if (p.follower) Pilot.resetFollower(p.follower);
 }
 function dropPlayer(p) {
   players.delete(p.key); S.removePlayer(world, p.id);
+  if (!world.players.length) resetAll(); // 모두 나갔으면 다음에 올 사람은 처음부터
   if (p.ws) { p.ws.player = null; send(p.ws, { t: 'you', id: null }); }
   syncBots(); pushAll();
 }
@@ -134,6 +146,8 @@ function tick() {
   if (!n) return;
   if (world.ev.length) { events(world.ev); world.ev.length = 0; }
   if (wipeAt && now >= wipeAt) { wipeAt = 0; if (world.wiped) { console.log('  탐험대가 모두 쓰러짐: 처음 자리로'); resetAll(); } }
+  if (resultAt && now >= resultAt) { resultAt = 0; showResult(); }
+  if (againAt && now >= againAt) { console.log('  처음부터 다시'); resetAll(); }
   hostFrame();
   for (const p of players.values()) if (p.ws) phoneState(p);
 }
@@ -144,9 +158,17 @@ function driveBots() {
     if (!p.bot) continue;
     const sp = S.getPlayer(world, p.id); if (!sp) continue;
     if (!world.rope) { Pilot.drive(world, sp, p.pilot, h); continue; }
-    if (world.players.find((q) => !q.dead) !== sp) { Pilot.follow(world, sp, p.follower, h); continue; } // (죽은 사람은 줄에서 빠짐)
-    // 줄 맨 앞의 봇 (사람이 없음): 밧줄 동굴 길을 가고, 끝나거나 막히면 잠깐 쉬었다가 모두 처음 자리로
+    if (world.players.find((q) => !q.dead) !== sp) { Pilot.follow(world, sp, p.follower, h); p.wasLead = false; continue; } // (죽은 사람은 줄에서 빠짐)
+    // 줄 맨 앞의 봇 (사람이 없음): 그 동굴의 길을 감. 가는 도중에 맨 앞이 됐으면(앞사람이 나감 · 죽음) 가장 가까운 데부터 이어서
     sp.limp = false;
+    if (!p.wasLead) { p.wasLead = true; if (sp.go) { Pilot.resume(p.pilot, world, sp); p.rest = 0; } }
+    if (world.cave.lift) { // 1층: 다 오면 승강기에서 기다림 (Pilot이 쓰러진 동료를 일으키러 갔다 옴). 막혔거나 너무 오래 못 내려가면 처음부터
+      if (world.phase !== 'play') { S.setInput(sp, 0, 0); continue; }
+      if (p.pilot.failed || p.pilot.done) p.rest += h; else p.rest = 0;
+      if ((p.pilot.failed && p.rest > 3) || p.rest > 60) { console.log(`  길잡이 봇: ${p.pilot.failed || '승강기에서 너무 오래 기다림'} → 처음부터`); resetAll(); return; }
+      Pilot.drive(world, sp, p.pilot, h); continue;
+    }
+    // 밧줄 동굴: 끝나거나 막히면 잠깐 쉬었다가 모두 처음 자리로
     if (p.pilot.done || p.pilot.failed) {
       S.setInput(sp, 0, 0); p.rest += h;
       const all = world.players.every((q) => q.done || q.dead);
@@ -162,7 +184,11 @@ function events(list) {
     if (e.k === 'stun') { if (p && p.ws) send(p.ws, { t: 'fx', k: 'stun' }); }
     else if (e.k === 'wake') { if (p && p.ws) send(p.ws, { t: 'fx', k: 'wake' }); const q = byId(e.by); if (e.o2 && q && q.ws) send(q.ws, { t: 'fx', k: 'share', o2: e.o2 }); }
     else if (e.k === 'die') { if (p && p.ws) send(p.ws, { t: 'fx', k: 'die' }); if (p) console.log(`  ${p.name} 사망`); }
-    else if (e.k === 'wipe') { wipeAt = performance.now() + WIPE_MS; for (const q of players.values()) if (q.ws) send(q.ws, { t: 'fx', k: 'wipe' }); }
+    else if (e.k === 'wipe') { if (!world.cave.lift) wipeAt = performance.now() + WIPE_MS; for (const q of players.values()) if (q.ws) send(q.ws, { t: 'fx', k: 'wipe' }); }
+    else if (e.k === 'fail') { resultAt = performance.now() + FAIL_MS; console.log(`  탐험대가 모두 쓰러짐: 1층 실패 (캔 보석 ${world.result.lost}개를 잃음)`); }
+    else if (e.k === 'floorDone') showResult();
+    else if (e.k === 'gem') { for (const id of e.ids) { const q = byId(id); if (q && q.ws) send(q.ws, { t: 'fx', k: e.big ? 'gemBig' : 'gem' }); } }
+    else if (e.k === 'lift') { for (const q of players.values()) if (q.ws) send(q.ws, { t: 'fx', k: 'lift' }); console.log(`  승강기 출발: 보석 ${e.gems}개`); }
     else if (e.k === 'oilLow' || e.k === 'oilOut') { for (const q of players.values()) if (q.ws) send(q.ws, { t: 'fx', k: e.k === 'oilLow' ? 'oillow' : 'oilout' }); console.log(e.k === 'oilLow' ? '  기름이 얼마 안 남음' : '  기름이 바닥남'); }
     else if (PHONE_FX[e.k]) { if (p && p.ws) send(p.ws, { t: 'fx', k: PHONE_FX[e.k] }); }
     else if (e.k === 'flag') {
@@ -175,15 +201,42 @@ function events(list) {
 }
 // 폰을 떨게 할 일 (밧줄): 줄에 걸려 멈춤, 버티다 끌려가기 시작
 // 산소: 얼마 안 남음, 산소통을 주움. 기름 항아리를 주움 (기름이 얼마 안 남음 · 바닥남은 모든 폰에)
-const PHONE_FX = { catch: 'catch', slip: 'slip', hold: 'hold', o2low: 'o2low', tank: 'tank', jar: 'jar' };
+// 보석: 캔 사람에게(위에서), 흘린 보석을 주운 사람에게
+const PHONE_FX = { catch: 'catch', slip: 'slip', hold: 'hold', o2low: 'o2low', tank: 'tank', jar: 'jar', pick: 'pick' };
+// 결과 화면 메시지: 결과 + 사람마다 이름 · 색 · 봇인지 + 몇 초 뒤 처음부터 하는지
+function resultMsg() {
+  const who = {}; for (const p of players.values()) who[p.id] = [p.name, p.color, p.bot ? 1 : 0];
+  return { t: 'result', r: shown, who, again: Math.max(0, Math.round((againAt - performance.now()) / 1000)) };
+}
+function clearResult() {
+  wipeAt = 0; resultAt = 0; againAt = 0;
+  if (!shown) return;
+  shown = null; const s = JSON.stringify({ t: 'result', r: null });
+  for (const ws of hosts) send(ws, s); for (const p of players.values()) if (p.ws) send(p.ws, s);
+}
+// 결과 화면 띄우기: 큰 화면과 모든 폰에 같은 결과 (이름 · 색을 붙여서). AGAIN_MS 뒤 처음부터
+function showResult() {
+  const r = world.result; if (!r) return;
+  shown = r; shownAt = performance.now(); againAt = shownAt + (humans() ? AGAIN_MS : AGAIN_BOT_MS);
+  const s = JSON.stringify(resultMsg());
+  for (const ws of hosts) send(ws, s);
+  for (const p of players.values()) if (p.ws) send(p.ws, s);
+  console.log(`  ${r.ok ? '층을 마침' : '실패'}: 수레 ${r.cart} · 기름 ${r.oil}초 · 점수 ${r.score} · 별 ${r.starN}개`);
+}
 
 // ---------- 화면에 보낼 것 ----------
 let frameSeq = 1; // 동굴을 바꾸면 늘어남 (큰 화면이 시계를 새로 맞춤)
 function hostFrame() { // 계산할 때마다 (큰 화면은 같은 컴퓨터라 부담 없음)
   if (!hosts.size) return;
-  const s = JSON.stringify({ t: 'f', T: Math.round(world.t * 1e4) / 1e4, s: frameSeq, p: S.snapshot(world), r: world.rope ? S.ropeSnap(world) : null, k: S.tankMask(world), j: S.jarMask(world), o: Math.round(world.oil * 10) / 10, w: world.wiped ? 1 : 0 });
+  const m = { t: 'f', T: Math.round(world.t * 1e4) / 1e4, s: frameSeq, p: S.snapshot(world), r: world.rope ? S.ropeSnap(world) : null, k: S.tankMask(world), j: S.jarMask(world), o: Math.round(world.oil * 10) / 10, w: world.wiped ? 1 : 0 };
+  if (world.gems.length) { m.g = S.gemMask(world); m.gp = S.gemProg(world); }
+  if (world.loose.length) m.lg = S.looseSnap(world);
+  if (world.rocks.length) m.rk = S.rockSnap(world);
+  if (world.cave.lift) { m.ph = PHASE[world.phase]; m.bag = world.bag; m.cart = world.cart; m.li = [world.liftIn, world.liftNeed, Math.round(world.liftWait * 100) / 100, Math.round(world.liftT * 100) / 100]; }
+  const s = JSON.stringify(m);
   for (const ws of hosts) send(ws, s);
 }
+const PHASE = { play: 0, lift: 1, done: 2, fail: 3 };
 function caveMsg() { return { t: 'cave', id: settings.cave, cave: CAVES[settings.cave], caves: Object.keys(CAVES).map((id) => ({ id, name: CAVES[id].name })), tuneRange: S.TUNE, tuneDef: S.DEFAULTS }; }
 function tuneOut() { const o = {}; for (const k of Object.keys(S.TUNE)) o[k] = S.P[k]; return o; }
 function hostState() {
@@ -206,6 +259,12 @@ function phoneState(p) {
     oil: Math.ceil(world.oil), oilm: S.P.OIL_MAX, oilLow: world.oilLow ? 1 : 0,
     done: sp.done, time: sp.done ? Math.round(sp.runT * 10) / 10 : 0, best: Math.round(sp.best * 10) / 10,
     rope: world.rope ? 1 : 0, hang: sp.hang && !sp.ground ? 1 : 0, slip: sp.slip ? 1 : 0, strain: sp.strain > 0 && !sp.slip ? 1 : 0, load: Math.round(sp.load * 10) / 10 };
+  if (world.cave.lift) { // 1층: 보석 (캔 것 · 수레), 캐는 중 (1 캐는 중 · 2 큰 보석인데 혼자), 승강기 (탔는지 · 몇 명 탔는지), 진행 (PHASE)
+    m.lift = 1; m.ph = PHASE[world.phase]; m.bag = world.bag; m.cart = world.cart;
+    const g = sp.mine >= 0 ? world.gems[sp.mine] : null;
+    m.mine = g ? (sp.mineAlone ? 2 : 1) : 0; m.mp = g ? Math.round(g.prog * 20) * 5 : 0;
+    m.lin = sp.inLift ? 1 : 0; m.ln = world.liftIn; m.lnd = world.liftNeed;
+  }
   const s = JSON.stringify(m);
   if (s !== p.lastSent) { p.lastSent = s; send(p.ws, s); }
 }
@@ -217,7 +276,7 @@ NEAR.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
 function onHost(ws, m) {
   if (m.t === 'bots') { if (Number.isInteger(m.n) && m.n >= 0 && m.n < MAX_PLAYERS) { settings.bots = m.n; syncBots(); pushAll(); } return; }
   if (m.t === 'kick') { const p = byId(m.id); if (p && !p.bot) dropPlayer(p); return; }
-  if (m.t === 'reset') { resetAll(); return; } // 모두 처음 자리로
+  if (m.t === 'reset' || m.t === 'again') { resetAll(); return; } // 모두 처음 자리로 (1층은 처음부터) · 결과 화면의 '다시 하기'
   if (m.t === 'cave') { if (typeof m.id === 'string') setCave(m.id); return; }
   if (m.t === 'place') { // 시험용: 큰 화면에서 찍은 자리로 옮김. 딱 그 자리가 바위면 가까운 빈자리를 찾음. 밧줄 동굴에서는 탐험대 전체를 옮김
     const p = byId(m.id), sp = p && !p.bot ? S.getPlayer(world, p.id) : null, x = Number(m.x), y = Number(m.y);
@@ -267,6 +326,7 @@ function onPhone(ws, m) {
   if (m.t === 'in') { S.setInput(sp, Number(m.x), Number(m.y)); return; }
   if (m.t === 'j') { S.pressJump(sp); return; }
   if (m.t === 're') { if (!world.rope) S.respawn(world, sp); return; } // 밧줄 동굴에서는 혼자 처음 자리로 못 감 (큰 화면의 '모두 처음 자리로')
+  if (m.t === 'again') { if (shown && performance.now() - shownAt >= AGAIN_PHONE_MS) resetAll(); return; } // 결과 화면에서 '다시 하기'
   if (m.t === 'leave') { console.log(`  - ${p.name}`); dropPlayer(p); }
 }
 function attach(ws, p) {
@@ -275,6 +335,7 @@ function attach(ws, p) {
   if (ws.acct) p.acct = ws.acct;
   const sp = S.getPlayer(world, p.id); if (sp) sp.away = false;
   send(ws, { t: 'you', id: p.id, name: p.name, color: p.color });
+  if (shown) send(ws, resultMsg());
   pushAll();
 }
 
@@ -330,7 +391,9 @@ wss.on('connection', (ws, req) => {
       if (!ws.local) return send(ws, { t: 'error', code: 'host_local_only' });
       ws.role = 'host'; hosts.add(ws);
       send(ws, caveMsg());
-      send(ws, hostState()); return;
+      send(ws, hostState());
+      if (shown) send(ws, resultMsg());
+      return;
     }
     if (ws.role === 'host') return onHost(ws, m);
     onPhone(ws, m);
@@ -359,7 +422,7 @@ server.on('error', (err) => {
 server.on('listening', () => {
   const hostUrl = `http://localhost:${port}/host`;
   console.log('');
-  console.log(`  동굴 탐험대 서버가 켜졌어요 (3단계: 빛과 기름) · 지금 동굴: ${CAVES[settings.cave].name}`);
+  console.log(`  동굴 탐험대 서버가 켜졌어요 (4단계: 보석 · 낙석 · 승강기로 1층 완성) · 지금 동굴: ${CAVES[settings.cave].name}`);
   console.log('');
   console.log(`  메인 화면 (이 컴퓨터) : ${hostUrl}`);
   console.log(`  폰 접속 주소          : ${joinUrl()}`);
