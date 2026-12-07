@@ -2,9 +2,9 @@
 // 여기에는 통신이 없고 계산만 있어요. 동굴(world) 하나에 탐험가(player)들이 있고, step()을 부르면 1/120초씩 흘러가요.
 // 좌표: x는 오른쪽, y는 아래쪽(깊이). 한 칸은 가로세로 1m. 탐험가의 (x, y)는 발바닥 가운데. 거리는 m, 시간은 초.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.CaveSim = factory();
-})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./rope.js'));
+  else root.CaveSim = factory(root.CaveRope);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Rope) {
   'use strict';
 
   // ---------- 숫자 (해 보면서 여기만 고치면 돼요. 큰 화면의 '조작감 조절'로 켜 둔 채 바꿔 볼 수도 있어요) ----------
@@ -39,12 +39,27 @@
     UPDOWN: 0.5,       // 사다리를 잡으려면 위아래로 이만큼
     DROP_HOLD: 0.12,   // 발판에서 내려가려면 스틱을 아래로 이만큼 누르고 있기
     DROP_T: 0.25,      // 그 뒤 이 시간 동안 딛고 있던 발판을 통과 (바로 아래 발판에는 다시 섬)
+    // ---- 밧줄 (2단계) ----
+    ROPE_LEN: 5,       // 두 사람 사이 줄 길이 한도 (꺾인 길을 따라 잼). 안전한 낙하 높이(4m)보다 길어야 매달리는 장면이 나옴
+    ROPE_MIN: 0.7,     // 줄을 타고 올라가 줄일 수 있는 가장 짧은 길이
+    ROPE_ITER: 6,      // 줄 계산을 한 번에 몇 번 되풀이할지 (많을수록 덜 늘어나 보임)
+    HOLD: 1,           // 땅에 선(또는 사다리를 잡은) 한 사람이 버티는 매달린 사람 수
+    SLIP_T: 1,         // 버틸 수 있는 수를 넘으면 이만큼 버티다 미끄러짐
+    ROPE_VMAX: 5,      // 줄이 사람을 잡아당겨 낼 수 있는 가장 빠른 속도 (갑자기 당겨져도 튕겨 날아가지 않게)
+    SLIP_OFF: 0.25,    // 미끄러지다가 다시 버틸 만해진 뒤 이만큼 지나야 멈춤 (멈췄다 미끄러졌다 깜빡이지 않게)
+    SLIP_V: 1.5,       // 못 버티고 끌려갈 때의 빠르기 (그동안 매달린 사람은 그만큼 내려감)
+    HAUL: 0.5,         // 매달린 사람을 끌어올리며 걸을 때 속도 비율
+    DRAG: 0.75,        // 누운 사람을 끌며 걸을 때 속도 비율
+    SWING: 10,         // 매달려 좌우로 흔드는 힘
+    HANG_LEDGE: 0.75,  // 매달린 채 턱 윗면이 발에서 이만큼 안이면 올라섬
+    GRAB_STEEP: 0.6,   // 줄이 이보다 가파르게 위로 가면 스틱을 위로 밀어 줄을 잡을 수 있음 (위쪽 성분)
   };
   const P = Object.assign({}, DEFAULTS);
   // 큰 화면에서 켜 둔 채 바꿔 볼 수 있는 값: [가장 작게, 가장 크게, 한 칸]
   const TUNE = {
     WALK: [3, 8, 0.1], JUMP_H: [1.1, 1.9, 0.05], JUMP_T: [0.2, 0.5, 0.01], FALL_G: [20, 70, 1],
     COYOTE: [0, 0.3, 0.01], BUFFER: [0, 0.3, 0.01], LEDGE: [0, 0.45, 0.05], AIR_ACC: [10, 80, 1], CLIMB: [2, 5, 0.1],
+    ROPE_LEN: [3, 8, 0.5], HOLD: [1, 3, 1], HAUL: [0.2, 1, 0.05], SWING: [0, 30, 1],
   };
   // 위 숫자에서 따라 나오는 값
   const D = { G_UP: 0, JUMP_V: 0, HW: 0, HT: 0 };
@@ -102,10 +117,12 @@
     return true;
   }
 
-  function createWorld(caveSrc) { return { cave: parseCave(caveSrc), t: 0, players: [], ev: [] }; }
+  // opts.rope: 모두를 들어온 순서대로 밧줄 한 줄로 이음
+  function createWorld(caveSrc, opts) { return { cave: parseCave(caveSrc), t: 0, players: [], ev: [], rope: !!(opts && opts.rope), ropes: [] }; }
 
   // ---------- 탐험가 ----------
-  function addPlayer(w, id) {
+  // at: 줄에서 몇 번째에 넣을지 (없으면 맨 끝). 밧줄이 있으면 줄 바로 앞사람 자리에서 시작
+  function addPlayer(w, id, at) {
     const used = new Set(w.players.map((p) => p.slot));
     let slot = 0; while (used.has(slot)) slot++;
     const p = {
@@ -121,12 +138,25 @@
       ix: 0, iy: 0,    // 스틱 (-1 ~ 1, 위가 -)
       away: false,     // 폰이 끊김: 조작이 안 먹힘
       running: false, done: false, runT: 0, best: 0, noRun: false, // 시험 코스 시간 재기
+      // 밧줄
+      rp: null, rn: null, // 앞사람과 잇는 줄, 뒷사람과 잇는 줄
+      hang: false,     // 줄에 매달려 있음 (공중에서 줄이 받쳐 줌)
+      anchor: false,   // 버티는 사람 (땅에 섰거나 사다리를 잡음)
+      load: 0,         // 버티고 있는 매달린 사람 수
+      strain: 0, slip: false, calm: 0, // 버틸 수를 넘긴 시간, 미끄러지는 중, 다시 버틸 만해진 시간
+      side: 0,         // 무게가 걸린 쪽 (-1 앞사람 줄, 1 뒷사람 줄, 2 양쪽)
+      limp: false,     // 몸을 맡김: 버티지 않고 줄에 끌려감 (따라오는 봇이 막혔을 때)
+      haulK: 1, pullX: 0, pullY: 0, // 끌며 걸을 때 속도 비율과 줄이 당기는 쪽
+      px: 0, py: 0, rdx: 0, rdy: 0, // 이번 계산을 시작한 자리, 줄에 끌려 움직인 양
     };
-    w.players.push(p);
+    const n = w.players.length, i = at == null ? n : Math.max(0, Math.min(n, at));
+    w.players.splice(i, 0, p);
     respawn(w, p);
+    if (w.rope) { const q = w.players[i - 1] || w.players[i + 1]; if (q) moveTo(w, p, q.x, q.y); }
+    relink(w);
     return p;
   }
-  function removePlayer(w, id) { const i = w.players.findIndex((p) => p.id === id); if (i >= 0) w.players.splice(i, 1); }
+  function removePlayer(w, id) { const i = w.players.findIndex((p) => p.id === id); if (i >= 0) { w.players.splice(i, 1); relink(w); } }
   function getPlayer(w, id) { for (const p of w.players) if (p.id === id) return p; return null; }
   // 출발 자리로
   function respawn(w, p) {
@@ -135,7 +165,18 @@
     p.ground = true; p.climb = false; p.stun = 0; p.revive = 0;
     p.coyote = p.buf = p.regrab = p.dropT = p.downHold = 0; p.fallFrom = p.y;
     p.running = false; p.done = false; p.runT = 0; p.noRun = false;
+    loose(p);
     w.ev.push({ k: 'spawn', id: p.id });
+    resetRopes(w, p);
+  }
+  function loose(p) { p.hang = false; p.slip = false; p.strain = 0; p.calm = 0; p.load = 0; p.side = 0; p.haulK = 1; }
+  // (x, y)로 옮김. 그 자리가 딛고 설 수 있는 곳이면 선 채로
+  function moveTo(w, p, x, y) {
+    if (!fits(w.cave, x, y)) return false;
+    p.x = x; p.y = y; p.vx = p.vy = 0; p.climb = false; p.fallFrom = y;
+    p.ground = support(w.cave, p);
+    resetRopes(w, p);
+    return true;
   }
   // 시험용: 원하는 자리에 옮겨 놓기 (몸이 바위에 끼는 자리면 안 옮김).
   // 옮긴 뒤에는 처음 자리로 돌아가기 전까지 코스 시간을 재지 않음
@@ -145,7 +186,9 @@
     p.ground = false; p.climb = false; p.stun = 0; p.revive = 0;
     p.coyote = p.buf = p.regrab = p.dropT = p.downHold = 0; p.fallFrom = p.y;
     p.running = false; p.done = false; p.runT = 0; p.noRun = true;
+    loose(p);
     w.ev.push({ k: 'spawn', id: p.id });
+    resetRopes(w, p);
     return true;
   }
   function setInput(p, ix, iy) {
@@ -229,7 +272,7 @@
     for (let r = r0; r <= r1; r++) if (solid(c, col, r)) { hit = true; if (r !== r1) lowOnly = false; }
     if (!hit) { p.x = nx; return; }
     const wallX = dir > 0 ? col - D.HW : col + 1 + D.HW; // 벽에 딱 붙은 자리
-    if (!p.ground && lowOnly && push * dir > 0 && p.vy >= -1 && p.y - r1 <= P.LEDGE + EPS) {
+    if (!p.ground && lowOnly && push * dir > 0 && (p.vy >= -1 || p.hang) && p.y - r1 <= (p.hang ? P.HANG_LEDGE : P.LEDGE) + EPS) {
       const up = wallX + dir * 0.1; // 턱 위로 한 뼘 올라선 자리
       if (!solid(c, col, r1 - 1) && fits(c, wallX, r1) && fits(c, up, r1)) {
         p.x = up; p.y = r1; land(w, p);
@@ -240,7 +283,7 @@
     p.x = wallX; p.vx = 0;
   }
   // 위아래로 움직이기 (한 번에 한 칸보다 적게 움직임)
-  function moveY(w, p, dy) {
+  function moveY(w, p, dy, quiet) {
     const c = w.cave;
     const c0 = Math.floor(p.x - D.HW + EPS), c1 = Math.floor(p.x + D.HW - EPS);
     if (dy > 0) {
@@ -262,7 +305,7 @@
             if (fits(c, x2, ny)) { p.x = x2; p.y = ny; return; }
           }
           p.y = hOld + D.HT; p.vy = 0;
-          w.ev.push({ k: 'bump', id: p.id });
+          if (!quiet) w.ev.push({ k: 'bump', id: p.id });
           return;
         }
       }
@@ -296,17 +339,23 @@
       } else p.downHold = 0;
     }
 
-    // 좌우
-    const target = mx * P.WALK;
+    // 좌우. 매달려 있으면 약하게 흔들기만, 미끄러지는 중이면 끌려감, 무거운 사람을 끌고 있으면 느리게
+    const hang = p.hang && !p.ground, slip = p.slip && p.ground;
+    const mx2 = slip ? 0 : mx;
+    const target = mx2 * P.WALK * (mx2 * p.pullX < 0 ? p.haulK : 1);
     let a;
-    if (p.ground) a = mx === 0 ? P.DEC : (target * p.vx < 0 ? P.TURN : P.ACC);
-    else a = mx === 0 ? P.AIR_DEC : P.AIR_ACC;
+    if (p.ground) a = mx2 === 0 ? P.DEC : (target * p.vx < 0 ? P.TURN : P.ACC);
+    else if (hang) a = mx2 === 0 ? 0 : P.SWING;
+    else a = mx2 === 0 ? P.AIR_DEC : P.AIR_ACC;
     p.vx = approach(p.vx, target, a * h);
     if (mx) p.face = mx > 0 ? 1 : -1;
 
-    // 점프: 딛고 있거나, 발판을 벗어난 지 얼마 안 됐으면
+    // 점프: 딛고 있거나, 발판을 벗어난 지 얼마 안 됐으면. 줄에 매달려 있으면 사다리에서처럼 조금 약하게
     if (p.buf > 0 && (p.ground || p.coyote > 0)) {
-      p.vy = -D.JUMP_V; p.ground = false; p.coyote = 0; p.buf = 0;
+      p.vy = -D.JUMP_V; p.ground = false; p.coyote = 0; p.buf = 0; p.slip = false;
+      w.ev.push({ k: 'jump', id: p.id });
+    } else if (p.buf > 0 && hang) {
+      p.vy = -D.JUMP_V * P.LADDER_JUMP; p.buf = 0;
       w.ev.push({ k: 'jump', id: p.id });
     }
 
@@ -351,7 +400,7 @@
     // 사다리 가운데로 붙으면서 오르내림
     p.x = approach(p.x, cx + 0.5, P.LADDER_SNAP * h);
     const a = Math.abs(iy), my = a <= 0.25 ? 0 : Math.min(1, (a - 0.25) / 0.45) * (iy > 0 ? 1 : -1);
-    p.vx = 0; p.vy = my * P.CLIMB;
+    p.vx = 0; p.vy = my * P.CLIMB * (my * p.pullY < 0 ? p.haulK : 1); // 매달린 사람을 끌어올리면 느리게
     if (!my) return;
     if (Math.abs(p.x - (cx + 0.5)) > 0.2 + EPS) { p.vy = 0; return; } // 몸이 사다리 칸 안에 들어온 뒤에 오르내림 (옆 칸 바위에 끼지 않게)
     const c0 = Math.floor(p.x - D.HW + EPS), c1 = Math.floor(p.x + D.HW - EPS);
@@ -394,11 +443,268 @@
     else stepFree(w, p, h, ix, iy);
   }
 
+
+  // ---------- 밧줄 ----------
+  // 줄 하나 = 앞사람(a)과 뒷사람(b)의 허리를 잇는 rope.js의 꺾은선(g) + 길이 한도.
+  //   len: 줄 길이 한도. 매달린 사람이 줄을 타고 오르면 줄어들고(climber), 땅에 서면 다시 ROPE_LEN
+  //   lim: 순간이동 뒤처럼 처음부터 한도보다 길게 놓인 줄의 임시 한도 (가까워질수록 줄어 ROPE_LEN으로 돌아옴)
+  // 버티는 사람(땅에 섰거나 사다리를 잡음)은 줄에 끌려가지 않고, 매달린 사람 · 누운 사람 · 끊긴 사람은 끌려와요.
+  // 둘 다 버티고 서 있는데 줄이 넘치면 이번에 걸어서 당긴 사람이 되돌아가요 (더 못 감).
+  const waist = (p) => p.y - D.HT / 2;
+  function limitOf(r) { return Math.max(Math.min(r.len, P.ROPE_LEN), r.lim); }
+  function relink(w) {
+    const old = w.ropes || []; w.ropes = [];
+    for (const p of w.players) { p.rp = null; p.rn = null; }
+    if (!w.rope) return;
+    for (let i = 0; i + 1 < w.players.length; i++) {
+      const a = w.players[i], b = w.players[i + 1];
+      let r = old.find((q) => q.a === a && q.b === b);
+      if (!r) {
+        r = { a, b, g: Rope.create(a.x, waist(a), b.x, waist(b)), len: P.ROPE_LEN, lim: 0, climber: 0, taut: false, heavy: false };
+        Rope.route(w.cave, r.g);
+        const now = Rope.length(r.g); r.lim = now > P.ROPE_LEN ? now : 0;
+      }
+      a.rn = r; b.rp = r;
+      w.ropes.push(r);
+    }
+  }
+  // 이 사람에게 이어진 줄을 지금 자리에서 다시 걸침 (순간이동 뒤)
+  function resetRopes(w, p) {
+    for (const r of [p.rp, p.rn]) {
+      if (!r) continue;
+      Rope.reset(w.cave, r.g, r.a.x, waist(r.a), r.b.x, waist(r.b));
+      const now = Rope.length(r.g); r.lim = now > P.ROPE_LEN ? now : 0;
+      r.len = P.ROPE_LEN; r.climber = 0;
+    }
+  }
+  // 줄 끝을 사람의 지금 허리로 옮김. 계산이 어긋나 줄이 바위를 지나게 되면 가장 짧은 길로 다시 걸침
+  function syncEnd(c, r, end, p) {
+    Rope.moveEnd(c, r.g, end, p.x, waist(p));
+    const q = Rope.near(r.g, end), x = end ? r.g.bx : r.g.ax, y = end ? r.g.by : r.g.ay;
+    if (!Rope.clear(c, x, y, q.x, q.y)) Rope.route(c, r.g);
+  }
+  function syncPlayer(c, p) { if (p.rp) syncEnd(c, p.rp, 1, p); if (p.rn) syncEnd(c, p.rn, 0, p); }
+  // 줄 끝에서 줄을 따라 처음 만나는 점 쪽의 단위 벡터
+  function dirTo(g, end) {
+    const q = Rope.near(g, end), x = end ? g.bx : g.ax, y = end ? g.by : g.ay;
+    const dx = q.x - x, dy = q.y - y, d = Math.hypot(dx, dy);
+    return d > 1e-9 ? { x: dx / d, y: dy / d } : { x: 0, y: 0 };
+  }
+  // 몸을 받쳐 주는 줄: 이어진 줄 가운데 위로 가장 가파르게 올라가는 것
+  function supportRope(p) {
+    let best = null;
+    for (const [r, end] of [[p.rp, 1], [p.rn, 0]]) {
+      if (!r) continue;
+      const u = dirTo(r.g, end);
+      if (!best || u.y < best.u.y) best = { r, end, u };
+    }
+    return best;
+  }
+  // 버티는 사람: 땅에 섰거나 사다리를 잡음. 못 버티고 끌려가는 중이어도 줄을 놓지는 않음 (정해진 빠르기로만 끌려감)
+  // limp: 봇이 못 따라가겠을 때 몸을 맡김 (끌려감)
+  const isAnchor = (p) => p.climb || (!p.limp && p.ground && !(p.stun > 0) && !p.away);
+
+  // 줄이 넘친 만큼(amt) 이 사람을 줄 쪽(u)으로 끌어당김. 바위에는 막힘
+  function pull(w, p, u, amt) {
+    const c = w.cave, x0 = p.x, y0 = p.y;
+    if (p.anchor) { // 버티는 사람이 걸어서(사다리로) 당긴 경우: 이번에 움직인 만큼 안에서 되돌아감
+      const mx = p.x - p.px, my = p.y - p.py, m = Math.hypot(mx, my);
+      if (m < 1e-9) return 0;
+      const k = -(mx * u.x + my * u.y) / m; // 되돌아가는 1m마다 줄어드는 길이
+      if (k <= 1e-6) return 0;
+      const back = Math.min(m, amt / k);
+      const nx = p.x - mx / m * back, ny = p.y - my / m * back;
+      if (fits(c, nx, ny)) { p.x = nx; p.y = ny; } else { p.x = p.px; p.y = p.py; }
+    } else if (p.ground && !(u.y < -0.75)) { // 누운 사람 · 미끄러지는 사람: 바닥을 따라 옆으로 끌림
+      if (Math.abs(u.x) >= 0.3) moveX(w, p, Math.sign(u.x) * Math.min(amt / Math.abs(u.x), amt * 3), 0); // 줄이 거의 바닥 쪽으로 가면 바닥이 막아 줌
+      if (Math.abs(p.x - x0) < amt * 0.25 && u.y < -0.3) { p.ground = false; moveY(w, p, u.y * amt, true); } // 벽에 막혔고 줄이 위로 가면 들림
+    } else { // 공중: 줄 쪽으로 곧장
+      p.ground = false;
+      moveX(w, p, u.x * amt, 0);
+      if (!p.ground) moveY(w, p, u.y * amt, true);
+    }
+    p.rdx += p.x - x0; p.rdy += p.y - y0;
+    syncPlayer(c, p);
+    return Math.hypot(p.x - x0, p.y - y0);
+  }
+  // 줄 하나를 한도 안으로 되돌림
+  function fix(w, r) {
+    const g = r.g, ex = Rope.length(g) - limitOf(r);
+    if (ex <= 1e-6) return ex;
+    const A = r.a, B = r.b, ua = dirTo(g, 0), ub = dirTo(g, 1);
+    let wa = A.anchor ? 0 : 1, wb = B.anchor ? 0 : 1;
+    if (!wa && !wb) { // 버티는 사람끼리 (또는 끌려올 사람이 막혀서 못 옴): 이번에 걸어서 당긴 사람이 되돌아감
+      wa = A.anchor ? Math.max(0, -((A.x - A.px) * ua.x + (A.y - A.py) * ua.y)) : 0;
+      wb = B.anchor ? Math.max(0, -((B.x - B.px) * ub.x + (B.y - B.py) * ub.y)) : 0;
+      if (wa + wb < 1e-9) return ex;
+    }
+    const sum = wa + wb;
+    if (wa) pull(w, A, ua, ex * wa / sum);
+    if (wb) pull(w, B, ub, ex * wb / sum);
+    return Rope.length(g) - limitOf(r);
+  }
+  // 매달린 채 줄을 타고 꼭대기 모서리까지 오면 턱 위로 올라섬
+  function topOut(w, p, s) {
+    const c = w.cave, o = s.r.g.pts.length ? Rope.near(s.r.g, s.end) : null;
+    if (!o || !(o.vy > o.y)) return false; // 바위 윗면의 모서리에 걸린 줄만
+    const sx = o.vx > o.x ? 1 : -1, rx = sx > 0 ? o.vx : o.vx - 1, top = o.vy;
+    if (!(p.y > top && p.y - top <= P.HANG_LEDGE + 0.05) || Math.abs(p.x - o.vx) > D.HW + 0.4) return false;
+    const nx = o.vx + sx * 0.4;
+    if (!solid(c, rx, top) || !fits(c, nx, top)) return false;
+    p.x = nx; p.y = top; p.vx = 0; p.vy = 0; p.fallFrom = top; p.hang = false;
+    land(w, p);
+    w.ev.push({ k: 'ledge', id: p.id });
+    syncPlayer(c, p);
+    // 올라서며 한 번에 옮겨진 만큼 뒤쪽 줄이 갑자기 당겨지지 않게, 늘어난 길이를 임시 한도로 둠 (가까워지면 원래대로)
+    for (const r of [p.rp, p.rn]) if (r && r !== s.r) { const L = Rope.length(r.g); if (L > limitOf(r)) r.lim = L; }
+    return true;
+  }
+
+  function solveRopes(w, h) {
+    const c = w.cave, R = w.ropes, ps = w.players;
+    // 1) 이번 계산에서 사람이 움직인 만큼 줄 끝을 옮김 (스친 모서리에 걸고, 펴지면 풂)
+    for (const p of ps) syncPlayer(c, p);
+    for (const p of ps) { p.rdx = 0; p.rdy = 0; p.anchor = isAnchor(p); p.wasHang = p.hang; p.vyIn = p.vy; if (p.ground || p.climb) p.hang = false; }
+    // 2) 줄 길이 한도: 탄 사람이 줄에서 내려왔으면 다시 원래 길이. 순간이동으로 늘어난 줄은 가까워진 만큼 줄어듦
+    for (const r of R) {
+      const cl = r.climber === r.a.id ? r.a : r.climber === r.b.id ? r.b : null;
+      if (!cl || cl.ground || cl.climb || cl.stun > 0 || cl.away) { r.len = P.ROPE_LEN; r.climber = 0; }
+      r.len = Math.min(r.len, P.ROPE_LEN);
+      if (r.lim > 0) { r.lim = Math.min(r.lim, Rope.length(r.g)); if (r.lim <= r.len) r.lim = 0; }
+      // 턱에 올려 주기처럼 한 번에 훌쩍 옮겨진 사람의 줄은 갑자기 당기지 않고 늘어난 길이를 임시 한도로 둠
+      const jump = (p) => Math.hypot(p.x - p.px, p.y - p.py) > 0.25;
+      if (jump(r.a) || jump(r.b)) { const L = Rope.length(r.g); if (L > limitOf(r)) r.lim = L; }
+    }
+    // 3) 줄 잡기 · 줄 타기 (스틱 위: 오르기, 아래: 내려가기)
+    for (const p of ps) {
+      if (p.stun > 0 || p.away || p.climb || p.slip) continue;
+      const s = supportRope(p); if (!s) continue;
+      const up = p.iy < -P.UPDOWN, down = p.iy > P.UPDOWN;
+      if (!p.hang) {
+        if (!(up && p.regrab <= 0 && s.u.y < -P.GRAB_STEEP)) continue;
+        s.r.len = Math.min(s.r.len, Rope.length(s.r.g)); s.r.climber = p.id;
+        if (p.ground) { p.ground = false; p.vy = 0; p.anchor = false; }
+        p.hang = true; w.ev.push({ k: 'rope', id: p.id });
+      }
+      if (up) { s.r.len = Math.max(P.ROPE_MIN, s.r.len - P.CLIMB * h); s.r.climber = p.id; }
+      else if (down && s.r.climber === p.id) s.r.len = Math.min(P.ROPE_LEN, s.r.len + P.CLIMB * h);
+    }
+    // 끌려가는 사람: 줄이 당기는 쪽으로 정해진 빠르기만큼 미끄러짐 (사다리였다면 이미 손을 놓쳐 떨어지는 중)
+    for (const p of ps) {
+      if (!p.slip || !p.ground) continue;
+      if (p.pullY > 0.7 && onlyThin(c, p)) { p.dropT = P.DROP_T; p.dropRow = Math.round(p.y); p.ground = false; p.coyote = 0; p.anchor = false; continue; } // 발판 · 사다리 꼭대기에서는 아래로 끌려 떨어짐
+      if (p.pullX) { moveX(w, p, Math.sign(p.pullX) * P.SLIP_V * h, 0); syncPlayer(c, p); }
+    }
+    // 4) 넘친 줄을 되돌림 (앞뒤로 번갈아 여러 번). 끌려올 사람이 막혀 남은 것은 당긴 사람이 되돌아감
+    const sweep = (n) => { for (let it = 0; it < n; it++) for (let k = 0; k < R.length; k++) fix(w, R[it % 2 ? R.length - 1 - k : k]); };
+    sweep(P.ROPE_ITER);
+    //    그래도 넘친 줄: 매달린 사람들을 사이에 두고 양쪽에서 버티는 사람이 당기는 경우. 줄을 따라 가장 가까운 버티는 사람을 찾아
+    //    이번에 걸어서(사다리로) 멀어진 사람을 되돌림
+    for (let pass = 0; pass < 3; pass++) {
+      let any = false;
+      for (const r of R) {
+        const ex = Rope.length(r.g) - limitOf(r);
+        if (ex <= 0.01) continue;
+        for (const side of [0, 1]) {
+          let q = side ? r.b : r.a, rr = r, e = side;
+          while (!q.anchor) {
+            const nr = side ? q.rn : q.rp;
+            if (!nr || Rope.length(nr.g) < limitOf(nr) - 0.03) { q = null; break; }
+            rr = nr; q = side ? nr.b : nr.a; e = side;
+          }
+          if (q && pull(w, q, dirTo(rr.g, e), ex) > 0) any = true;
+        }
+      }
+      if (!any) break;
+      sweep(2);
+    }
+    //    그래도 못 맞춘 줄(바위에 막혀 끌려오지도 되돌아가지도 못함)은 지금 길이를 임시 한도로 둠.
+    //    억지로 맞추려고 다음 계산에서 사람을 몇 m씩 끌어당기지 않게 (가까워지면 원래 길이로 돌아옴)
+    for (const r of R) { const L = Rope.length(r.g); if (L - limitOf(r) > 0.02) { r.lim = L; w.give = (w.give || 0) + 1; } }
+    // 5) 끌려 움직인 만큼 속도에 더함 (줄이 받쳐 주면 흔들리는 진자가 됨)
+    //    매달림: 이번에 줄이 위로 받쳐 줬거나, 매달려 있던 사람의 위쪽 줄이 아직 거의 팽팽함
+    //    (가운데 사람은 아래 사람에게 끌려 내려가기도 하고, 버티던 사람이 한 칸 미끄러지면 잠깐 느슨해지므로)
+    const cap = 25;
+    for (const p of ps) {
+      if (p.rdx || p.rdy) {
+        let vx = p.vx + p.rdx / h, vy = p.ground || p.climb ? p.vy : p.vy + p.rdy / h;
+        const m = Math.hypot(p.rdx, p.rdy), dx = p.rdx / m, dy = p.rdy / m, vn = vx * dx + vy * dy;
+        if (vn > P.ROPE_VMAX) { vx -= (vn - P.ROPE_VMAX) * dx; vy -= (vn - P.ROPE_VMAX) * dy; }
+        p.vx = Math.max(-cap, Math.min(cap, vx));
+        if (!p.ground && !p.climb) p.vy = Math.max(-cap, Math.min(cap, vy));
+      }
+      if (p.ground || p.climb) { p.hang = false; continue; }
+      let hang = p.rdy < -1e-6;
+      if (!hang && p.wasHang) { const s = supportRope(p); hang = !!s && s.u.y < 0 && limitOf(s.r) - Rope.length(s.r.g) < 0.05; }
+      p.hang = hang;
+      if (hang) { p.fallFrom = p.y; p.coyote = 0; if (!p.wasHang && p.vyIn > 6) w.ev.push({ k: 'catch', id: p.id, v: Math.round(p.vyIn * 10) / 10 }); }
+    }
+    // 6) 꼭대기 모서리까지 왔으면 올라섬 (스틱 위로 타고 왔거나, 기절해서 끌려왔거나, 위에서 끌어당겨 막혔을 때)
+    for (const p of ps) {
+      if (!p.hang || p.ground) continue;
+      const s = supportRope(p); if (!s) continue;
+      if (p.iy < -P.UPDOWN || p.stun > 0 || p.away || Rope.length(s.r.g) - limitOf(s.r) > 0.002 || s.r.len < P.ROPE_LEN) topOut(w, p, s);
+    }
+    // 7) 버티기: 공중에 매달린 사람 무리(팽팽한 줄로 이어진)를 무리 양쪽 끝의 버티는 사람이 나눠 짊
+    for (const r of R) { r.taut = Rope.length(r.g) >= limitOf(r) - 0.03; r.heavy = false; }
+    for (const p of ps) { p.load = 0; p.side = 0; p.haulK = 1; p.pullX = 0; p.pullY = 0; }
+    const hanging = (p) => p.hang && !p.ground && !p.climb;
+    const holder = (p) => p.anchor;
+    const mark = (q, r, end, k) => { q.haulK = Math.min(q.haulK, k); const u = dirTo(r.g, end); q.pullX = u.x; q.pullY = u.y; r.heavy = true; };
+    const addLoad = (q, amt, side) => { q.load += amt; q.side = q.side && q.side !== side ? 2 : side; };
+    for (let i = 0; i < ps.length;) {
+      if (!hanging(ps[i])) { i++; continue; }
+      let j = i; while (j + 1 < ps.length && hanging(ps[j + 1]) && R[j].taut) j++;
+      const L = i > 0 && R[i - 1].taut && holder(ps[i - 1]) ? ps[i - 1] : null;
+      const Rt = j + 1 < ps.length && R[j].taut && holder(ps[j + 1]) ? ps[j + 1] : null;
+      const n = (L ? 1 : 0) + (Rt ? 1 : 0), cnt = j - i + 1;
+      if (L) { addLoad(L, cnt / n, 1); mark(L, R[i - 1], 0, P.HAUL); }
+      if (Rt) { addLoad(Rt, cnt / n, -1); mark(Rt, R[j], 1, P.HAUL); }
+      for (let k = i; k < j; k++) R[k].heavy = true;
+      i = j + 1;
+    }
+    // 같이 버티기: 버틸 수를 넘긴 사람 뒤로 팽팽한 줄에 버티는 사람이 이어져 있으면 넘친 만큼 넘겨 줌
+    for (let i = 0; i < ps.length; i++) {
+      const p = ps[i];
+      if (!(p.load > P.HOLD + 1e-6) || (p.side !== 1 && p.side !== -1)) continue;
+      for (let k = i, d = -p.side; ; k += d) { // 무게 반대쪽으로 차례로
+        const a = ps[k], b = ps[k + d], r = d < 0 ? a.rp : a.rn;
+        if (!b || !r || !r.taut || !holder(b) || !(a.load > P.HOLD + 1e-6)) break;
+        const ex = a.load - P.HOLD; a.load = P.HOLD;
+        addLoad(b, ex, p.side); mark(b, r, d < 0 ? 0 : 1, P.HAUL);
+      }
+    }
+    // 누운 사람을 끄는 중이면 조금 느리게
+    for (let i = 0; i < R.length; i++) {
+      const r = R[i]; if (!r.taut) continue;
+      const lying = (p) => p.ground && (p.stun > 0 || p.away || p.limp);
+      if (holder(r.a) && lying(r.b)) mark(r.a, r, 0, P.DRAG);
+      if (holder(r.b) && lying(r.a)) mark(r.b, r, 1, P.DRAG);
+    }
+    // 버틸 수를 넘긴 채 SLIP_T가 지나면 미끄러짐. 다시 버틸 만해진 채 SLIP_OFF가 지나야 멈춤
+    for (const p of ps) {
+      if (p.slip && !p.ground && !p.climb) { p.slip = false; p.strain = 0; p.calm = 0; continue; } // 끌려가다 떨어짐: 이제 그냥 떨어지는 사람
+      if (holder(p) && p.load > P.HOLD + 1e-6) {
+        p.calm = 0;
+        p.strain = Math.min(P.SLIP_T, p.strain + h);
+        if (p.strain >= P.SLIP_T && !p.slip) {
+          p.slip = true; w.ev.push({ k: 'slip', id: p.id });
+          if (p.climb) { p.climb = false; p.regrab = P.REGRAB; } // 사다리에서는 손을 놓침
+        }
+      } else if (p.slip) {
+        p.calm += h;
+        if (p.calm >= P.SLIP_OFF || !p.rp && !p.rn) { p.slip = false; p.calm = 0; p.strain = P.SLIP_T * 0.5; w.ev.push({ k: 'hold', id: p.id }); }
+      } else p.strain = Math.max(0, p.strain - 2 * h);
+    }
+  }
+
   // ---------- 한 번 계산 ----------
   function step(w) {
     const h = P.H, c = w.cave;
     w.t += h;
+    for (const p of w.players) { p.px = p.x; p.py = p.y; }
     for (const p of w.players) stepPlayer(w, p, h);
+    if (w.rope && w.ropes.length) solveRopes(w, h);
     // 일으키기: 멀쩡한 동료가 옆에 서 있으면 차오르고, 떠나면 천천히 줄어듦
     for (const p of w.players) {
       if (!(p.stun > 0)) continue;
@@ -418,14 +724,23 @@
     }
   }
 
-  // 화면에 보낼 모습. 탐험가 한 명: [id, x, y, vx, vy, 상태, 기절 남은 시간, 일으키기 0~1]
-  // 상태(더한 값): 1 딛고 섬, 2 사다리, 4 기절, 8 오른쪽을 봄, 16 폰 끊김, 32 도착함
+  // 화면에 보낼 모습. 탐험가 한 명: [id, x, y, vx, vy, 상태, 기절 남은 시간, 일으키기 0~1, 버티기 0~1]
+  // 상태(더한 값): 1 딛고 섬, 2 사다리, 4 기절, 8 오른쪽을 봄, 16 폰 끊김, 32 도착함, 64 줄에 매달림, 128 미끄러지는 중
   const r3 = (v) => Math.round(v * 1000) / 1000;
   function snapshot(w) {
     return w.players.map((p) => [p.id, r3(p.x), r3(p.y), r3(p.vx), r3(p.vy),
-      (p.ground ? 1 : 0) | (p.climb ? 2 : 0) | (p.stun > 0 ? 4 : 0) | (p.face > 0 ? 8 : 0) | (p.away ? 16 : 0) | (p.done ? 32 : 0),
-      p.stun > 0 ? Math.round(p.stun * 10) / 10 : 0, p.stun > 0 ? Math.round(p.revive / P.REVIVE * 100) / 100 : 0]);
+      (p.ground ? 1 : 0) | (p.climb ? 2 : 0) | (p.stun > 0 ? 4 : 0) | (p.face > 0 ? 8 : 0) | (p.away ? 16 : 0) | (p.done ? 32 : 0) | (p.hang ? 64 : 0) | (p.slip ? 128 : 0),
+      p.stun > 0 ? Math.round(p.stun * 10) / 10 : 0, p.stun > 0 ? Math.round(p.revive / P.REVIVE * 100) / 100 : 0,
+      p.slip ? 1 : Math.round(Math.min(1, p.strain / P.SLIP_T) * 100) / 100]);
+  }
+  // 밧줄 모습. 줄 하나: [앞사람 id, 뒷사람 id, 남는 길이(m, 0이면 팽팽), 무게가 걸림(0/1), 걸린 모서리 x, y, ...]
+  function ropeSnap(w) {
+    return w.ropes.map((r) => {
+      const o = [r.a.id, r.b.id, Math.round(Math.max(0, limitOf(r) - Rope.length(r.g)) * 100) / 100, r.heavy ? 1 : 0];
+      for (const q of r.g.pts) o.push(r3(q.x), r3(q.y));
+      return o;
+    });
   }
 
-  return { P, D, DEFAULTS, TUNE, T, tune, tuneReset, jumpInfo, parseCave, tileAt, solid, thin, stand, fits, support, createWorld, addPlayer, removePlayer, getPlayer, respawn, place, setInput, pressJump, step, snapshot };
+  return { P, D, DEFAULTS, TUNE, T, tune, tuneReset, jumpInfo, parseCave, tileAt, solid, thin, stand, fits, support, createWorld, addPlayer, removePlayer, getPlayer, respawn, place, moveTo, setInput, pressJump, step, snapshot, ropeSnap, limitOf, supportRope, waist };
 });

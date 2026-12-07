@@ -1,10 +1,13 @@
 // 화면 없이 계산만으로 하는 자동 시험. 숫자가 기획대로인지, 조작 보정이 먹는지, 시험 동굴을 끝까지 갈 수 있는지,
-// 아무렇게나 눌러도 바위에 끼거나 튀지 않는지를 봐요.
-//   node tools/check.js          → 전부 (10초쯤)
-//   node tools/check.js 1000     → 마구 누르기를 1000판으로 (기본 200판)
+// 아무렇게나 눌러도 바위에 끼거나 튀지 않는지를 봐요. 밧줄로 이었을 때도 같은 것을 봐요.
+//   node tools/check.js          → 전부 (20초쯤)
+//   node tools/check.js 1000     → 마구 누르기를 1000판으로 (기본 200판, 밧줄로 이은 마구 누르기는 그 1/3)
+// 밧줄 모양 계산만 따로 오래 돌려 보려면 node tools/ropegeo.js
 'use strict';
 const S = require('../sim.js');
+const Rope = require('../rope.js');
 const TestCave = require('../testcave.js');
+const RopeCave = require('../ropecave.js');
 const Pilot = require('../pilot.js');
 
 const H = S.P.H;
@@ -215,6 +218,116 @@ console.log('\n시험 동굴 끝까지 가기 (길잡이 봇)');
   ok(all, '출발 자리 8곳 모두에서 깃발까지 감 (기절 없이)', `${Math.min(...times).toFixed(1)}~${Math.max(...times).toFixed(1)}초`);
 }
 
+
+console.log('\n밧줄');
+// 밧줄 시험용 지도: 왼쪽 높은 바닥(폭 lw, 높이 4) + 오른쪽 깊이 depth인 구덩이
+function cliff(depth, lw, wd) { const rows = ['#'.repeat(wd)]; for (let i = 0; i < 3; i++) rows.push('#' + ' '.repeat(wd - 2) + '#'); for (let i = 0; i < depth; i++) rows.push('#'.repeat(lw) + ' '.repeat(wd - lw - 1) + '#'); rows.push('#'.repeat(wd)); return rows; }
+function team(rows, at) { const w = S.createWorld({ rows }, { rope: true }); const ps = at.map((xy, i) => { const p = S.addPlayer(w, i + 1); return p; }); at.forEach((xy, i) => S.moveTo(w, ps[i], xy[0], xy[1])); w.ev.length = 0; return { w, ps }; }
+const ropeLen = (r) => Rope.length(r.g);
+const RL = S.P.ROPE_LEN;
+{
+  const { w, ps: [A, B] } = team(flat(20), [[2.5, 7], [3.5, 7]]);
+  S.setInput(B, 1, 0); run(w, 3);
+  ok(near(ropeLen(w.ropes[0]), RL, 0.02) && near(B.x - A.x, RL, 0.05) && A.x === 2.5, `줄 길이(${RL}m)만큼 가면 더 못 감, 서 있는 앞사람은 안 끌려옴`, `둘 사이 ${(B.x - A.x).toFixed(2)}m`);
+}
+{
+  // 기둥 둘레로 걸으면 줄이 감기고, 감긴 길이로 잼
+  const rows = ['#'.repeat(20), ...Array(5).fill('#' + ' '.repeat(18) + '#'), '#' + ' '.repeat(6) + '##' + ' '.repeat(10) + '#', '#'.repeat(20)];
+  const { w, ps: [A, B] } = team(rows, [[6.4, 7], [5.5, 7]]);
+  S.setInput(B, 1, 0); let maxPts = 0, jumped = false;
+  run(w, 3, () => { if (!jumped && B.x > 6.1) { S.pressJump(B); jumped = true; } maxPts = Math.max(maxPts, w.ropes[0].g.pts.length); });
+  const r = w.ropes[0];
+  ok(maxPts >= 1 && near(ropeLen(r), RL, 0.05) && Math.hypot(B.x - A.x, B.y - A.y) < RL - 0.2 && !Rope.check(w.cave, r.g), '턱을 넘어가면 줄이 모서리에 걸리고, 걸린 길이로 막힘', `걸린 점 ${maxPts}개, 곧게 잰 거리 ${Math.hypot(B.x - A.x, B.y - A.y).toFixed(2)}m, 줄 길이 ${ropeLen(r).toFixed(2)}m, B (${B.x.toFixed(2)}, ${B.y.toFixed(2)})`);
+}
+{
+  const { w, ps: [A, B] } = team(cliff(8, 5, 16), [[2.5, 4], [4.0, 4]]);
+  S.setInput(B, 1, 0); run(w, 0.4); S.setInput(B, 0, 0);
+  let fell = 0; run(w, 2);
+  ok(B.hang && !(B.stun > 0) && evs(w, 'catch') === 1 && B.y > 5.5 && B.y < 8, '구덩이로 떨어지면 줄이 받쳐 주고 기절하지 않음', `발 높이 ${(B.y - 4).toFixed(2)}m 아래에 매달림`);
+  const y0 = B.y; let mv = 0; run(w, 1, () => { mv = Math.max(mv, Math.abs(B.y - y0), Math.abs(B.vx)); });
+  ok(mv < 0.01, '매달려 가만히 있으면 떨리지 않음', `가장 크게 움직인 것 ${mv.toFixed(4)}`);
+  w.ev.length = 0; S.setInput(B, 0, -1); let t = 0; run(w, 4, () => { t += H; if (B.ground) return false; });
+  ok(B.ground && B.y === 4 && evs(w, 'ledge') === 1, '스틱을 위로 밀면 줄을 타고 올라 턱 위로 올라섬', `${t.toFixed(2)}초`);
+}
+{
+  const { w, ps: [A, B] } = team(cliff(8, 14, 24), [[12.5, 4], [13.0, 4]]);
+  S.setInput(B, 1, 0); run(w, 0.4); S.setInput(B, 0, 0); run(w, 2);
+  S.setInput(A, -1, 0); const ax = A.x; let t = 0, v = 0; run(w, 8, () => { t += H; if (t > 0.3 && t < 0.8) v = Math.max(v, Math.abs(A.vx)); if (B.ground) return false; });
+  ok(B.ground && near(v, S.P.WALK * S.P.HAUL, 0.15), '뒤로 걸어서 매달린 사람을 끌어올림 (걷는 속도가 줄어듦)', `끄는 속도 초당 ${v.toFixed(2)}m, ${t.toFixed(2)}초 만에 올라옴`);
+}
+{
+  const { w, ps: [A, B, C] } = team(cliff(10, 5, 16), [[2, 4], [4.2, 4], [4.4, 4]]);
+  S.setInput(B, 1, 0); S.setInput(C, 1, 0); run(w, 0.3); S.setInput(B, 0, 0); S.setInput(C, 0, 0);
+  run(w, 1.4); w.ev.length = 0;
+  const x0 = A.x; let firstSlip = -1, t = 0; run(w, 3, () => { t += H; if (firstSlip < 0 && A.slip) firstSlip = t; });
+  const slips = evs(w, 'slip'), holds = evs(w, 'hold');
+  ok(A.load === 0 && slips === 1 && holds === 0 && A.x > x0 + 1, `혼자 ${S.P.HOLD}명보다 많이 버티면 ${S.P.SLIP_T}초 뒤 끌려감 (멈췄다 끌렸다 깜빡이지 않음)`, `끌려간 거리 ${(A.x - x0).toFixed(2)}m, slip ${slips}번`);
+}
+{
+  const { w, ps: [D, A, B, C] } = team(cliff(10, 12, 24), [[5, 4], [9.5, 4], [11.2, 4], [11.4, 4]]);
+  S.setInput(B, 1, 0); S.setInput(C, 1, 0); run(w, 0.3); S.setInput(B, 0, 0); S.setInput(C, 0, 0);
+  run(w, 4); const ax = A.x; run(w, 1);
+  ok(!A.slip && near(A.load, 1, 1e-6) && near(D.load, 1, 1e-6) && A.x === ax, '뒤에서 팽팽하게 잡아 준 사람과 나눠 버티면 멈춤', `A ${A.load}명, 뒷사람 ${D.load}명`);
+  S.setInput(D, -1, 0); S.setInput(A, -1, 0); let t = 0; run(w, 6, () => { t += H; if (B.ground) return false; });
+  ok(B.ground && C.hang, '둘이 같이 걸어 끌어올림', `${t.toFixed(2)}초 만에 첫 사람이 올라옴`);
+}
+{
+  const W = 16, rows = ['#'.repeat(W), '#' + ' '.repeat(W - 2) + '#', '#' + ' '.repeat(W - 2) + '#', '#' + ' '.repeat(W - 2) + '#'];
+  for (let i = 0; i < 9; i++) rows.push('#####   ########');
+  rows.push('#'.repeat(W));
+  const { w, ps: [A, B, C] } = team(rows, [[3.5, 4], [6.5, 2], [9.5, 4]]);
+  run(w, 3);
+  ok(B.hang && near(A.load, 0.5, 1e-6) && near(C.load, 0.5, 1e-6) && !(B.stun > 0), '양쪽에서 잡은 사람이 한 명을 반씩 나눠 버팀', `발 높이 ${(B.y - 4).toFixed(2)}m 아래`);
+}
+{
+  const { w, ps: [A, B] } = team(flat(24), [[8, 7], [3.5, 7]]);
+  B.stun = 30; S.setInput(A, 1, 0); let v = 0, t = 0; run(w, 2, () => { t += H; if (t > 0.5) v = Math.max(v, A.vx); });
+  ok(near(v, S.P.WALK * S.P.DRAG, 0.15) && B.x > 4.5 && B.ground, '기절한 사람은 바닥을 따라 끌려옴 (걷는 속도가 조금 줄어듦)', `초당 ${v.toFixed(2)}m`);
+}
+{
+  const { w, ps: [A, B] } = team(cliff(8, 5, 16), [[2.5, 4], [4.0, 4]]);
+  S.setInput(B, 1, 0); run(w, 0.4); S.setInput(B, 0, 0); run(w, 2.5);
+  let lo = B.x, hi = B.x; S.setInput(B, -1, 0); run(w, 0.6); S.setInput(B, 1, 0); run(w, 0.6, () => { lo = Math.min(lo, B.x); hi = Math.max(hi, B.x); });
+  S.setInput(B, -1, 0); run(w, 0.6, () => { lo = Math.min(lo, B.x); hi = Math.max(hi, B.x); }); S.setInput(B, 0, 0);
+  ok(hi - lo > 0.5 && B.hang, '매달린 채 스틱을 좌우로 밀면 흔들림', `흔들린 폭 ${(hi - lo).toFixed(2)}m`);
+}
+{
+  // 2m 턱 아래 선 사람: 위에 있는 동료와 이은 줄이 가파르게 올라가면, 스틱 위로 줄을 잡고 오름
+  const rows = ['#'.repeat(14), ...Array(3).fill('#' + ' '.repeat(12) + '#'), '#' + ' '.repeat(5) + '#'.repeat(8), '#' + ' '.repeat(5) + '#'.repeat(8), '#'.repeat(14)];
+  const { w, ps: [A, B] } = team(rows, [[9, 4], [5.6, 6]]);
+  S.setInput(B, 0, -1); let t = 0; run(w, 4, () => { t += H; if (B.ground && B.y === 4) return false; });
+  ok(B.y === 4 && evs(w, 'rope') === 1 && evs(w, 'ledge') === 1, '턱 아래에서 스틱을 위로 밀어 줄을 잡고 타고 올라감', `${t.toFixed(2)}초`);
+}
+{
+  // 끊긴 사람(폰이 끊김)도 누운 사람처럼 끌려옴. 다시 들어온 자리 (줄 맨 끝 사람 옆)
+  const { w, ps: [A, B] } = team(flat(24), [[8, 7], [3.5, 7]]);
+  B.away = true; S.setInput(A, 1, 0); run(w, 1.5);
+  ok(B.x > 4.5, '폰이 끊긴 사람도 끌려옴', `${(B.x - 3.5).toFixed(2)}m 끌려옴`);
+  S.setInput(A, 0, 0); const C = S.addPlayer(w, 3);
+  ok(near(C.x, B.x, 0.01) && near(C.y, B.y, 0.01) && w.ropes.length === 2 && w.ropes[1].a === B, '새로 들어온 사람은 줄 맨 끝 사람 자리에서 시작');
+  S.removePlayer(w, 2);
+  ok(w.ropes.length === 1 && w.ropes[0].a === A && w.ropes[0].b === C, '가운데 사람이 나가면 앞뒤 사람을 바로 이음');
+}
+
+
+console.log('\n밧줄 동굴 끝까지 가기 (길잡이 봇 + 따라오는 봇)');
+{
+  let all = true; const times = [];
+  for (let n = 2; n <= 8; n++) {
+    const w = S.createWorld(RopeCave, { rope: true }), ps = []; for (let i = 0; i < n; i++) ps.push(S.addPlayer(w, i + 1));
+    const lead = Pilot.createPilot(Pilot.ROPE_ROUTE), fol = ps.map(() => Pilot.createFollower());
+    let t = 0, stuns = 0;
+    for (; t < 120 && !lead.failed && !ps.every((p) => p.done); t += H) {
+      Pilot.drive(w, ps[0], lead, H); for (let i = 1; i < n; i++) Pilot.follow(w, ps[i], fol[i], H);
+      S.step(w); for (const e of w.ev) if (e.k === 'stun') stuns++; w.ev.length = 0;
+    }
+    const arrived = ps.filter((p) => p.done).length;
+    if (lead.failed || arrived < n || stuns) { all = false; console.log(`    ${n}명: ${lead.failed || `${arrived}명만 도착`}${stuns ? `, 기절 ${stuns}번` : ''}`); }
+    times.push(t);
+  }
+  ok(all, '2~8명 모두 깃발까지 감 (기절 없이)', `${Math.min(...times).toFixed(1)}~${Math.max(...times).toFixed(1)}초`);
+}
+
 console.log('\n마구 누르기');
 {
   const games = Number(process.argv[2]) || 200, SEC = 60;
@@ -255,6 +368,55 @@ console.log('\n마구 누르기');
   }
   let open = 0; { const c = S.parseCave(TestCave); for (let i = 0; i < c.tiles.length; i++) if (c.tiles[i] !== S.T.ROCK) open++; }
   ok(!bad, `8명이 ${SEC}초씩 ${games}판 아무렇게나 눌러도 바위에 끼거나 튀지 않음`, bad || `${(steps * 8 / 1e6).toFixed(1)}백만 번 계산, 빈 칸 ${open}개 가운데 ${seen.size}개를 밟음`);
+  console.log('    일어난 일: ' + Object.entries(count).map(([k, v]) => `${k} ${v}`).join(', '));
+}
+
+
+console.log('\n밧줄로 이은 채 마구 누르기');
+{
+  const games = Math.ceil((Number(process.argv[2]) || 200) / 3), SEC = 60;
+  let bad = null, steps = 0, gives = 0, maxEx = 0, maxStep = 0; const count = { rope: 0, catch: 0, ledge: 0, slip: 0, hold: 0, stun: 0, flag: 0 };
+  for (let g = 0; g < games && !bad; g++) {
+    let seed = 99991 + g * 7919; const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    const w = S.createWorld(TestCave, { rope: true }), c = w.cave, ps = [], nextAt = [], n = 2 + (g % 7);
+    for (let i = 0; i < n; i++) { ps.push(S.addPlayer(w, i + 1)); nextAt.push(0); }
+    // 홀수 판은 여기저기 흩어 놓고 시작 (처음부터 줄보다 멀리 떨어진 경우)
+    if (g % 2) for (const p of ps) for (let k = 0; k < 200; k++) { const x = 1 + rnd() * (c.w - 2), y = 2 + Math.floor(rnd() * (c.h - 3)); if (S.fits(c, x, y)) { S.moveTo(w, p, x, y); break; } }
+    for (let i = 0; i < SEC * 120 && !bad; i++) {
+      const t = i * H;
+      for (let k = 0; k < n; k++) {
+        if (t < nextAt[k]) continue;
+        nextAt[k] = t + 0.05 + rnd() * 0.9;
+        const r = rnd(); let ix = 0, iy = 0;
+        if (r < 0.35) ix = rnd() < 0.5 ? -1 : 1; else if (r < 0.55) iy = rnd() < 0.5 ? -1 : 1; else if (r < 0.9) { ix = rnd() * 2 - 1; iy = rnd() * 2 - 1; }
+        S.setInput(ps[k], ix, iy);
+        if (rnd() < 0.4) S.pressJump(ps[k]);
+        if (rnd() < 0.002) ps[k].away = !ps[k].away;
+      }
+      const bx = ps.map((p) => p.x), by = ps.map((p) => p.y);
+      S.step(w); steps++;
+      if (g % 2 === 0 && w.give) gives += w.give; w.give = 0;
+      const snap = new Set(w.ev.filter((e) => e.k === 'ledge').map((e) => e.id));
+      for (const e of w.ev) if (count[e.k] != null) count[e.k]++;
+      for (const e of w.ev) if (e.k === 'stun' && e.drop < S.P.SAFE_FALL) bad = `${e.drop}m 낙하에 기절`;
+      w.ev.length = 0;
+      for (let k = 0; k < n && !bad; k++) {
+        const p = ps[k], d = Math.hypot(p.x - bx[k], p.y - by[k]);
+        if (!isFinite(p.x) || !isFinite(p.y) || !isFinite(p.vx) || !isFinite(p.vy)) bad = '숫자가 깨짐';
+        else if (!S.fits(c, p.x, p.y)) bad = `바위에 낌 (x ${p.x.toFixed(3)}, y ${p.y.toFixed(3)})`;
+        else if (d > 0.35 && !snap.has(p.id)) bad = `한 번에 ${d.toFixed(2)}m 튐`;
+        if (!snap.has(p.id)) maxStep = Math.max(maxStep, d);
+        if (bad) bad += ` [${g}번째 판 ${t.toFixed(2)}초, ${p.id}번]`;
+      }
+      for (const r of w.ropes) {
+        const e = Rope.check(c, r.g); if (e && !bad) bad = `줄 모양: ${e} [${g}번째 판 ${t.toFixed(2)}초]`;
+        maxEx = Math.max(maxEx, Rope.length(r.g) - S.limitOf(r));
+      }
+      if (maxEx > 0.3 && !bad) bad = `줄이 한도보다 ${maxEx.toFixed(2)}m 늘어남 [${g}번째 판 ${t.toFixed(2)}초]`;
+    }
+  }
+  ok(!bad, `2~8명이 줄로 이은 채 ${SEC}초씩 ${games}판 아무렇게나 눌러도 바위에 끼거나 튀거나 줄이 바위를 지나지 않음`, bad || `${(steps / 1e6).toFixed(2)}백만 번 계산, 한 번에 가장 크게 움직인 것 ${maxStep.toFixed(2)}m`);
+  ok(gives < games * 2, '함께 출발한 판에서 줄을 못 맞춰 임시로 늘린 일이 드묾', `${gives}번`);
   console.log('    일어난 일: ' + Object.entries(count).map(([k, v]) => `${k} ${v}`).join(', '));
 }
 

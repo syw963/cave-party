@@ -2,7 +2,8 @@
 // - 메인 화면(이 컴퓨터): http://localhost:PORT/host
 // - 폰: http://<컴퓨터 주소>:PORT/  (터치만 쓰니까 웹소켓으로 주고받음. HTTPS 경고 없음)
 // - 판정은 전부 서버가 함. 폰은 스틱 방향과 '점프를 눌렀다'만 보냄. 규칙 · 물리 숫자는 sim.js에 모여 있어요.
-// 지금은 1단계: 고정된 시험 동굴에서 걷기 · 점프 · 사다리만 해 봐요 (밧줄 · 빛 · 보석은 다음 단계).
+// 지금은 2단계: 탐험대가 밧줄로 이어진 밧줄 동굴과, 1단계의 걷기 시험 동굴을 큰 화면에서 골라 해 봐요 (빛 · 보석은 다음 단계).
+// 처음 켤 때의 동굴은 CAVE=test 로 바꿀 수 있어요 (기본은 밧줄 동굴).
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -13,6 +14,7 @@ const { WebSocketServer } = require('ws');
 const qrcode = require('qrcode-generator');
 const S = require('./sim.js');
 const TestCave = require('./testcave.js');
+const RopeCave = require('./ropecave.js');
 const Pilot = require('./pilot.js');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -54,9 +56,12 @@ function isLocal(addr) {
 
 // ---------- 사람 · 시범 봇 ----------
 // 사람도 봇도 참가자 목록에 똑같이 들어가요 (봇은 연결만 없음). 참가자 id = 동굴 안 탐험가 id.
-const players = new Map(); // key(폰이 만든 비밀 값) → { key, id, name, color, ws, up, acct, bot, pilot, lostAt, rtt }
-const world = S.createWorld(TestCave);
-const settings = { bots: Math.max(0, Math.min(MAX_PLAYERS - 1, Number(process.env.BOTS) || 0)) };
+// 밧줄 동굴에서는 줄 순서가 사람 먼저(들어온 차례), 그 뒤에 봇이에요.
+const players = new Map(); // key(폰이 만든 비밀 값) → { key, id, name, color, ws, up, acct, bot, pilot, follower, lostAt, rtt }
+const CAVES = { rope: RopeCave, test: TestCave };
+const settings = { bots: Math.max(0, Math.min(MAX_PLAYERS - 1, Number(process.env.BOTS) || 0)), cave: process.env.CAVE === 'test' ? 'test' : 'rope' };
+let world = newWorld();
+function newWorld() { const src = CAVES[settings.cave]; return S.createWorld(src, { rope: !!src.rope }); }
 const hosts = new Set();
 let nextId = 1, botSeq = 0;
 const byId = (id) => { for (const p of players.values()) if (p.id === id) return p; return null; };
@@ -66,19 +71,42 @@ const humans = () => { let n = 0; for (const p of players.values()) if (!p.bot) 
 function freeColor() { const used = new Set([...players.values()].map((p) => p.color)); return COLORS.find((c) => !used.has(c)) || COLORS[nextId % COLORS.length]; }
 function send(ws, m) { if (ws && ws.readyState === 1) ws.send(typeof m === 'string' ? m : JSON.stringify(m)); }
 
-// 시범 봇: 시험 동굴을 정해진 길로 계속 도는 길잡이 봇. 사람이 들어와 자리가 모자라면 봇이 빠져요.
+// 시범 봇. 사람이 들어와 자리가 모자라면 봇이 빠져요.
+// - 시험 동굴: 정해진 길을 계속 도는 길잡이 봇
+// - 밧줄 동굴: 줄 맨 앞이면 길잡이(밧줄 동굴 길), 아니면 앞사람을 따라오는 봇
+function botBrain(n) { return { pilot: Pilot.createPilot(settings.cave === 'rope' ? Pilot.ROPE_ROUTE : [['wait', n * 1.3], ...Pilot.TEST_ROUTE], { loop: settings.cave !== 'rope' }), follower: Pilot.createFollower(), rest: 0 }; }
+function resetBots() { let n = 0; for (const p of players.values()) if (p.bot) Object.assign(p, botBrain(n++)); }
+// 사람은 줄에서 마지막 사람 뒤(봇 앞)에 섬
+const humanSlot = () => world.players.filter((sp) => { const p = byId(sp.id); return p && !p.bot; }).length;
 function syncBots() {
   const bots = [...players.values()].filter((p) => p.bot);
   const want = Math.max(0, Math.min(settings.bots, MAX_PLAYERS - humans()));
   while (bots.length > want) { const b = bots.pop(); players.delete(b.key); S.removePlayer(world, b.id); }
   while (bots.length < want) {
     const id = nextId++; botSeq++;
-    const b = { key: 'bot:' + id, id, name: '시범 봇 ' + botSeq, color: freeColor(), ws: null, up: true, acct: null, bot: true, lostAt: 0, rtt: 0,
-      pilot: Pilot.createPilot([['wait', bots.length * 1.3], ...Pilot.TEST_ROUTE], { loop: true }) };
+    const b = { key: 'bot:' + id, id, name: '시범 봇 ' + botSeq, color: freeColor(), ws: null, up: true, acct: null, bot: true, lostAt: 0, rtt: 0, ...botBrain(bots.length) };
     players.set(b.key, b); bots.push(b);
     S.addPlayer(world, id);
   }
   if (!bots.length) botSeq = 0;
+}
+// 동굴 바꾸기: 새 동굴에 같은 사람들을 같은 줄 순서로 다시 세움
+function setCave(id) {
+  if (!CAVES[id] || id === settings.cave) return;
+  const order = world.players.map((sp) => sp.id);
+  settings.cave = id; world = newWorld();
+  for (const pid of order) S.addPlayer(world, pid);
+  for (const sp of world.players) S.respawn(world, sp); // 각자 출발 자리로
+  resetBots(); world.ev.length = 0;
+  frameSeq++;
+  const s = JSON.stringify(caveMsg()); for (const ws of hosts) send(ws, s);
+  for (const p of players.values()) if (p.ws) { p.lastSent = ''; phoneState(p); }
+  pushAll();
+  console.log(`  동굴: ${CAVES[id].name}`);
+}
+function resetAll() {
+  for (const sp of world.players) S.respawn(world, sp);
+  resetBots(); for (const p of players.values()) if (p.follower) Pilot.resetFollower(p.follower);
 }
 function dropPlayer(p) {
   players.delete(p.key); S.removePlayer(world, p.id);
@@ -94,7 +122,7 @@ function tick() {
   let n = 0;
   while (acc >= S.P.H) {
     acc -= S.P.H; n++;
-    for (const p of players.values()) if (p.bot) { const sp = S.getPlayer(world, p.id); if (sp) Pilot.drive(world, sp, p.pilot, S.P.H); }
+    driveBots();
     S.step(world);
   }
   if (!n) return;
@@ -103,6 +131,22 @@ function tick() {
   for (const p of players.values()) if (p.ws) phoneState(p);
 }
 setInterval(tick, LOOP_MS);
+function driveBots() {
+  const h = S.P.H;
+  for (const p of players.values()) {
+    if (!p.bot) continue;
+    const sp = S.getPlayer(world, p.id); if (!sp) continue;
+    if (!world.rope) { Pilot.drive(world, sp, p.pilot, h); continue; }
+    if (world.players[0] !== sp) { Pilot.follow(world, sp, p.follower, h); continue; }
+    // 줄 맨 앞의 봇 (사람이 없음): 밧줄 동굴 길을 가고, 끝나거나 막히면 잠깐 쉬었다가 모두 처음 자리로
+    sp.limp = false;
+    if (p.pilot.done || p.pilot.failed) {
+      S.setInput(sp, 0, 0); p.rest += h;
+      const all = world.players.every((q) => q.done);
+      if ((p.pilot.failed && p.rest > 3) || (all && p.rest > 4) || p.rest > 20) { resetAll(); return; }
+    } else Pilot.drive(world, sp, p.pilot, h);
+  }
+}
 
 // 동굴에서 일어난 일을 큰 화면(연출 · 소리)과 해당 폰(번쩍임)에 알림
 function events(list) {
@@ -110,6 +154,7 @@ function events(list) {
     const p = byId(e.id);
     if (e.k === 'stun') { if (p && p.ws) send(p.ws, { t: 'fx', k: 'stun' }); }
     else if (e.k === 'wake') { if (p && p.ws) send(p.ws, { t: 'fx', k: 'wake' }); }
+    else if (PHONE_FX[e.k]) { if (p && p.ws) send(p.ws, { t: 'fx', k: PHONE_FX[e.k] }); }
     else if (e.k === 'flag') {
       if (p && p.ws) send(p.ws, { t: 'fx', k: 'flag' });
       if (p) console.log(`  ${p.name} 도착: ${e.t.toFixed(2)}초`);
@@ -118,16 +163,20 @@ function events(list) {
   }
   if (hosts.size) { const s = JSON.stringify({ t: 'ev', e: list }); for (const ws of hosts) send(ws, s); }
 }
+// 폰을 떨게 할 일 (밧줄): 줄에 걸려 멈춤, 버티다 끌려가기 시작
+const PHONE_FX = { catch: 'catch', slip: 'slip', hold: 'hold' };
 
 // ---------- 화면에 보낼 것 ----------
+let frameSeq = 1; // 동굴을 바꾸면 늘어남 (큰 화면이 시계를 새로 맞춤)
 function hostFrame() { // 계산할 때마다 (큰 화면은 같은 컴퓨터라 부담 없음)
   if (!hosts.size) return;
-  const s = JSON.stringify({ t: 'f', T: Math.round(world.t * 1e4) / 1e4, p: S.snapshot(world) });
+  const s = JSON.stringify({ t: 'f', T: Math.round(world.t * 1e4) / 1e4, s: frameSeq, p: S.snapshot(world), r: world.rope ? S.ropeSnap(world) : null });
   for (const ws of hosts) send(ws, s);
 }
+function caveMsg() { return { t: 'cave', id: settings.cave, cave: CAVES[settings.cave], caves: Object.keys(CAVES).map((id) => ({ id, name: CAVES[id].name })), tuneRange: S.TUNE, tuneDef: S.DEFAULTS }; }
 function tuneOut() { const o = {}; for (const k of Object.keys(S.TUNE)) o[k] = S.P[k]; return o; }
 function hostState() {
-  return { t: 'state', max: MAX_PLAYERS, url: joinUrl(), bots: settings.bots, tune: tuneOut(), jump: S.jumpInfo(),
+  return { t: 'state', max: MAX_PLAYERS, url: joinUrl(), bots: settings.bots, cave: settings.cave, rope: !!world.rope, tune: tuneOut(), jump: S.jumpInfo(),
     players: [...players.values()].map((p) => { const sp = S.getPlayer(world, p.id); return { id: p.id, name: p.name, color: p.color, bot: !!p.bot, up: !!p.up, acct: p.acct, rtt: p.rtt || 0, best: sp ? sp.best : 0 }; }) };
 }
 let pushTimer = null;
@@ -139,7 +188,8 @@ function pushAll() { // 참가자가 바뀌었을 때 (모아서)
 function phoneState(p) {
   const sp = S.getPlayer(world, p.id); if (!sp) return;
   const m = { t: 'me', n: players.size, stun: sp.stun > 0 ? Math.ceil(sp.stun) : 0, rev: sp.stun > 0 && sp.revive > 0,
-    done: sp.done, time: sp.done ? Math.round(sp.runT * 10) / 10 : 0, best: Math.round(sp.best * 10) / 10 };
+    done: sp.done, time: sp.done ? Math.round(sp.runT * 10) / 10 : 0, best: Math.round(sp.best * 10) / 10,
+    rope: world.rope ? 1 : 0, hang: sp.hang && !sp.ground ? 1 : 0, slip: sp.slip ? 1 : 0, strain: sp.strain > 0 && !sp.slip ? 1 : 0, load: Math.round(sp.load * 10) / 10 };
   const s = JSON.stringify(m);
   if (s !== p.lastSent) { p.lastSent = s; send(p.ws, s); }
 }
@@ -151,13 +201,17 @@ NEAR.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
 function onHost(ws, m) {
   if (m.t === 'bots') { if (Number.isInteger(m.n) && m.n >= 0 && m.n < MAX_PLAYERS) { settings.bots = m.n; syncBots(); pushAll(); } return; }
   if (m.t === 'kick') { const p = byId(m.id); if (p && !p.bot) dropPlayer(p); return; }
-  if (m.t === 'reset') { // 모두 처음 자리로
-    for (const p of players.values()) { const sp = S.getPlayer(world, p.id); if (sp) S.respawn(world, sp); if (p.pilot) Object.assign(p.pilot, { i: 0, t: 0, phase: 0, done: false, failed: null, rest: 0 }); }
-    return;
-  }
-  if (m.t === 'place') { // 시험용: 큰 화면에서 찍은 자리로 옮김. 딱 그 자리가 바위면 가까운 빈자리를 찾음
+  if (m.t === 'reset') { resetAll(); return; } // 모두 처음 자리로
+  if (m.t === 'cave') { if (typeof m.id === 'string') setCave(m.id); return; }
+  if (m.t === 'place') { // 시험용: 큰 화면에서 찍은 자리로 옮김. 딱 그 자리가 바위면 가까운 빈자리를 찾음. 밧줄 동굴에서는 탐험대 전체를 옮김
     const p = byId(m.id), sp = p && !p.bot ? S.getPlayer(world, p.id) : null, x = Number(m.x), y = Number(m.y);
-    if (sp && isFinite(x) && isFinite(y)) for (const [dx, dy] of NEAR) if (S.place(world, sp, x + dx, y + dy)) break;
+    if (!sp || !isFinite(x) || !isFinite(y)) return;
+    for (const [dx, dy] of NEAR) {
+      if (!S.fits(world.cave, x + dx, y + dy)) continue;
+      for (const q of world.rope ? world.players : [sp]) S.place(world, q, x + dx, y + dy);
+      if (world.rope) { resetBots(); for (const b of players.values()) if (b.follower) Pilot.resetFollower(b.follower); }
+      break;
+    }
     return;
   }
   if (m.t === 'tune') { if (typeof m.k === 'string' && S.tune(m.k, Number(m.v))) pushAll(); return; }
@@ -187,7 +241,7 @@ function onPhone(ws, m) {
       players.set(m.key, p);
       syncBots();                 // (자리가 모자라면 봇이 빠짐)
       p.color = freeColor();
-      S.addPlayer(world, p.id);
+      S.addPlayer(world, p.id, humanSlot()); // 밧줄 동굴: 마지막 사람 뒤에 이어 섬 (그 사람 자리에서 시작)
       console.log(`  + ${name}`);
     } else p.name = name;
     attach(ws, p); return;
@@ -196,7 +250,7 @@ function onPhone(ws, m) {
   const sp = S.getPlayer(world, p.id); if (!sp) return;
   if (m.t === 'in') { S.setInput(sp, Number(m.x), Number(m.y)); return; }
   if (m.t === 'j') { S.pressJump(sp); return; }
-  if (m.t === 're') { S.respawn(world, sp); return; }
+  if (m.t === 're') { if (!world.rope) S.respawn(world, sp); return; } // 밧줄 동굴에서는 혼자 처음 자리로 못 감 (큰 화면의 '모두 처음 자리로')
   if (m.t === 'leave') { console.log(`  - ${p.name}`); dropPlayer(p); }
 }
 function attach(ws, p) {
@@ -228,6 +282,7 @@ const server = http.createServer((req, res) => {
   }
   if (p === '/favicon.ico') { res.writeHead(204); return res.end(); }
   if (p === '/sim.js') return sendFile(res, path.join(__dirname, 'sim.js')); // 큰 화면도 같은 규칙 파일로 지형을 읽음
+  if (p === '/rope.js') return sendFile(res, path.join(__dirname, 'rope.js')); // (sim.js가 씀)
   if (p === '/hub.js') { // 허브 연결 스크립트 (허브 없이 켰으면 window.HUB = null)
     res.writeHead(200, { 'Content-Type': TYPES['.js'], 'Cache-Control': 'no-store' });
     if (!HUB_URL) return res.end('window.HUB = null;');
@@ -257,7 +312,7 @@ wss.on('connection', (ws, req) => {
     if (m.t === 'host') {
       if (!ws.local) return send(ws, { t: 'error', code: 'host_local_only' });
       ws.role = 'host'; hosts.add(ws);
-      send(ws, { t: 'cave', cave: TestCave, tuneRange: S.TUNE, tuneDef: S.DEFAULTS });
+      send(ws, caveMsg());
       send(ws, hostState()); return;
     }
     if (ws.role === 'host') return onHost(ws, m);
@@ -287,7 +342,7 @@ server.on('error', (err) => {
 server.on('listening', () => {
   const hostUrl = `http://localhost:${port}/host`;
   console.log('');
-  console.log('  동굴 탐험대 서버가 켜졌어요 (1단계: 걷기 · 점프 · 사다리)');
+  console.log(`  동굴 탐험대 서버가 켜졌어요 (2단계: 밧줄) · 지금 동굴: ${CAVES[settings.cave].name}`);
   console.log('');
   console.log(`  메인 화면 (이 컴퓨터) : ${hostUrl}`);
   console.log(`  폰 접속 주소          : ${joinUrl()}`);

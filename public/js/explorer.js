@@ -51,7 +51,9 @@ function helmet(g, c, lamp, t) {
   }
 }
 
-// e: { color, face(1 | -1), mode('idle' | 'walk' | 'air' | 'climb' | 'stun'), phase(걸음), vy, squash(-1 길쭉 ~ 1 납작), blink(0~1), t(시계), away }
+// e: { color, face(1 | -1), mode('idle' | 'walk' | 'air' | 'climb' | 'stun' | 'hang' | 'slip'), phase(걸음), vx, vy, squash(-1 길쭉 ~ 1 납작), blink(0~1), t(시계), away,
+//      strain(0~1 버티는 중), pull(줄이 당기는 쪽 -1 | 1 | 0) }
+// hang: 줄에 매달림 (두 손으로 위의 줄을 잡고 발이 대롱대롱), slip: 버티다 끌려감 (줄 쪽을 보고 뒤로 기댄 채 미끄러짐)
 export function drawExplorer(g, e) {
   const c = shade(e.color), t = e.t || 0;
   g.save();
@@ -61,12 +63,18 @@ export function drawExplorer(g, e) {
   const sq = e.squash || 0;
   g.scale(1 + sq * 0.2, 1 - sq * 0.2);
   if (e.mode === 'climb') { climbing(g, c, e, t); g.restore(); return; }
-  g.scale(e.face < 0 ? -1 : 1, 1);
-  const walk = e.mode === 'walk', air = e.mode === 'air', ph = e.phase || 0;
+  const hang = e.mode === 'hang', slip = e.mode === 'slip', hold = !slip && (e.strain || 0) > 0 && (e.mode === 'idle' || e.mode === 'walk');
+  const face = (slip || hold) && e.pull ? e.pull : e.face; // 버틸 때는 줄 쪽을 봄
+  g.scale(face < 0 ? -1 : 1, 1);
+  const walk = e.mode === 'walk', air = e.mode === 'air' || hang, ph = e.phase || 0;
   const bob = walk ? -Math.abs(Math.sin(ph)) * 0.035 : air ? 0 : Math.sin(t * 2.2) * 0.008;
-  const lean = walk ? 0.07 : air ? Math.max(-0.12, Math.min(0.12, (e.vy || 0) * -0.008)) : 0;
+  let lean = walk ? 0.07 : air ? Math.max(-0.12, Math.min(0.12, (e.vy || 0) * -0.008)) : 0;
+  if (hang) lean = Math.max(-0.25, Math.min(0.25, -(e.vx || 0) * 0.05 * face)) + Math.sin(t * 2) * 0.03; // 흔들림
+  if (slip) lean = -0.32 + Math.sin(t * 30) * 0.03; else if (hold) lean = -0.12 - (e.strain || 0) * 0.12 + Math.sin(t * 25) * 0.01 * (e.strain || 0);
   // 발
-  if (air) { const up = (e.vy || 0) < 0; boot(g, -0.1, up ? -0.02 : 0.03, up ? 0.35 : -0.25); boot(g, 0.1, up ? -0.06 : 0.02, up ? 0.5 : 0.2); }
+  if (hang) { const k = Math.sin(t * 3.1); boot(g, -0.1, 0.05 + k * 0.02, -0.2); boot(g, 0.1, 0.07 - k * 0.02, 0.25); }
+  else if (slip) { boot(g, 0.08, 0, -0.25); boot(g, 0.24, -0.01, -0.3); }
+  else if (air) { const up = (e.vy || 0) < 0; boot(g, -0.1, up ? -0.02 : 0.03, up ? 0.35 : -0.25); boot(g, 0.1, up ? -0.06 : 0.02, up ? 0.5 : 0.2); }
   else if (walk) { const s = Math.sin(ph), k = Math.cos(ph); boot(g, -0.02 + s * 0.13, -Math.max(0, k) * 0.06, s * 0.2); boot(g, 0.04 - s * 0.13, -Math.max(0, -k) * 0.06, -s * 0.2); }
   else { boot(g, -0.11, 0, 0); boot(g, 0.1, 0, 0); }
   g.translate(0, bob); g.rotate(lean);
@@ -75,7 +83,7 @@ export function drawExplorer(g, e) {
   g.beginPath(); g.roundRect(-0.345, -0.56, 0.17, 0.09, 0.04); g.fillStyle = '#c9a26a'; g.fill(); g.stroke(); // 말아 올린 깔개
   // 뒤쪽 팔
   const sw = walk ? Math.sin(ph) * 0.7 : 0, rising = (e.vy || 0) < 0; // 팔 각도: 0은 앞, 1.57은 아래, -1.57은 위
-  arm(g, c.deep, -0.06, -0.37, air ? (rising ? -2.1 : -2.5) : 1.45 - sw, 0.16);
+  arm(g, c.deep, -0.06, -0.37, hang ? -1.75 : (slip || hold) ? -0.15 : air ? (rising ? -2.1 : -2.5) : 1.45 - sw, 0.16);
   // 몸
   bodyPath(g);
   const bg = g.createLinearGradient(-0.2, -0.65, 0.2, -0.1); bg.addColorStop(0, c.lite); bg.addColorStop(0.45, c.base); bg.addColorStop(1, c.dark);
@@ -91,11 +99,12 @@ export function drawExplorer(g, e) {
   if (eh > 0.02) { g.fillStyle = '#fff'; g.beginPath(); g.arc(0.05, -0.478, 0.012, 0, 7); g.fill(); g.beginPath(); g.arc(0.168, -0.478, 0.012, 0, 7); g.fill(); }
   g.fillStyle = 'rgba(255,140,140,.45)'; g.beginPath(); g.ellipse(-0.035, -0.4, 0.03, 0.02, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(0.215, -0.4, 0.025, 0.02, 0, 0, 7); g.fill();
   g.strokeStyle = '#1c1a2a'; g.lineWidth = 0.018;
-  if (air) { g.beginPath(); g.ellipse(0.1, -0.385, 0.022, 0.028, 0, 0, 7); g.fillStyle = '#7a2f3a'; g.fill(); g.stroke(); } // 뛸 때는 입이 동그래짐
+  if (air || slip) { g.beginPath(); g.ellipse(0.1, -0.385, 0.022, 0.028, 0, 0, 7); g.fillStyle = '#7a2f3a'; g.fill(); g.stroke(); } // 뛸 때 · 끌려갈 때는 입이 동그래짐
+  else if (hold) { g.beginPath(); g.moveTo(0.065, -0.4); g.lineTo(0.135, -0.4); g.stroke(); } // 버틸 때는 입을 꽉 다묾
   else { g.beginPath(); g.arc(0.1, -0.41, 0.035, 0.25, Math.PI - 0.25); g.stroke(); }
   helmet(g, c, true, t);
   // 앞쪽 팔
-  arm(g, c.dark, 0.1, -0.36, air ? (rising ? -1.0 : -0.55) : 1.45 + sw, 0.17);
+  arm(g, c.dark, 0.1, -0.36, hang ? -1.4 : (slip || hold) ? 0.05 : air ? (rising ? -1.0 : -0.55) : 1.45 + sw, 0.17);
   g.restore();
 }
 function arm(g, col, x, y, ang, len) {

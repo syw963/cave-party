@@ -68,7 +68,7 @@
 
 <div id="pad">
   <div id="bar"><i></i><b id="myname"></b><span id="status"></span><span id="ping"></span><button id="again">처음 자리로</button><button id="swapBtn">좌우 바꾸기</button><button id="leave">나가기</button></div>
-  <div class="zone" id="zl"><div id="base"><div id="knob"></div></div><div class="hint"><b>스틱</b>: 좌우로 걷기 · 위아래로 사다리</div></div>
+  <div class="zone" id="zl"><div id="base"><div id="knob"></div></div><div class="hint" id="stickHint"><b>스틱</b>: 좌우로 걷기 · 위아래로 사다리</div></div>
   <div class="zone" id="zr">
     <div id="tool"><b>도구</b><small>나중 단계에서 생겨요</small></div>
     <div id="jump"><b>점프</b><small>여기 어디든 누르면 돼요</small></div>
@@ -124,6 +124,9 @@
       if (m.k === 'stun') { flash('#ff4d5e'); vibe([220, 60, 120]); }
       else if (m.k === 'wake') { flash('#ffffff'); vibe(40); }
       else if (m.k === 'flag') { flash('#ffd23a'); vibe([60, 40, 60, 40, 160]); }
+      else if (m.k === 'catch') { flash('#c08a4a'); vibe(70); }
+      else if (m.k === 'slip') { flash('#ff9a3a'); vibe([120, 60, 120, 60, 240]); }
+      else if (m.k === 'hold') { vibe(30); }
       return;
     }
     if (m.t === 'error') { $('msg').textContent = ERR[m.code] || '참가하지 못했어요'; show('join'); }
@@ -157,11 +160,15 @@
   // ---------- 상태 글자 ----------
   function paint() {
     if (!st) return;
-    var s = '시험 동굴 · ' + st.n + '명', over = null, gold = false;
+    var s = (st.rope ? '밧줄 동굴 · ' : '시험 동굴 · ') + st.n + '명', over = null, gold = false, warn = false;
     if (st.stun) { over = ['기절!', st.rev ? '동료가 일으켜 주고 있어요' : '동료를 기다리세요 · ' + st.stun + '초 뒤에는 저절로 일어나요']; }
-    else if (st.done) { s = '도착! ' + st.time.toFixed(1) + '초' + (st.best && st.best < st.time ? ' (내 최고 ' + st.best.toFixed(1) + '초)' : '') + ' · 처음 자리로를 누르면 다시'; gold = true; }
+    else if (st.slip) { s = '끌려가요! 뒤에서 같이 잡아 주세요'; warn = true; }
+    else if (st.strain) { s = '버티는 중 · 한 사람은 ' + (st.load > 1 ? '한 명까지만 버텨요' : '버틸 수 있어요'); warn = true; }
+    else if (st.done) { s = '도착! ' + st.time.toFixed(1) + '초' + (st.best && st.best < st.time ? ' (내 최고 ' + st.best.toFixed(1) + '초)' : '') + (st.rope ? ' · 다시 하려면 큰 화면에서 모두 처음 자리로' : ' · 처음 자리로를 누르면 다시'); gold = true; }
     else if (st.best) s += ' · 내 최고 ' + st.best.toFixed(1) + '초';
-    $('status').textContent = s; $('status').style.color = gold ? 'var(--gold)' : '';
+    $('status').textContent = s; $('status').style.color = warn ? '#ffb03a' : gold ? 'var(--gold)' : '';
+    $('again').style.display = st.rope ? 'none' : ''; // 밧줄로 이어져 있으면 혼자 처음 자리로 못 감
+    $('stickHint').innerHTML = st.hang ? '<b>매달림</b>: 위로 밀면 줄 타고 오르기 · 좌우로 흔들기' : st.rope ? '<b>스틱</b>: 좌우로 걷기 · 위아래로 사다리 · 줄이 위로 가면 위로 밀어 잡기' : '<b>스틱</b>: 좌우로 걷기 · 위아래로 사다리';
     $('over').classList.toggle('on', !!over);
     if (over) { $('overT').textContent = over[0]; $('overS').textContent = over[1]; $('overT').style.color = 'var(--red)'; }
   }
