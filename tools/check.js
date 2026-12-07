@@ -172,23 +172,66 @@ function fall(hgt, jump) {
   run(w, 3, () => { if (jump && !j && p.x > 3.6) { S.pressJump(p); j = true; } });
   return p.stun > 0;
 }
-ok(!fall(3) && !fall(4), '3 m, 4 m에서 떨어지면 멀쩡함');
-ok(fall(5) && fall(6), '5 m, 6 m에서 떨어지면 기절');
-ok(!fall(4, true), '4 m 턱에서는 뛰어내려도 멀쩡함 (딛고 있던 높이에서 잼)');
+ok(!fall(1) && !fall(2), '1 m, 2 m에서 떨어지면 멀쩡함');
+ok(fall(3) && fall(4), '3 m, 4 m에서 떨어지면 기절');
+ok(!fall(2, true) && fall(3, true), '2 m 턱에서는 뛰어내려도 멀쩡하고 3 m 턱은 기절 (딛고 있던 높이에서 잼)');
 {
   const rows = ['#'.repeat(12), '#          #', '#          #', '#SS        #', '####       #', '####       #', '####       #', '####       #', '####       #', '#'.repeat(12)];
   const w = S.createWorld({ rows }); const a = S.addPlayer(w, 1), b = S.addPlayer(w, 2); w.ev.length = 0;
   S.setInput(a, 1, 0); run(w, 1.2); S.setInput(a, 1, 0); S.pressJump(a);
   const x0 = a.x; run(w, 1);
   ok(a.stun > 0 && near(a.x, x0, 0.3) && evs(w, 'jump') === 0, '기절한 동안에는 조작이 안 먹힘');
-  let t = 1.2 + 1; run(w, 10, () => { if (!(a.stun > 0)) return false; t += H; });
-  ok(near(t - 1.2 - 0.4, 8, 0.6), '기절은 8초 뒤에 저절로 풀림', `${(t - 1.6).toFixed(1)}초쯤`);
+  let t = 1; w.ev.length = 0; run(w, 70, () => { if (a.dead) return false; t += H; });
+  ok(a.dead && evs(w, 'die') === 1 && evs(w, 'wake') === 0 && near(t, S.P.DIE_T, 0.7), `기절은 저절로 풀리지 않고, ${S.P.DIE_T}초 안에 아무도 안 오면 사망`, `기절하고 ${t.toFixed(1)}초쯤`);
+  b.x = a.x + 0.4; b.y = a.y; b.ground = true; b.fallFrom = b.y; run(w, 3);
+  ok(a.dead && !(a.stun > 0) && evs(w, 'wake') === 0, '죽은 사람은 동료가 옆에 와도 일어나지 않음');
+  S.respawn(w, a);
+  ok(!a.dead && a.o2 === S.P.O2_MAX, '처음 자리로 돌아가면 다시 살아나고 산소도 가득');
   // 다시 떨어뜨리고 동료가 옆에 감
-  S.respawn(w, a); S.setInput(a, 1, 0); run(w, 1.2); S.setInput(a, 0, 0);
+  S.respawn(w, b); S.setInput(a, 1, 0); run(w, 1.2); S.setInput(a, 0, 0);
   b.x = a.x + 0.6; b.y = a.y; b.ground = true; b.fallFrom = b.y; // 동료가 옆에 옴
   let t2 = 0, by = 0; run(w, 6, () => { for (const e of w.ev) if (e.k === 'wake') by = e.by; if (!(a.stun > 0)) return false; t2 += H; });
   for (const e of w.ev) if (e.k === 'wake') by = e.by;
   ok(by === 2 && near(t2, 2, 0.05), '동료가 옆에 2초 서 있으면 일어남', `동료가 온 뒤 ${t2.toFixed(1)}초, 일으킨 사람 ${by}번`);
+  // 사망 1초 전에 동료가 와도, 일으켜 주는 동안은 시간이 멈춰서 살아남
+  S.respawn(w, a); S.respawn(w, b); S.setInput(a, 1, 0); run(w, 1.2); S.setInput(a, 0, 0);
+  run(w, S.P.DIE_T - 1.5); const left = a.stun;
+  b.x = a.x + 0.6; b.y = a.y; b.ground = true; b.fallFrom = b.y; run(w, 3);
+  ok(!a.dead && !(a.stun > 0), '사망 직전에 와도 일으켜 주는 동안은 시간이 멈춤', `동료가 왔을 때 ${left.toFixed(1)}초 남음`);
+  S.respawn(w, a); S.respawn(w, b); w.ev.length = 0;
+  S.setInput(a, 1, 0); S.setInput(b, 1, 0); run(w, 2);
+  ok(a.stun > 0 && b.stun > 0 && evs(w, 'wipe') === 1, '모두 쓰러지면 실패를 한 번 알림');
+  S.respawn(w, a); run(w, 0.1);
+  ok(!w.wiped, '누가 다시 일어서면 실패가 풀림');
+}
+
+console.log('\n산소');
+{
+  const { w, p } = mk(flat(40));
+  run(w, 5);
+  ok(p.o2 === S.P.O2_MAX, '처음 움직이기 전에는 산소가 줄지 않음 (출발 자리에서 기다리는 동안)');
+  S.setInput(p, 0.5, 0); run(w, 10);
+  ok(near(p.o2, S.P.O2_MAX - 10, 0.05), '움직이기 시작하면 1초에 1초씩 줆', `10초 뒤 ${p.o2.toFixed(1)}초 남음`);
+  S.setInput(p, 0, 0); w.ev.length = 0; let t = 0; run(w, S.P.O2_MAX, () => { if (p.stun > 0) return false; t += H; });
+  ok(p.stun > 0 && p.o2 === 0 && w.ev.some((e) => e.k === 'stun' && e.o2) && evs(w, 'o2low') === 1, '산소를 다 쓰면 숨이 막혀 쓰러짐 (얼마 안 남으면 한 번 알림)', `${(t + 10).toFixed(1)}초에 쓰러짐`);
+}
+{
+  const { w, p: A } = mk(flat(40)); const B = S.addPlayer(w, 2);
+  A.go = true; A.o2 = 0.05; run(w, 0.2);
+  B.x = A.x + 0.5; B.y = A.y; B.o2 = 40; let by = 0; w.ev.length = 0;
+  run(w, 3, () => { for (const e of w.ev) if (e.k === 'wake') by = e; if (!(A.stun > 0)) return false; });
+  for (const e of w.ev) if (e.k === 'wake') by = e;
+  ok(!(A.stun > 0) && near(A.o2, B.o2, 0.05) && near(A.o2 + B.o2, 40, 0.01) && by && by.o2 > 0, '산소가 떨어져 쓰러진 동료를 일으키면 내 산소를 반 나눠 줌', `둘 다 ${A.o2.toFixed(1)}초`);
+}
+{
+  const rows = flat(30); rows[7] = '#S    O     O' + rows[7].slice(13);
+  const w = S.createWorld({ rows, tankBack: 5 }); const p = S.addPlayer(w, 1); w.ev.length = 0;
+  p.go = true; p.o2 = 10; S.setInput(p, 1, 0); run(w, 1.2);
+  ok(near(p.o2, 10 - 1.2 + S.P.O2_TANK, 0.05) && w.tanks[0].taken && evs(w, 'tank') === 1, '산소통에 닿으면 산소가 차오름', `${p.o2.toFixed(1)}초`);
+  S.respawn(w, p); p.go = true; S.setInput(p, 1, 0); run(w, 2.5);
+  ok(!w.tanks[1].taken, '산소가 거의 가득 찼으면 산소통을 남겨 둠 (동료 몫)');
+  run(w, 4);
+  ok(!w.tanks[0].taken && evs(w, 'tankBack') === 1, '시험 동굴에서는 가져간 산소통이 정해진 시간 뒤 다시 생김');
 }
 
 console.log('\n시험용 옮기기');
@@ -208,14 +251,14 @@ console.log('\n시험용 옮기기');
 console.log('\n시험 동굴 끝까지 가기 (길잡이 봇)');
 {
   let all = true, times = [];
-  for (let slot = 0; slot < 8; slot++) {
+  for (let slot = 0; slot < 4; slot++) {
     const w = S.createWorld(TestCave); let p; for (let i = 0; i <= slot; i++) p = S.addPlayer(w, i + 1);
     const b = Pilot.createPilot(); let n = 0, stuns = 0;
     while (!b.done && !b.failed && n < 120 * 300) { Pilot.drive(w, p, b, H); S.step(w); for (const e of w.ev) if (e.k === 'stun' && e.id === p.id) stuns++; w.ev.length = 0; n++; }
     if (b.failed || !p.done || stuns) { all = false; console.log(`    출발 자리 ${slot + 1}: ${b.failed || (stuns ? '기절함' : '깃발에 못 닿음')}`); }
     times.push(p.best);
   }
-  ok(all, '출발 자리 8곳 모두에서 깃발까지 감 (기절 없이)', `${Math.min(...times).toFixed(1)}~${Math.max(...times).toFixed(1)}초`);
+  ok(all, '출발 자리 4곳 모두에서 깃발까지 감 (기절 없이)', `${Math.min(...times).toFixed(1)}~${Math.max(...times).toFixed(1)}초`);
 }
 
 
@@ -308,12 +351,22 @@ const RL = S.P.ROPE_LEN;
   S.removePlayer(w, 2);
   ok(w.ropes.length === 1 && w.ropes[0].a === A && w.ropes[0].b === C, '가운데 사람이 나가면 앞뒤 사람을 바로 이음');
 }
+{
+  // 가운데 사람이 죽으면 줄에서 빠지고 앞뒤 사람을 이음. 처음 자리로 돌아가면 다시 이어짐
+  const { w, ps: [A, B, C] } = team(flat(24), [[3, 7], [6, 7], [9, 7]]);
+  B.stun = 0.5; run(w, 1);
+  ok(B.dead && w.ropes.length === 1 && w.ropes[0].a === A && w.ropes[0].b === C && !B.rp && !B.rn, '가운데 사람이 죽으면 줄에서 빠지고 앞뒤 사람을 바로 이음');
+  S.setInput(C, -1, 0); run(w, 0.5); S.setInput(C, 1, 0); run(w, 3); S.setInput(C, 0, 0);
+  ok(near(Rope.length(w.ropes[0].g), RL, 0.05) && near(B.x, 6, 0.01), '그 뒤로는 앞뒤 사람 사이가 줄 한 마디', `둘 사이 ${(C.x - A.x).toFixed(2)}m`);
+  for (const p of [A, B, C]) S.respawn(w, p);
+  ok(!B.dead && w.ropes.length === 2 && w.ropes[0].b === B && w.ropes[1].a === B, '처음 자리로 돌아가면 원래 순서대로 다시 이어짐');
+}
 
 
 console.log('\n밧줄 동굴 끝까지 가기 (길잡이 봇 + 따라오는 봇)');
 {
   let all = true; const times = [];
-  for (let n = 2; n <= 8; n++) {
+  for (let n = 2; n <= 4; n++) {
     const w = S.createWorld(RopeCave, { rope: true }), ps = []; for (let i = 0; i < n; i++) ps.push(S.addPlayer(w, i + 1));
     const lead = Pilot.createPilot(Pilot.ROPE_ROUTE), fol = ps.map(() => Pilot.createFollower());
     let t = 0, stuns = 0;
@@ -325,23 +378,25 @@ console.log('\n밧줄 동굴 끝까지 가기 (길잡이 봇 + 따라오는 봇)
     if (lead.failed || arrived < n || stuns) { all = false; console.log(`    ${n}명: ${lead.failed || `${arrived}명만 도착`}${stuns ? `, 기절 ${stuns}번` : ''}`); }
     times.push(t);
   }
-  ok(all, '2~8명 모두 깃발까지 감 (기절 없이)', `${Math.min(...times).toFixed(1)}~${Math.max(...times).toFixed(1)}초`);
+  ok(all, '2~4명 모두 깃발까지 감 (기절 없이)', `${Math.min(...times).toFixed(1)}~${Math.max(...times).toFixed(1)}초`);
 }
 
 console.log('\n마구 누르기');
 {
   const games = Number(process.argv[2]) || 200, SEC = 60;
-  let bad = null, steps = 0; const count = { jump: 0, land: 0, stun: 0, wake: 0, grab: 0, top: 0, ledge: 0, bump: 0, drop: 0, flag: 0 };
-  const seen = new Set();
+  let bad = null, steps = 0; const count = { jump: 0, land: 0, stun: 0, wake: 0, die: 0, wipe: 0, tank: 0, grab: 0, top: 0, ledge: 0, bump: 0, drop: 0, flag: 0 };
+  const seen = new Set(), NP = 4;
+  // 기절 · 사망 · 산소도 판마다 일어나게 시간을 줄여서 돌림 (끝나면 원래대로)
+  const keep = { DIE_T: S.P.DIE_T, O2_MAX: S.P.O2_MAX }; S.P.DIE_T = 8; S.P.O2_MAX = 25;
   for (let g = 0; g < games && !bad; g++) {
     let seed = 1234567 + g * 7919; const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
     const w = S.createWorld(TestCave), c = w.cave, ps = [], nextAt = [];
-    for (let i = 0; i < 8; i++) { ps.push(S.addPlayer(w, i + 1)); nextAt.push(0); }
+    for (let i = 0; i < NP; i++) { ps.push(S.addPlayer(w, i + 1)); nextAt.push(0); }
     // 여기저기서 시작하게: 빈 곳 아무 데나 놓음
     for (const p of ps) { for (let k = 0; k < 200; k++) { const x = 1 + rnd() * (c.w - 2), y = 2 + Math.floor(rnd() * (c.h - 3)); if (S.fits(c, x, y)) { p.x = x; p.y = y; p.ground = false; p.fallFrom = y; break; } } }
     for (let i = 0; i < SEC * 120 && !bad; i++) {
       const t = i * H;
-      for (let k = 0; k < 8; k++) {
+      for (let k = 0; k < NP; k++) {
         if (t < nextAt[k]) continue;
         nextAt[k] = t + 0.05 + rnd() * 0.7;
         const r = rnd(); let ix = 0, iy = 0;
@@ -353,13 +408,16 @@ console.log('\n마구 누르기');
       const before = ps.map((p) => p.y);
       S.step(w); steps++;
       for (const e of w.ev) if (count[e.k] != null) count[e.k]++;
-      for (const e of w.ev) if (e.k === 'stun' && e.drop < S.P.SAFE_FALL) bad = `${e.drop}m 낙하에 기절`;
+      for (const e of w.ev) if (e.k === 'stun' && e.drop != null && e.drop < S.P.STUN_FALL - 0.01) bad = `${e.drop}m 낙하에 기절`;
+      const moved = new Set(w.ev.filter((e) => e.k === 'spawn').map((e) => e.id));
+      if (w.ev.some((e) => e.k === 'wipe')) for (const p of ps) S.respawn(w, p); // (서버는 모두 쓰러지면 처음 자리로 돌림)
+      for (const e of w.ev) if (e.k === 'spawn') moved.add(e.id);
       w.ev.length = 0;
-      for (let k = 0; k < 8; k++) {
+      for (let k = 0; k < NP; k++) {
         const p = ps[k];
         if (!isFinite(p.x) || !isFinite(p.y) || !isFinite(p.vx) || !isFinite(p.vy)) bad = '숫자가 깨짐';
         else if (!S.fits(c, p.x, p.y)) bad = `바위에 낌 (x ${p.x.toFixed(3)}, y ${p.y.toFixed(3)}, ${p.climb ? '사다리' : p.ground ? '땅' : '공중'})`;
-        else if (Math.abs(p.y - before[k]) > 0.5) bad = `한 번에 ${Math.abs(p.y - before[k]).toFixed(2)}m 튐`;
+        else if (Math.abs(p.y - before[k]) > 0.5 && !moved.has(p.id)) bad = `한 번에 ${Math.abs(p.y - before[k]).toFixed(2)}m 튐`;
         else if (p.ground && !p.climb && !S.support(c, p) && !(p.dropT > 0)) { /* 다음 계산에서 떨어지기 시작 */ }
         if (bad) bad += ` [${g}번째 판 ${t.toFixed(2)}초, ${k + 1}번]`;
         seen.add(Math.floor(p.x) + Math.floor(p.y - 0.01) * c.w);
@@ -367,7 +425,8 @@ console.log('\n마구 누르기');
     }
   }
   let open = 0; { const c = S.parseCave(TestCave); for (let i = 0; i < c.tiles.length; i++) if (c.tiles[i] !== S.T.ROCK) open++; }
-  ok(!bad, `8명이 ${SEC}초씩 ${games}판 아무렇게나 눌러도 바위에 끼거나 튀지 않음`, bad || `${(steps * 8 / 1e6).toFixed(1)}백만 번 계산, 빈 칸 ${open}개 가운데 ${seen.size}개를 밟음`);
+  Object.assign(S.P, keep);
+  ok(!bad, `${NP}명이 ${SEC}초씩 ${games}판 아무렇게나 눌러도 바위에 끼거나 튀지 않음`, bad || `${(steps * NP / 1e6).toFixed(1)}백만 번 계산, 빈 칸 ${open}개 가운데 ${seen.size}개를 밟음`);
   console.log('    일어난 일: ' + Object.entries(count).map(([k, v]) => `${k} ${v}`).join(', '));
 }
 
@@ -375,10 +434,11 @@ console.log('\n마구 누르기');
 console.log('\n밧줄로 이은 채 마구 누르기');
 {
   const games = Math.ceil((Number(process.argv[2]) || 200) / 3), SEC = 60;
-  let bad = null, steps = 0, gives = 0, maxEx = 0, maxStep = 0; const count = { rope: 0, catch: 0, ledge: 0, slip: 0, hold: 0, stun: 0, flag: 0 };
+  let bad = null, steps = 0, gives = 0, maxEx = 0, maxStep = 0; const count = { rope: 0, catch: 0, ledge: 0, slip: 0, hold: 0, stun: 0, die: 0, wipe: 0, flag: 0 };
+  const keep = { DIE_T: S.P.DIE_T, O2_MAX: S.P.O2_MAX }; S.P.DIE_T = 8; S.P.O2_MAX = 25; // 사망으로 줄이 다시 이어지는 것도 판마다 일어나게
   for (let g = 0; g < games && !bad; g++) {
     let seed = 99991 + g * 7919; const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-    const w = S.createWorld(TestCave, { rope: true }), c = w.cave, ps = [], nextAt = [], n = 2 + (g % 7);
+    const w = S.createWorld(TestCave, { rope: true }), c = w.cave, ps = [], nextAt = [], n = 2 + (g % 3);
     for (let i = 0; i < n; i++) { ps.push(S.addPlayer(w, i + 1)); nextAt.push(0); }
     // 홀수 판은 여기저기 흩어 놓고 시작 (처음부터 줄보다 멀리 떨어진 경우)
     if (g % 2) for (const p of ps) for (let k = 0; k < 200; k++) { const x = 1 + rnd() * (c.w - 2), y = 2 + Math.floor(rnd() * (c.h - 3)); if (S.fits(c, x, y)) { S.moveTo(w, p, x, y); break; } }
@@ -398,7 +458,9 @@ console.log('\n밧줄로 이은 채 마구 누르기');
       if (g % 2 === 0 && w.give) gives += w.give; w.give = 0;
       const snap = new Set(w.ev.filter((e) => e.k === 'ledge').map((e) => e.id));
       for (const e of w.ev) if (count[e.k] != null) count[e.k]++;
-      for (const e of w.ev) if (e.k === 'stun' && e.drop < S.P.SAFE_FALL) bad = `${e.drop}m 낙하에 기절`;
+      for (const e of w.ev) if (e.k === 'stun' && e.drop != null && e.drop < S.P.STUN_FALL - 0.01) bad = `${e.drop}m 낙하에 기절`;
+      if (w.ev.some((e) => e.k === 'wipe')) for (const p of ps) S.respawn(w, p); // (서버는 모두 쓰러지면 처음 자리로 돌림)
+      for (const e of w.ev) if (e.k === 'spawn') snap.add(e.id);
       w.ev.length = 0;
       for (let k = 0; k < n && !bad; k++) {
         const p = ps[k], d = Math.hypot(p.x - bx[k], p.y - by[k]);
@@ -415,7 +477,8 @@ console.log('\n밧줄로 이은 채 마구 누르기');
       if (maxEx > 0.3 && !bad) bad = `줄이 한도보다 ${maxEx.toFixed(2)}m 늘어남 [${g}번째 판 ${t.toFixed(2)}초]`;
     }
   }
-  ok(!bad, `2~8명이 줄로 이은 채 ${SEC}초씩 ${games}판 아무렇게나 눌러도 바위에 끼거나 튀거나 줄이 바위를 지나지 않음`, bad || `${(steps / 1e6).toFixed(2)}백만 번 계산, 한 번에 가장 크게 움직인 것 ${maxStep.toFixed(2)}m`);
+  Object.assign(S.P, keep);
+  ok(!bad, `2~4명이 줄로 이은 채 ${SEC}초씩 ${games}판 아무렇게나 눌러도 바위에 끼거나 튀거나 줄이 바위를 지나지 않음 (기절 · 사망 · 산소 포함)`, bad || `${(steps / 1e6).toFixed(2)}백만 번 계산, 한 번에 가장 크게 움직인 것 ${maxStep.toFixed(2)}m`);
   ok(gives < games * 2, '함께 출발한 판에서 줄을 못 맞춰 임시로 늘린 일이 드묾', `${gives}번`);
   console.log('    일어난 일: ' + Object.entries(count).map(([k, v]) => `${k} ${v}`).join(', '));
 }

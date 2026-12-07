@@ -26,6 +26,14 @@
   #bar i { width: 16px; height: 16px; border-radius: 50%; background: var(--me); flex: none; }
   #bar b { max-width: 24%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #status { flex: 1; text-align: center; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #o2 { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #o2 u { position: relative; width: 54px; height: 9px; border-radius: 5px; background: rgba(255,255,255,.15); overflow: hidden; text-decoration: none; }
+  #o2 u s { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: #5fd3ff; }
+  #o2 em { font-style: normal; min-width: 30px; }
+  #o2.mid u s { background: #ffb03a; }
+  #o2.low { color: var(--red); font-weight: 800; animation: blink .5s infinite alternate; }
+  #o2.low u s { background: var(--red); }
+  @keyframes blink { to { opacity: .45; } }
   #ping { font-size: 12px; color: var(--dim); min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
   #ping.slow { color: var(--red); }
   #bar button { font: inherit; font-size: 13px; color: var(--dim); background: rgba(255,255,255,.1); border: 0; border-radius: 999px; padding: 6px 11px; white-space: nowrap; }
@@ -67,7 +75,7 @@
 </section>
 
 <div id="pad">
-  <div id="bar"><i></i><b id="myname"></b><span id="status"></span><span id="ping"></span><button id="again">처음 자리로</button><button id="swapBtn">좌우 바꾸기</button><button id="leave">나가기</button></div>
+  <div id="bar"><i></i><b id="myname"></b><span id="o2">산소<u><s></s></u><em></em></span><span id="status"></span><span id="ping"></span><button id="again">처음 자리로</button><button id="swapBtn">좌우 바꾸기</button><button id="leave">나가기</button></div>
   <div class="zone" id="zl"><div id="base"><div id="knob"></div></div><div class="hint" id="stickHint"><b>스틱</b>: 좌우로 걷기 · 위아래로 사다리</div></div>
   <div class="zone" id="zr">
     <div id="tool"><b>도구</b><small>나중 단계에서 생겨요</small></div>
@@ -104,7 +112,7 @@
     ws.onclose = function () { $('net').classList.add('on'); retry = Math.min(retry + 1, 6); setTimeout(connect, 400 * retry); };
     ws.onerror = function () { try { ws.close(); } catch (e) { /* 무시 */ } };
   }
-  var ERR = { full: '자리가 다 찼어요 (최대 8명)', bad_name: '닉네임을 적어 주세요', acct_in_use: '이 계정은 다른 폰에서 이미 참가 중이에요' };
+  var ERR = { full: '자리가 다 찼어요 (최대 4명)', bad_name: '닉네임을 적어 주세요', acct_in_use: '이 계정은 다른 폰에서 이미 참가 중이에요' };
   function onMsg(m) {
     if (m.t === 'pong') { if (typeof m.c === 'number') gotPong(performance.now() - m.c); return; }
     if (m.t === 'you') {
@@ -127,6 +135,11 @@
       else if (m.k === 'catch') { flash('#c08a4a'); vibe(70); }
       else if (m.k === 'slip') { flash('#ff9a3a'); vibe([120, 60, 120, 60, 240]); }
       else if (m.k === 'hold') { vibe(30); }
+      else if (m.k === 'die') { flash('#40465a'); vibe([400, 100, 400]); }
+      else if (m.k === 'wipe') { flash('#ff4d5e'); vibe([300, 80, 300]); }
+      else if (m.k === 'o2low') { flash('#ff4d5e'); vibe([90, 70, 90, 70, 90]); }
+      else if (m.k === 'tank') { flash('#5fd3ff'); vibe([30, 30, 60]); }
+      else if (m.k === 'share') { flash('#bff6ff'); vibe(60); }
       return;
     }
     if (m.t === 'error') { $('msg').textContent = ERR[m.code] || '참가하지 못했어요'; show('join'); }
@@ -160,8 +173,16 @@
   // ---------- 상태 글자 ----------
   function paint() {
     if (!st) return;
-    var s = (st.rope ? '밧줄 동굴 · ' : '시험 동굴 · ') + st.n + '명', over = null, gold = false, warn = false;
-    if (st.stun) { over = ['기절!', st.rev ? '동료가 일으켜 주고 있어요' : '동료를 기다리세요 · ' + st.stun + '초 뒤에는 저절로 일어나요']; }
+    var VIEWS = st.nv >= 3 ? ['왼쪽 위', '오른쪽 위', '왼쪽 아래', '오른쪽 아래'] : st.nv === 2 ? ['왼쪽', '오른쪽'] : [];
+    var s = (st.rope ? '밧줄 동굴 · ' : '시험 동굴 · ') + st.n + '명' + (VIEWS[st.v] ? ' · 내 화면: ' + VIEWS[st.v] : ''), over = null, gold = false, warn = false;
+    // 산소
+    var k = st.dead ? 0 : st.o2m ? Math.max(0, Math.min(1, st.o2 / st.o2m)) : 1, o2 = $('o2');
+    o2.querySelector('s').style.width = (k * 100) + '%'; o2.querySelector('em').textContent = st.dead ? '-' : st.o2 + '초';
+    o2.classList.toggle('low', !!st.low && !st.stun); o2.classList.toggle('mid', !st.low && k < 0.34);
+    if (st.wiped) over = ['모두 쓰러졌어요', '곧 모두 처음 자리로 돌아가요'];
+    else if (st.dead) over = ['사망', st.rope ? '큰 화면에서 모두 처음 자리로 돌아가면 다시 살아나요' : '처음 자리로를 누르면 다시 살아나요'];
+    else if (st.stun) { over = ['기절!', st.rev ? '동료가 일으켜 주고 있어요' : '동료를 기다리세요 · ' + st.stun + '초 안에 아무도 안 오면 사망']; }
+    else if (st.low) { s = '산소 ' + st.o2 + '초! 산소통을 찾아요'; warn = true; }
     else if (st.slip) { s = '끌려가요! 뒤에서 같이 잡아 주세요'; warn = true; }
     else if (st.strain) { s = '버티는 중 · 한 사람은 ' + (st.load > 1 ? '한 명까지만 버텨요' : '버틸 수 있어요'); warn = true; }
     else if (st.done) { s = '도착! ' + st.time.toFixed(1) + '초' + (st.best && st.best < st.time ? ' (내 최고 ' + st.best.toFixed(1) + '초)' : '') + (st.rope ? ' · 다시 하려면 큰 화면에서 모두 처음 자리로' : ' · 처음 자리로를 누르면 다시'); gold = true; }
@@ -170,7 +191,7 @@
     $('again').style.display = st.rope ? 'none' : ''; // 밧줄로 이어져 있으면 혼자 처음 자리로 못 감
     $('stickHint').innerHTML = st.hang ? '<b>매달림</b>: 위로 밀면 줄 타고 오르기 · 좌우로 흔들기' : st.rope ? '<b>스틱</b>: 좌우로 걷기 · 위아래로 사다리 · 줄이 위로 가면 위로 밀어 잡기' : '<b>스틱</b>: 좌우로 걷기 · 위아래로 사다리';
     $('over').classList.toggle('on', !!over);
-    if (over) { $('overT').textContent = over[0]; $('overS').textContent = over[1]; $('overT').style.color = 'var(--red)'; }
+    if (over) { $('overT').textContent = over[0]; $('overS').textContent = over[1]; $('overT').style.color = st.dead && !st.wiped ? '#c3c8d8' : 'var(--red)'; }
   }
 
   // ---------- 화면 배치: 세로면 통째로 돌려서 가로로 ----------

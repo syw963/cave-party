@@ -30,8 +30,8 @@
     LADDER_JUMP: 0.85, // 사다리에서 뛸 때의 점프 세기 (땅에서의 비율)
     LADDER_SNAP: 8,    // 사다리 가운데로 붙는 빠르기
     REGRAB: 0.3,       // 사다리에서 뛴 뒤 다시 잡을 수 있을 때까지
-    SAFE_FALL: 4,      // 이 높이까지는 떨어져도 괜찮음. 넘으면 기절 (딛고 있던 곳과 떨어진 곳의 높이 차로 잼)
-    STUN: 8,           // 기절이 저절로 풀리는 시간
+    STUN_FALL: 3,      // 이 높이부터 떨어지면 기절 (3m에서 떨어지면 기절, 그보다 낮으면 괜찮음. 딛고 있던 곳과 떨어진 곳의 높이 차로 잼)
+    DIE_T: 60,         // 기절은 저절로 풀리지 않음. 이 시간 안에 동료가 일으켜 주지 않으면 사망 (일으켜 주는 동안은 멈춤)
     REVIVE: 2,         // 동료가 옆에 이만큼 서 있으면 일어남
     REVIVE_R: 1.0,     // 일으켜 줄 수 있는 거리
     DEAD: 0.2,         // 스틱을 이만큼은 밀어야 먹힘
@@ -40,7 +40,7 @@
     DROP_HOLD: 0.12,   // 발판에서 내려가려면 스틱을 아래로 이만큼 누르고 있기
     DROP_T: 0.25,      // 그 뒤 이 시간 동안 딛고 있던 발판을 통과 (바로 아래 발판에는 다시 섬)
     // ---- 밧줄 (2단계) ----
-    ROPE_LEN: 5,       // 두 사람 사이 줄 길이 한도 (꺾인 길을 따라 잼). 안전한 낙하 높이(4m)보다 길어야 매달리는 장면이 나옴
+    ROPE_LEN: 5,       // 두 사람 사이 줄 길이 한도 (꺾인 길을 따라 잼). 기절하는 높이(3m)보다 길어야 매달리는 장면이 나옴
     ROPE_MIN: 0.7,     // 줄을 타고 올라가 줄일 수 있는 가장 짧은 길이
     ROPE_ITER: 6,      // 줄 계산을 한 번에 몇 번 되풀이할지 (많을수록 덜 늘어나 보임)
     HOLD: 1,           // 땅에 선(또는 사다리를 잡은) 한 사람이 버티는 매달린 사람 수
@@ -53,6 +53,11 @@
     SWING: 10,         // 매달려 좌우로 흔드는 힘
     HANG_LEDGE: 0.75,  // 매달린 채 턱 윗면이 발에서 이만큼 안이면 올라섬
     GRAB_STEEP: 0.6,   // 줄이 이보다 가파르게 위로 가면 스틱을 위로 밀어 줄을 잡을 수 있음 (위쪽 성분)
+    // ---- 산소 ----
+    O2_MAX: 90,        // 산소가 가득 찼을 때 버티는 시간 (초). 처음 움직인 순간부터 줄고, 다 쓰면 숨이 막혀 쓰러짐 (기절과 같음)
+    O2_TANK: 45,       // 산소통 하나로 채우는 양 (초)
+    O2_LOW: 20,        // 이만큼 남으면 폰과 큰 화면이 알려 줌
+    O2_SHARE: 0.5,     // 산소가 떨어져 쓰러진 동료를 일으키면 일으킨 사람의 산소를 이만큼 나눠 줌
   };
   const P = Object.assign({}, DEFAULTS);
   // 큰 화면에서 켜 둔 채 바꿔 볼 수 있는 값: [가장 작게, 가장 크게, 한 칸]
@@ -60,6 +65,7 @@
     WALK: [3, 8, 0.1], JUMP_H: [1.1, 1.9, 0.05], JUMP_T: [0.2, 0.5, 0.01], FALL_G: [20, 70, 1],
     COYOTE: [0, 0.3, 0.01], BUFFER: [0, 0.3, 0.01], LEDGE: [0, 0.45, 0.05], AIR_ACC: [10, 80, 1], CLIMB: [2, 5, 0.1],
     ROPE_LEN: [3, 8, 0.5], HOLD: [1, 3, 1], HAUL: [0.2, 1, 0.05], SWING: [0, 30, 1],
+    STUN_FALL: [2, 6, 0.5], DIE_T: [10, 120, 5], O2_MAX: [30, 300, 10], O2_TANK: [10, 120, 5],
   };
   // 위 숫자에서 따라 나오는 값
   const D = { G_UP: 0, JUMP_V: 0, HW: 0, HT: 0 };
@@ -87,7 +93,7 @@
   // 글자 지도(testcave.js 맨 위 설명)를 읽어 칸 배열로 바꿈
   function parseCave(src) {
     const rows = src.rows, h = rows.length, w = rows[0].length;
-    const tiles = new Uint8Array(w * h), spawns = [], flags = [], signs = [];
+    const tiles = new Uint8Array(w * h), spawns = [], flags = [], signs = [], tanks = [];
     for (let y = 0; y < h; y++) {
       if (rows[y].length !== w) throw new Error('동굴 지도의 ' + y + '번째 줄 길이가 달라요');
       for (let x = 0; x < w; x++) {
@@ -97,11 +103,12 @@
         else if (ch === '=') tiles[y * w + x] = T.PLANK;
         else if (ch === 'S') spawns.push({ x: x + 0.5, y: y + 1 });
         else if (ch === 'F') flags.push({ x: x + 0.5, y: y + 1 });
+        else if (ch === 'O') tanks.push({ x: x + 0.5, y: y + 1 });
         else if (ch >= 'a' && ch <= 'z') signs.push({ x: x + 0.5, y: y + 0.5, text: (src.signs && src.signs[ch]) || '' });
       }
     }
     if (!spawns.length) spawns.push({ x: 1.5, y: 2 });
-    return { name: src.name || '', w, h, tiles, spawns, flags, signs };
+    return { name: src.name || '', w, h, tiles, spawns, flags, signs, tanks, tankBack: src.tankBack || 0 };
   }
   // 동굴 밖은 전부 바위로 침
   function tileAt(c, x, y) { return x < 0 || y < 0 || x >= c.w || y >= c.h ? T.ROCK : c.tiles[y * c.w + x]; }
@@ -118,7 +125,15 @@
   }
 
   // opts.rope: 모두를 들어온 순서대로 밧줄 한 줄로 이음
-  function createWorld(caveSrc, opts) { return { cave: parseCave(caveSrc), t: 0, players: [], ev: [], rope: !!(opts && opts.rope), ropes: [] }; }
+  // tanks: 산소통 (taken: 누가 가져감, back: 다시 생기기까지 남은 시간. 시험 동굴은 cave.tankBack초 뒤 다시 생김)
+  // wiped: 탐험대가 모두 쓰러짐 (서버가 잠깐 뒤 모두 처음 자리로 돌림)
+  function createWorld(caveSrc, opts) {
+    const cave = parseCave(caveSrc);
+    return { cave, t: 0, players: [], ev: [], rope: !!(opts && opts.rope), ropes: [], tanks: cave.tanks.map((t) => ({ x: t.x, y: t.y, taken: false, back: 0 })), wiped: false };
+  }
+  function resetTanks(w) { for (const t of w.tanks) { t.taken = false; t.back = 0; } }
+  const alive = (p) => !p.dead;
+  const down = (p) => p.dead || p.stun > 0;
 
   // ---------- 탐험가 ----------
   // at: 줄에서 몇 번째에 넣을지 (없으면 맨 끝). 밧줄이 있으면 줄 바로 앞사람 자리에서 시작
@@ -131,8 +146,11 @@
       ground: false,   // 딛고 서 있음
       climb: false,    // 사다리에 매달려 있음
       lcx: 0,          // 잡고 있는 사다리가 있는 칸
-      stun: 0,         // 기절이 풀리기까지 남은 시간 (0이면 멀쩡함)
+      stun: 0,         // 기절해 있으면 사망까지 남은 시간 (0이면 멀쩡함)
       revive: 0,       // 동료가 일으켜 주는 중 (0 → REVIVE)
+      rescuer: 0,      // 지금 일으켜 주는 동료 (그동안은 사망까지 남은 시간이 멈춤)
+      dead: false,     // 사망: 줄에서 빠지고 움직이지 못함. 처음 자리로 돌아가야 다시 살아남
+      o2: 0, go: false, low: false, // 남은 산소(초), 처음 움직였는지 (그때부터 산소가 줆), 산소가 얼마 안 남았다고 알렸는지
       coyote: 0, buf: 0, regrab: 0, dropT: 0, dropRow: -1, downHold: 0,
       fallFrom: 0,     // 마지막으로 딛고 있던 높이 (낙하 높이를 재는 기준)
       ix: 0, iy: 0,    // 스틱 (-1 ~ 1, 위가 -)
@@ -160,13 +178,15 @@
   function getPlayer(w, id) { for (const p of w.players) if (p.id === id) return p; return null; }
   // 출발 자리로
   function respawn(w, p) {
-    const s = w.cave.spawns[p.slot % w.cave.spawns.length];
+    const s = w.cave.spawns[p.slot % w.cave.spawns.length], wasDead = p.dead;
     p.x = s.x; p.y = s.y; p.vx = p.vy = 0; p.face = 1;
-    p.ground = true; p.climb = false; p.stun = 0; p.revive = 0;
+    p.ground = true; p.climb = false; p.stun = 0; p.revive = 0; p.rescuer = 0;
+    p.dead = false; p.o2 = P.O2_MAX; p.go = false; p.low = false; w.wiped = false;
     p.coyote = p.buf = p.regrab = p.dropT = p.downHold = 0; p.fallFrom = p.y;
     p.running = false; p.done = false; p.runT = 0; p.noRun = false;
     loose(p);
     w.ev.push({ k: 'spawn', id: p.id });
+    if (wasDead) relink(w);
     resetRopes(w, p);
   }
   function loose(p) { p.hang = false; p.slip = false; p.strain = 0; p.calm = 0; p.load = 0; p.side = 0; p.haulK = 1; }
@@ -182,12 +202,14 @@
   // 옮긴 뒤에는 처음 자리로 돌아가기 전까지 코스 시간을 재지 않음
   function place(w, p, x, y) {
     if (!isFinite(x) || !isFinite(y) || !fits(w.cave, x, y)) return false;
+    const wasDead = p.dead;
     p.x = x; p.y = y; p.vx = p.vy = 0;
-    p.ground = false; p.climb = false; p.stun = 0; p.revive = 0;
+    p.ground = false; p.climb = false; p.stun = 0; p.revive = 0; p.rescuer = 0; p.dead = false; w.wiped = false;
     p.coyote = p.buf = p.regrab = p.dropT = p.downHold = 0; p.fallFrom = p.y;
     p.running = false; p.done = false; p.runT = 0; p.noRun = true;
     loose(p);
     w.ev.push({ k: 'spawn', id: p.id });
+    if (wasDead) relink(w);
     resetRopes(w, p);
     return true;
   }
@@ -196,7 +218,7 @@
     p.iy = isFinite(iy) ? Math.max(-1, Math.min(1, iy)) : 0;
   }
   // 점프 버튼을 누른 순간. 바로 못 뛰어도 BUFFER 동안 기억해 둠
-  function pressJump(p) { if (!(p.stun > 0) && !p.away) p.buf = P.BUFFER; }
+  function pressJump(p) { if (!(p.stun > 0) && !p.away && !p.dead) p.buf = P.BUFFER; }
 
   const approach = (v, to, d) => (v < to ? Math.min(to, v + d) : Math.max(to, v - d));
   // 스틱 좌우: DEAD까지는 0, FULL부터는 1
@@ -253,12 +275,27 @@
   function land(w, p) {
     const drop = p.y - p.fallFrom, v = p.vy;
     p.ground = true; p.vy = 0; p.coyote = 0; p.fallFrom = p.y;
-    if (drop > P.SAFE_FALL + 0.01 && !(p.stun > 0)) {
-      p.stun = P.STUN; p.revive = 0; p.buf = 0; p.vx *= 0.3;
+    if (drop > P.STUN_FALL - 0.01 && !(p.stun > 0) && !p.dead) {
+      faint(w, p); p.vx *= 0.3;
       w.ev.push({ k: 'stun', id: p.id, drop: Math.round(drop * 10) / 10 });
-    } else w.ev.push({ k: 'land', id: p.id, v: Math.round(v * 10) / 10 });
+    } else if (!p.dead) w.ev.push({ k: 'land', id: p.id, v: Math.round(v * 10) / 10 });
   }
-  function wake(w, p, by) { p.stun = 0; p.revive = 0; w.ev.push({ k: 'wake', id: p.id, by: by || 0 }); }
+  // 쓰러짐 (높이 떨어짐 · 산소 떨어짐): DIE_T 안에 동료가 일으켜 주지 않으면 사망
+  function faint(w, p) { p.stun = P.DIE_T; p.revive = 0; p.rescuer = 0; p.buf = 0; }
+  // 일으켜 줌. 산소가 떨어져 쓰러진 사람이면 일으킨 사람(q)이 자기 산소를 나눠 줌
+  function wake(w, p, q) {
+    p.stun = 0; p.revive = 0; p.rescuer = 0;
+    let give = 0;
+    if (p.o2 <= 0 && q) { give = q.o2 * P.O2_SHARE; q.o2 -= give; p.o2 = give; p.low = false; }
+    w.ev.push({ k: 'wake', id: p.id, by: q ? q.id : 0, o2: Math.round(give) });
+  }
+  // 사망: 줄에서 빠지고(앞뒤 사람을 바로 이음) 그 자리에 쓰러져 있음
+  function die(w, p) {
+    p.dead = true; p.stun = 0; p.revive = 0; p.rescuer = 0; p.climb = false; p.buf = 0; p.limp = false;
+    loose(p); p.anchor = false;
+    w.ev.push({ k: 'die', id: p.id });
+    relink(w);
+  }
 
   // 옆으로 움직이기. 벽에 막히면 멈추고, 턱 윗면에 조금 못 미친 채 밀고 있으면 올려 줌
   function moveX(w, p, dx, push) {
@@ -320,7 +357,7 @@
 
   // 걷기 · 점프 · 떨어지기 (기절해 있을 때도 여기서 떨어지고 미끄러짐)
   function stepFree(w, p, h, ix, iy) {
-    const c = w.cave, out = p.stun > 0, mx = out ? 0 : axis(ix);
+    const c = w.cave, out = p.stun > 0 || p.dead, mx = out ? 0 : axis(ix);
     if (p.ground && !support(c, p)) { p.ground = false; p.coyote = out ? 0 : P.COYOTE; }
     if (p.ground) p.fallFrom = p.y; else if (p.coyote > 0) p.coyote -= h;
 
@@ -433,10 +470,11 @@
     if (p.regrab > 0) p.regrab -= h;
     if (p.dropT > 0) p.dropT -= h;
     const ix = p.away ? 0 : p.ix, iy = p.away ? 0 : p.iy;
+    if (p.dead) { p.climb = false; stepFree(w, p, h, 0, 0); return; }
+    if (!p.go && (axis(ix) || Math.abs(iy) > P.UPDOWN || p.buf > 0)) p.go = true; // 처음 움직인 순간부터 산소가 줆
     if (p.stun > 0) {
       p.climb = false;
-      p.stun -= h;
-      if (p.stun <= 0) wake(w, p, 0);
+      if (!p.rescuer) { p.stun -= h; if (p.stun <= 0) { die(w, p); stepFree(w, p, h, 0, 0); return; } }
     } else if (!p.running && !p.done && !p.noRun && (axis(ix) || Math.abs(iy) > P.UPDOWN || p.buf > 0)) p.running = true; // 처음 움직인 순간부터 시간을 잼
     if (p.running && !p.done) p.runT += h;
     if (p.climb) stepClimb(w, p, h, ix, iy);
@@ -456,8 +494,9 @@
     const old = w.ropes || []; w.ropes = [];
     for (const p of w.players) { p.rp = null; p.rn = null; }
     if (!w.rope) return;
-    for (let i = 0; i + 1 < w.players.length; i++) {
-      const a = w.players[i], b = w.players[i + 1];
+    const live = w.players.filter(alive);
+    for (let i = 0; i + 1 < live.length; i++) {
+      const a = live[i], b = live[i + 1];
       let r = old.find((q) => q.a === a && q.b === b);
       if (!r) {
         r = { a, b, g: Rope.create(a.x, waist(a), b.x, waist(b)), len: P.ROPE_LEN, lim: 0, climber: 0, taut: false, heavy: false };
@@ -561,7 +600,7 @@
   }
 
   function solveRopes(w, h) {
-    const c = w.cave, R = w.ropes, ps = w.players;
+    const c = w.cave, R = w.ropes, ps = w.players.filter(alive); // 줄에 이어진 사람들 (R[i]가 ps[i]와 ps[i + 1]을 이음)
     // 1) 이번 계산에서 사람이 움직인 만큼 줄 끝을 옮김 (스친 모서리에 걸고, 펴지면 풂)
     for (const p of ps) syncPlayer(c, p);
     for (const p of ps) { p.rdx = 0; p.rdy = 0; p.anchor = isAnchor(p); p.wasHang = p.hang; p.vyIn = p.vy; if (p.ground || p.climb) p.hang = false; }
@@ -707,15 +746,40 @@
     if (w.rope && w.ropes.length) solveRopes(w, h);
     // 일으키기: 멀쩡한 동료가 옆에 서 있으면 차오르고, 떠나면 천천히 줄어듦
     for (const p of w.players) {
-      if (!(p.stun > 0)) continue;
-      let by = 0;
-      for (const q of w.players) if (q !== p && !(q.stun > 0) && !q.away && Math.abs(q.x - p.x) <= P.REVIVE_R && Math.abs(q.y - p.y) <= 1) { by = q.id; break; }
+      if (!(p.stun > 0) || p.dead) continue;
+      let by = null;
+      for (const q of w.players) if (q !== p && !down(q) && !q.away && Math.abs(q.x - p.x) <= P.REVIVE_R && Math.abs(q.y - p.y) <= 1) { by = q; break; }
+      p.rescuer = by ? by.id : 0;
       if (by) { p.revive += h; if (p.revive >= P.REVIVE) wake(w, p, by); }
       else p.revive = Math.max(0, p.revive - h);
     }
+    // 산소: 처음 움직인 뒤로 줄어듦 (쓰러져 있거나 · 폰이 끊겼거나 · 도착했으면 멈춤). 다 쓰면 숨이 막혀 쓰러짐
+    for (const p of w.players) {
+      if (p.o2 > P.O2_MAX) p.o2 = P.O2_MAX; // (조작감 조절로 산소 한도를 줄였을 때)
+      if (!p.go || down(p) || p.away || p.done) continue;
+      p.o2 = Math.max(0, p.o2 - h);
+      if (p.o2 <= P.O2_LOW && !p.low) { p.low = true; w.ev.push({ k: 'o2low', id: p.id }); }
+      if (p.o2 <= 0) { faint(w, p); p.vx *= 0.3; w.ev.push({ k: 'stun', id: p.id, o2: 1 }); }
+    }
+    // 산소통: 닿으면 가져감. 산소가 거의 가득 찬 사람(통의 1/4도 안 빔)은 동료 몫으로 남겨 둠
+    for (let i = 0; i < w.tanks.length; i++) {
+      const t = w.tanks[i];
+      if (t.taken) { if (t.back > 0) { t.back -= h; if (t.back <= 0) { t.taken = false; w.ev.push({ k: 'tankBack', i }); } } continue; }
+      for (const p of w.players) {
+        if (down(p) || P.O2_MAX - p.o2 < P.O2_TANK * 0.25 || Math.abs(p.x - t.x) > 0.6 || p.y < t.y - 1.3 || p.y > t.y + 0.4) continue;
+        const add = Math.min(P.O2_TANK, P.O2_MAX - p.o2);
+        p.o2 += add; if (p.o2 > P.O2_LOW) p.low = false;
+        t.taken = true; t.back = c.tankBack;
+        w.ev.push({ k: 'tank', id: p.id, i, add: Math.round(add) });
+        break;
+      }
+    }
+    // 모두 쓰러지거나 죽음: 실패 (한 번만 알림. 누가 처음 자리로 돌아가면 풀림)
+    if (w.players.length && w.players.every(down)) { if (!w.wiped) { w.wiped = true; w.ev.push({ k: 'wipe' }); } }
+    else w.wiped = false;
     // 도착 깃발
     for (const f of c.flags) for (const p of w.players) {
-      if (p.done || !p.running || p.stun > 0) continue;
+      if (p.done || !p.running || down(p)) continue;
       if (Math.abs(p.x - f.x) < 0.9 && p.y > f.y - 1.6 && p.y < f.y + 0.5) {
         p.done = true; p.running = false;
         if (!p.best || p.runT < p.best) p.best = p.runT;
@@ -724,15 +788,17 @@
     }
   }
 
-  // 화면에 보낼 모습. 탐험가 한 명: [id, x, y, vx, vy, 상태, 기절 남은 시간, 일으키기 0~1, 버티기 0~1]
-  // 상태(더한 값): 1 딛고 섬, 2 사다리, 4 기절, 8 오른쪽을 봄, 16 폰 끊김, 32 도착함, 64 줄에 매달림, 128 미끄러지는 중
+  // 화면에 보낼 모습. 탐험가 한 명: [id, x, y, vx, vy, 상태, 사망까지 남은 시간(기절 중), 일으키기 0~1, 버티기 0~1, 남은 산소(초)]
+  // 상태(더한 값): 1 딛고 섬, 2 사다리, 4 기절, 8 오른쪽을 봄, 16 폰 끊김, 32 도착함, 64 줄에 매달림, 128 미끄러지는 중, 256 사망, 512 산소가 얼마 안 남음
   const r3 = (v) => Math.round(v * 1000) / 1000;
   function snapshot(w) {
     return w.players.map((p) => [p.id, r3(p.x), r3(p.y), r3(p.vx), r3(p.vy),
-      (p.ground ? 1 : 0) | (p.climb ? 2 : 0) | (p.stun > 0 ? 4 : 0) | (p.face > 0 ? 8 : 0) | (p.away ? 16 : 0) | (p.done ? 32 : 0) | (p.hang ? 64 : 0) | (p.slip ? 128 : 0),
+      (p.ground ? 1 : 0) | (p.climb ? 2 : 0) | (p.stun > 0 ? 4 : 0) | (p.face > 0 ? 8 : 0) | (p.away ? 16 : 0) | (p.done ? 32 : 0) | (p.hang ? 64 : 0) | (p.slip ? 128 : 0) | (p.dead ? 256 : 0) | (p.low && !p.dead ? 512 : 0),
       p.stun > 0 ? Math.round(p.stun * 10) / 10 : 0, p.stun > 0 ? Math.round(p.revive / P.REVIVE * 100) / 100 : 0,
-      p.slip ? 1 : Math.round(Math.min(1, p.strain / P.SLIP_T) * 100) / 100]);
+      p.slip ? 1 : Math.round(Math.min(1, p.strain / P.SLIP_T) * 100) / 100, Math.round(p.o2 * 10) / 10]);
   }
+  // 산소통 모습: 가져간 통의 번호를 비트로 (0번 통이 1)
+  function tankMask(w) { let m = 0; for (let i = 0; i < w.tanks.length && i < 30; i++) if (w.tanks[i].taken) m |= 1 << i; return m; }
   // 밧줄 모습. 줄 하나: [앞사람 id, 뒷사람 id, 남는 길이(m, 0이면 팽팽), 무게가 걸림(0/1), 걸린 모서리 x, y, ...]
   function ropeSnap(w) {
     return w.ropes.map((r) => {
@@ -742,5 +808,5 @@
     });
   }
 
-  return { P, D, DEFAULTS, TUNE, T, tune, tuneReset, jumpInfo, parseCave, tileAt, solid, thin, stand, fits, support, createWorld, addPlayer, removePlayer, getPlayer, respawn, place, moveTo, setInput, pressJump, step, snapshot, ropeSnap, limitOf, supportRope, waist };
+  return { P, D, DEFAULTS, TUNE, T, tune, tuneReset, jumpInfo, parseCave, tileAt, solid, thin, stand, fits, support, createWorld, addPlayer, removePlayer, getPlayer, respawn, place, moveTo, setInput, pressJump, step, snapshot, ropeSnap, tankMask, resetTanks, limitOf, supportRope, waist };
 });
