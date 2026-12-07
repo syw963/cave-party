@@ -36,23 +36,22 @@ const ROPE_ROUTE = [
 
 // 1층 수정 동굴(floor1.js, 5단계에서 다시 그림): 보석을 캐며 내려가다 밧줄 방에서 짝을 지어 건너고, 둘이 누르는 문을 열고, 승강기까지.
 //   ['mine']           손이 닿는 보석을 다 캘 때까지 기다림 (큰 보석은 동료와 같이. 혼자면 8초 뒤 포기)
-//   ['room', 방 번호]  밧줄 방 (아래 '밧줄 방' 설명). 구덩이 보물은 옆에 봇이 없으면 건너뜀
+//   ['room', 방 번호]  밧줄 방 (아래 '밧줄 방' 설명). 구덩이는 안의 열쇠 수정을 누가 이미 가져갔으면 건너뜀
+//   ['key', 열쇠 번호]  그 열쇠 수정까지 걸어감 (누가 이미 가져갔으면 건너뜀)
 //   ['door', 문, n]    둘이 누르는 문의 발판에 섬. 같이 밟아 줄 동료가 없으면 뒤의 n개 동작(문 안의 보석)을 건너뜀
 const FLOOR1_ROUTE = [
-  // 1구간 (바닥 8): 턱 넘어 다락(사다리) 보석 · 항아리 → 밧줄 상자 옆 큰 보석 → 밧줄 방 1 (내려가기)
-  ['walk', 8.2], ['mine'], ['walk', 12.5], ['mine'], ['walk', 14.5], ['climb', 4], ['walk', 17.5], ['mine'], ['walk', 19.5], ['mine'], ['walk', 21.5],
-  ['walk', 14.5], ['climb', 8], ['walk', 25.5], ['mine'], ['room', 0],
-  // 2구간 (바닥 14): 산소 구역 → 구덩이 보물 (짝이 있으면) → 구덩이를 뛰어 건너 왼쪽 → 사다리
-  ['walk', 24.5], ['walk', 22.5], ['mine'], ['walk', 18.5], ['room', 1], ['walk', 8.5], ['mine'], ['walk', 3.5], ['climb', 24],
-  // 3구간 (바닥 24): 보석 → 밧줄 방 2 (틈 건너기) → 건너편 (바닥 27) 산소 구역 → 둘이 누르는 문 → 보물방 → 사다리
-  ['walk', 6.5], ['mine'], ['walk', 10.5], ['mine'], ['room', 2],
-  ['walk', 25.5], ['door', 0, 6], ['walk', 34.5], ['mine'], ['walk', 36.5], ['mine'], ['walk', 38.2], ['mine'], ['walk', 30.5], ['climb', 38],
-  // 4구간 (바닥 38): 오른쪽 막다른 곳 보석 · 항아리 → 2m 턱(사다리) 위 보석 → 낮은 굴 → 밧줄 방 3 (내려가기, 왼쪽으로)
-  ['walk', 34.5], ['walk', 36.5], ['mine'], ['walk', 38.2], ['mine'], ['walk', 23.5], ['climb', 36], ['walk', 20.5], ['mine'],
-  ['walk', 12.5], ['mine'], ['room', 3],
-  // 5구간 (바닥 44) · 6구간 (바닥 48, 사다리 밑 막다른 굴) → 승강기
-  ['walk', 11.5], ['mine'], ['walk', 15.5], ['climb', 48], ['walk', 8.5], ['mine'], ['walk', 5.5], ['mine'], ['walk', 18.5], ['walk', 15.5], ['climb', 44],
-  ['walk', 19.5], ['mine'], ['walk', 24.5], ['mine'], ['walk', 33.0],
+  // 1구간 (바닥 8): 1m 턱 옆 보석 → 다락(사다리) 보석 · 항아리 → 밧줄 방 1 (내려가기)
+  ['walk', 12.5], ['mine'], ['walk', 14.5], ['climb', 4], ['walk', 19.5], ['mine'], ['walk', 21.5],
+  ['walk', 14.5], ['climb', 8], ['walk', 25.5], ['room', 0],
+  // 2구간 (바닥 14): 산소 구역 → 구덩이 열쇠 (줄로 내려가 가져와야 왼쪽 쇠창살이 열림) → 구덩이를 뛰어 건너 왼쪽 → 사다리
+  ['walk', 24.5], ['walk', 18.5], ['room', 1], ['walk', 3.5], ['climb', 24],
+  // 3구간 (바닥 24): 밧줄 방 2 (틈 건너기) → 건너편 (바닥 27) 산소 구역 → 둘이 누르는 문 → 보물방 보석 셋 → 사다리
+  ['walk', 10.5], ['room', 2],
+  ['walk', 25.5], ['door', 1, 6], ['walk', 34.5], ['mine'], ['walk', 36.5], ['mine'], ['walk', 38.2], ['mine'], ['walk', 30.5], ['climb', 38],
+  // 4구간 (바닥 38, 숨 가쁜 구역): 오른쪽 막다른 곳은 건너뜀 → 2m 턱(사다리) → 산소 구역 → 밧줄 방 3 (내려가기, 왼쪽으로)
+  ['walk', 23.5], ['climb', 36], ['walk', 16.5], ['room', 3],
+  // 5구간 (바닥 44): 산소 구역에서 가득 채우고 → 6구간 독가스 굴 (사다리 밑): 보석 → 끝의 열쇠 수정 (누가 이미 가져갔으면 건너뜀) → 사다리 → 쇠창살 지나 승강기
+  ['walk', 12.5], ['walk', 15.5], ['climb', 48], ['walk', 8.5], ['mine'], ['key', 1], ['walk', 15.5], ['climb', 44], ['walk', 33.0],
 ];
 
 const OP_LIMIT = 12; // 동작 하나가 이만큼 걸리면 막힌 것으로 봄
@@ -78,8 +77,13 @@ function drive(w, p, b, h) {
     if (tx == null && b.done && c.lift && p.ground && !p.inLift && Math.abs(p.y - c.lift.y) < 0.5) tx = (c.lift.x0 + c.lift.x1) / 2;
     S.setInput(p, tx != null && Math.abs(tx - p.x) > 0.3 ? toward(tx - p.x) : 0, 0); return;
   }
-  const op = b.route[b.i];
+  let op = b.route[b.i];
   p.isBot = true; b.p = p;
+  if (op[0] === 'key') { // 열쇠 수정을 가지러 감. 누가 이미 가져갔으면 건너뜀
+    const k = c.keys && c.keys[op[1]];
+    if (!k || !w.keys[op[1]] || w.keys[op[1]].taken) { S.setInput(p, 0, 0); return next(b); }
+    op = ['walk', k.x];
+  }
   // (밧줄 아이템) 지나가다 누가 묶었는데 그 사람이 매달렸거나 떨어지는 중이면 버텨 줌
   if (op[0] !== 'room' && holdFor(p)) { S.setInput(p, 0, 0); return; }
   if (op[0] === 'room') return roomStep(w, p, b, h);
@@ -172,11 +176,13 @@ function drive(w, p, b, h) {
 //   먼저 내려간 사람이 아래 바닥(선반 · 건너편)에 서서 받쳐 주면, 위에 남은 사람은 그 사람과 묶여 멀리 뛰어내리고 줄을 타고 올라섬.
 //   다 건넌 봇 하나는 뒤에 올 동료(그 방 위 높이에 아직 있는 사람)가 있으면 아래 바닥에서 기다렸다가 받쳐 줌. 사람과 짝이어도 같은 규칙.
 //   묶인 채 건너는 짝이 있으면 다른 사람은 끝에서 5.6m 뒤(묶이는 거리 밖)에서 기다림
-// 구덩이 보물: 옆에 다른 봇이 있으면 끝에 가까운 쪽이 내려가 보석을 캐고 줄을 타고 올라옴. 짝이 없으면 건너뜀
+// 구덩이 열쇠: 짝(봇 · 사람)과 묶여 끝에 가까운 쪽이 내려가 열쇠 수정을 줍고 줄을 타고 올라옴. 열쇠를 누가 이미 가져갔으면 건너뜀 (안 가져가면 쇠창살이 안 열려서 꼭 해야 함)
 // 둘이 누르는 문: 비어 있는 발판에 가서 섬. 같이 밟아 줄 동료가 없으면 문 안의 보석은 건너뜀
 const able = (q) => !q.dead && !(q.stun > 0) && !q.away;
 const partnerOf = (p) => (p.rp ? p.rp.a : p.rn ? p.rn.b : null);
 const isTied = (p) => !!(p.rp || p.rn);
+// 그 방 안에 아직 아무도 안 가져간 열쇠 수정이 있음
+const keysIn = (w, R) => !!w.cave.keys && w.cave.keys.some((k, i) => w.keys[i] && !w.keys[i].taken && k.x >= R.x0 && k.x <= R.x1 && k.y - 0.5 >= R.y0 && k.y - 0.5 <= R.y1);
 function roomInfo(w, i) { const r = w.cave.rooms && w.cave.rooms[i]; return r && r.bot ? Object.assign({ i, kind: r.kind, x0: r.x0, x1: r.x1, y0: r.y0, y1: r.y1 }, r.bot) : null; }
 const inRect = (R, q) => q.x >= R.x0 && q.x <= R.x1 && q.y - 0.45 >= R.y0 && q.y - 0.45 <= R.y1;
 const onTop = (R, q) => q.ground && Math.abs(q.y - R.top) < 0.05 && inRect(R, q) && (q.x - R.edge) * R.dir < 0.35;
@@ -213,6 +219,7 @@ function roomStep(w, p, b, h) {
     const tx = rescueX(w, p); if (tx != null) { S.setInput(p, toward(tx - p.x), 0); return; }
   }
   const pit = R.kind === 'pit';
+  if (pit && s.st === 'enter' && !mate && !keysIn(w, R)) { b.rm = null; return next(b); } // 열쇠를 누가 이미 가져감: 건너뜀
   // 묶인 채 건너는 중인 짝 (나 말고): 그 방 안에서 묶인 사람이 위에 있거나 공중에 있음
   const crossing = w.players.some((q) => q !== p && q !== mate && isTied(q) && inRect(R, q) && !(onLow(R, q) && onLow(R, partnerOf(q))));
   const catcher = () => w.players.find((q) => q !== p && able(q) && onLow(R, q) && !(isTied(q) && partnerOf(q) !== p && !onLow(R, partnerOf(q))));
@@ -232,9 +239,8 @@ function roomStep(w, p, b, h) {
       if (!walk(spot, 0.8)) return;
       s.wait += h;
       p.want = R.i; // (다른 봇이 짝으로 고를 수 있게: 이 방을 건너려고 기다리는 중)
-      const cand = w.players.find((q) => q !== p && able(q) && onTop(R, q) && !isTied(q) && Math.abs(q.x - p.x) < 2.6 && (q.isBot ? q.want === R.i : !pit));
+      const cand = w.players.find((q) => q !== p && able(q) && onTop(R, q) && !isTied(q) && Math.abs(q.x - p.x) < 2.6 && (q.isBot ? q.want === R.i : true));
       if (cand && p.coil >= 0 && (cand.coil < 0 || w.players.indexOf(p) < w.players.indexOf(cand))) S.useRope(w, p);
-      if (pit && !cand && s.wait > 4) { b.rm = null; return next(b); } // 구덩이 보물: 짝이 없으면 건너뜀
       // 같이 건널 동료가 올 수 없음 (모두 이 방보다 아래로 내려갔거나 나감. 내려간 길은 되돌아올 수 없음): 막힘 → 서버가 동료 곁으로 옮김
       s.lone = w.players.some((q) => q !== p && able(q) && (inRect(R, q) || q.y <= R.top + 0.5)) ? 0 : (s.lone || 0) + h;
       if (s.lone > 6) { b.rm = null; return fail(b, p, '같이 건널 동료가 없음'); }

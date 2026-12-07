@@ -515,8 +515,10 @@ console.log('\n1층 · 승강기 · 결과 (4단계)');
 {
   const c = S.parseCave(Floor1), big = c.gems.filter((g) => g.big).length;
   const w = S.createWorld(Floor1);
-  ok(c.lift && c.gems.length === 24 && big === 3 && S.gemTotal(w) === 36 && c.rockSpots.length >= 12, '1층: 작은 보석 21 · 큰 보석 3 (모두 36), 낙석 자리, 승강기', `낙석 자리 ${c.rockSpots.length}곳, 승강기 x ${c.lift.x0}~${c.lift.x1}`);
-  ok(!w.rope && c.rooms.length === 4 && c.boxes.length === 4 && c.boxes.every((b, i) => b.room === i) && c.doors.length === 1 && c.plates.length === 2, '1층: 밧줄 방 넷(입구마다 상자) · 둘이 누르는 문 하나 · 평소엔 줄 없음');
+  ok(c.lift && c.gems.length === 7 && big === 1 && S.gemTotal(w) === 11 && c.rockSpots.length >= 12, '1층: 보석은 덤 (작은 보석 6 · 큰 보석 1, 모두 11), 낙석 자리, 승강기', `낙석 자리 ${c.rockSpots.length}곳, 승강기 x ${c.lift.x0}~${c.lift.x1}`);
+  ok(!w.rope && c.rooms.length === 4 && c.boxes.length === 4 && c.boxes.every((b, i) => b.room === i) && c.doors.filter((d) => d.plates.length).length === 1 && c.plates.length === 2, '1층: 밧줄 방 넷(입구마다 상자) · 둘이 누르는 문 하나 · 평소엔 줄 없음');
+  const locks = c.doors.filter((d) => d.lock);
+  ok(c.keys.length === 2 && locks.length === 2 && locks.every((d) => d.keys.length === 1) && c.zones.some((z) => z.kind === 'gas') && c.zones.some((z) => z.kind === 'thin'), '1층: 열쇠 수정 둘 · 잠긴 쇠창살 둘 (열쇠마다 가장 가까운 쇠창살) · 독가스 굴 · 숨 가쁜 구역');
   ok(!c.rockSpots.some((s) => s.land === c.lift.y && s.x > c.lift.x0 - 1 && s.x < c.lift.x1 + 1), '승강기 위에는 낙석 자리가 없음');
 }
 function liftTeam(n) {
@@ -555,14 +557,16 @@ function liftTeam(n) {
 {
   // 별 · 칭호
   const { w, ps } = liftTeam(2);
-  w.oil = 40; w.carried = 22; w.cart = 22; ps[0].st = { mined: 12, revives: 2, falls: 1, stuns: 1 }; ps[1].st = { mined: 9, revives: 2, falls: 0, stuns: 1 };
+  w.oil = 40; w.carried = 5; w.cart = 5; ps[0].st = { mined: 3, revives: 2, falls: 1, stuns: 1, chokes: 0 }; ps[1].st = { mined: 2, revives: 2, falls: 0, stuns: 1, chokes: 0 };
   w.phase = 'lift'; w.liftT = S.P.LIFT_T; run(w, 0.02);
   const r = w.result;
-  ok(r.goal === 22 && r.stars.join() === 'true,true,true' && r.score === 22 + 4, '별 셋: 보석 60% 이상 · 기름 30초 이상 · 기절이 인원 수 이하. 점수 = 수레 + 기름 10초마다 1', `목표 ${r.goal}개, 점수 ${r.score}`);
+  ok(r.ok && r.stars.join() === 'true,true,true' && r.score === S.P.CLEAR_PTS + 3 * S.P.STAR_PTS + 5 + 4 && r.clearPts === S.P.CLEAR_PTS && r.goal === undefined, `목표는 승강기 도착. 별 셋: 아무도 사망하지 않음 · 기절이 인원 수 이하 · 숨 막혀 쓰러진 사람 없음. 점수 = 도착 ${S.P.CLEAR_PTS} + 별마다 ${S.P.STAR_PTS} + 보석(덤) + 기름 10초마다 1`, `점수 ${r.score}`);
   const rescue = r.titles.find((x) => x.k === 'rescue'), miner = r.titles.find((x) => x.k === 'miner');
   ok(rescue && rescue.ids.length === 2 && miner && miner.ids.join() === '1' && r.titles.find((x) => x.k === 'faller').ids.join() === '1', '칭호: 구조왕 · 보석왕 · 낙하왕 (같으면 같이 받음)');
-  const s1 = liftTeam(1); s1.w.carried = 13; s1.w.cart = 13; s1.w.oil = 10; s1.ps[0].st.stuns = 2; s1.w.phase = 'lift'; s1.w.liftT = S.P.LIFT_T; run(s1.w, 0.02);
-  ok(s1.w.result.goal === 13 && s1.w.result.stars.join() === 'true,false,false', '혼자면 큰 보석을 못 캐니 작은 보석만으로 목표를 셈', `목표 ${s1.w.result.goal}개`);
+  const s1 = liftTeam(1); s1.w.oil = 10; s1.ps[0].st.stuns = 2; s1.ps[0].st.chokes = 1; s1.w.phase = 'lift'; s1.w.liftT = S.P.LIFT_T; run(s1.w, 0.02);
+  ok(s1.w.result.stars.join() === 'true,false,false' && s1.w.result.score === S.P.CLEAR_PTS + S.P.STAR_PTS + 1 && s1.w.result.chokes === 1, '보석 · 기름이 없어도 도착하면 100점대. 기절이 많거나 숨이 막혀 쓰러졌으면 그 별은 없음', `점수 ${s1.w.result.score}`);
+  const s2 = liftTeam(2); s2.ps[1].stun = 0.01; s2.ps[1].go = true; run(s2.w, 0.1); s2.w.phase = 'lift'; s2.w.liftT = S.P.LIFT_T; run(s2.w, 0.02);
+  ok(s2.ps[1].dead && s2.w.result.ok && s2.w.result.stars[0] === false, '누가 사망하면 첫 별이 없음 (그래도 도착하면 성공)');
 }
 
 console.log('\n밧줄 아이템 (5단계)');
@@ -668,20 +672,21 @@ for (const ri of [0, 2, 3]) {
   ok(s.A.stun > 0, `${R.name}: 줄 없이 뛰어내리면 기절`, `${(s.A.y - b.top).toFixed(0)}m 떨어짐`);
 }
 {
-  // 구덩이 보물: 줄로 내려가 보석 셋을 캐고, 줄을 잡고(위) 올라옴
-  const { w, b, d, A, B } = roomPair(1, true), g0 = w.bag;
+  // 구덩이 열쇠: 줄로 내려가 열쇠 수정을 줍고, 줄을 잡고(위) 올라옴 → 왼쪽 잠긴 쇠창살이 열림
+  const { w, b, d, A, B } = roomPair(1, true), c = w.cave, di = c.keys[0].door, D = c.doors[di];
   const scB = [
     ['떨어지기', (w, p) => !p.ground, () => [d * 0.5, 0, 0]],
     ['붙잡기', (w, p) => p.hang || p.ground, () => [0, 0, 0]],
     ['내려가기', (w, p) => p.ground, () => [0, 1, 0]],
-    ...b.mine.map((x) => ['캐러 가기', (w, p) => Math.abs(p.x - x) < 0.12, (w, p) => [Math.sign(x - p.x) * 0.4, 0, 0]]).flatMap((st) => [st, ['캐기', (w, p) => !w.gems.some((g) => !g.taken && S.reach(p, g)), () => [0, 0, 0]]]),
+    ...b.mine.map((x) => ['열쇠 쪽으로', (w, p) => Math.abs(p.x - x) < 0.12, (w, p) => [Math.sign(x - p.x) * 0.4, 0, 0]]),
     ['줄 아래로', (w, p) => Math.abs(p.x - b.lowX) < 0.15, (w, p) => [Math.sign(b.lowX - p.x) * 0.4, 0, 0]],
     ['줄 잡고 오르기', (w, p) => p.ground && Math.abs(p.y - b.top) < 0.01, () => [0, -1, 0]],
   ];
-  const r = script(w, [A, B], [[['버티기', (w, p, o) => o.ground && Math.abs(o.y - b.top) < 0.01 && w.bag > g0, () => [0, 0, 0]]], scB], 30);
-  ok(r.ok && w.bag - g0 === 3 && !(B.stun > 0), '구덩이 보물: 줄로 내려가 보석 셋을 캐고 줄을 타고 올라옴', r.ok ? `${(r.t - 0.25).toFixed(1)}초, 보석 ${w.bag - g0}개` : `대본 ${r.at}, B (${B.x.toFixed(1)}, ${B.y.toFixed(1)}) 보석 ${w.bag - g0}`);
+  const shut0 = S.solid(c, D.x0, D.y1 - 1);
+  const r = script(w, [A, B], [[['버티기', (w, p, o) => o.ground && Math.abs(o.y - b.top) < 0.01 && w.keys[0].taken, () => [0, 0, 0]]], scB], 30);
+  ok(r.ok && w.keys[0].taken && !(B.stun > 0) && shut0 && w.doors[di].open && !S.solid(c, D.x0, D.y1 - 1), '구덩이 열쇠: 줄로 내려가 열쇠 수정을 줍고 줄을 타고 올라옴 → 잠긴 쇠창살이 열림', r.ok ? `${(r.t - 0.25).toFixed(1)}초` : `대본 ${r.at}, B (${B.x.toFixed(1)}, ${B.y.toFixed(1)})`);
   const s = roomPair(1, false); S.setInput(s.A, d * 0.5, 0); run(s.w, 2);
-  ok(s.A.stun > 0, '구덩이 보물: 줄 없이 뛰어들면 기절');
+  ok(s.A.stun > 0, '구덩이: 줄 없이 뛰어들면 기절');
 }
 {
   // 매달려 있는데 시간이 끝나면 떨어짐
@@ -693,20 +698,52 @@ for (const ri of [0, 2, 3]) {
 }
 console.log('\n둘이 누르는 문 (1층)');
 {
-  const w = S.createWorld(Floor1, { seed: 3 }), c = w.cave, d = c.doors[0], [p0, p1] = d.plates.map((k) => c.plates[k]);
+  const w = S.createWorld(Floor1, { seed: 3 }), c = w.cave, di = c.doors.findIndex((x) => x.plates.length), d = c.doors[di], [p0, p1] = d.plates.map((k) => c.plates[k]);
   const A = S.addPlayer(w, 1), B = S.addPlayer(w, 2); w.rockT = 1e9;
-  ok(c.doors.length === 1 && d.plates.length === 2 && S.solid(c, d.x0, d.y0 + 1), '문 하나에 발판 둘, 처음엔 닫혀 있음');
+  ok(!d.lock && d.plates.length === 2 && S.solid(c, d.x0, d.y0 + 1), '문 하나에 발판 둘, 처음엔 닫혀 있음');
   S.place(w, A, d.x0 - 1.2, d.y1); S.setInput(A, 1, 0); run(w, 1); S.setInput(A, 0, 0);
   ok(A.x < d.x0 - S.D.HW + 0.01, '닫힌 문은 못 지나감 (쇠창살)', `x ${A.x.toFixed(2)}`);
   const L = Light.build(c), poly = Light.visible(L, d.x0 - 1, d.y1 - 1, 6, 40, 0.22); let far = 0; for (let i = 0; i < poly.length; i += 2) far = Math.max(far, poly[i]);
   ok(far > d.x1 + 1, '빛은 쇠창살 사이로 지나감', `빛이 닿는 가장 먼 x ${far.toFixed(1)}`);
   S.place(w, A, p0.x, p0.y); run(w, 1.5);
-  ok(!w.doors[0].open && w.doors[0].n === 1, '발판 하나만 밟으면 안 열림');
-  S.place(w, B, p1.x, p1.y); w.ev.length = 0; let t = 0; run(w, 1, () => { if (w.doors[0].open) return false; t += H; });
-  ok(w.doors[0].open && near(t, S.P.PLATE_T, 0.05) && !S.solid(c, d.x0, d.y0 + 1) && evs(w, 'door') === 1, `둘이 같이 ${S.P.PLATE_T}초 밟으면 열림`, `${t.toFixed(2)}초`);
+  ok(!w.doors[di].open && w.doors[di].n === 1, '발판 하나만 밟으면 안 열림');
+  S.place(w, B, p1.x, p1.y); w.ev.length = 0; let t = 0; run(w, 1, () => { if (w.doors[di].open) return false; t += H; });
+  ok(w.doors[di].open && near(t, S.P.PLATE_T, 0.05) && !S.solid(c, d.x0, d.y0 + 1) && evs(w, 'door') === 1, `둘이 같이 ${S.P.PLATE_T}초 밟으면 열림`, `${t.toFixed(2)}초`);
   S.place(w, A, d.x0 - 1.2, d.y1); S.place(w, B, 10, 24); S.setInput(A, 1, 0); run(w, 1); S.setInput(A, 0, 0);
-  ok(w.doors[0].open && A.x > d.x1, '한 번 열리면 그 층 동안 열려 있음');
-  S.resetRun(w); ok(!w.doors[0].open && S.solid(c, d.x0, d.y0 + 1), '다시 하기면 다시 닫힘');
+  ok(w.doors[di].open && A.x > d.x1, '한 번 열리면 그 층 동안 열려 있음');
+  S.resetRun(w); ok(!w.doors[di].open && S.solid(c, d.x0, d.y0 + 1), '다시 하기면 다시 닫힘');
+}
+
+console.log('\n열쇠 수정 · 잠긴 쇠창살 · 독가스 · 숨 가쁜 구역 (1층)');
+{
+  const w = S.createWorld(Floor1, { seed: 4 }), c = w.cave, ki = 1, k = c.keys[ki], di = k.door, D = c.doors[di];
+  const A = S.addPlayer(w, 1), B = S.addPlayer(w, 2); w.rockT = 1e9;
+  ok(D.lock && !D.plates.length && S.solid(c, D.x0, D.y1 - 1) && !w.doors[di].open, '잠긴 쇠창살: 처음엔 닫혀 있음 (발판 없음)');
+  S.place(w, A, D.x0 - 1.2, D.y1); S.setInput(A, 1, 0); run(w, 1); S.setInput(A, 0, 0);
+  ok(A.x < D.x0 - S.D.HW + 0.01, '열쇠 수정 없이는 못 지나감', `x ${A.x.toFixed(2)}`);
+  S.place(w, B, k.x + 3, k.y); B.stun = 5; S.moveTo(w, B, k.x, k.y); run(w, 0.2);
+  ok(!w.keys[ki].taken, '쓰러진 사람은 열쇠 수정을 못 주움');
+  B.stun = 0; w.ev.length = 0; run(w, 0.1);
+  const e = w.ev.find((x) => x.k === 'key'), de = w.ev.find((x) => x.k === 'door');
+  ok(w.keys[ki].taken && e && e.id === 2 && e.door === di && de && de.lock === 1 && w.doors[di].open && !S.solid(c, D.x0, D.y1 - 1), `열쇠 수정에 닿으면 (${S.P.KEY_R}m 안) 주움 → 그 쇠창살이 바로 열림 (누가 주웠든)`);
+  S.setInput(A, 1, 0); run(w, 1); S.setInput(A, 0, 0);
+  ok(A.x > D.x1 && !w.doors[0].open && !w.keys[0].taken, '열린 쇠창살은 지나감. 다른 쇠창살은 그 열쇠로 안 열림');
+  S.resetRun(w); ok(!w.keys[ki].taken && !w.doors[di].open && S.solid(c, D.x0, D.y1 - 1), '다시 하기면 열쇠 수정은 제자리, 쇠창살은 다시 잠김');
+}
+{
+  const w = S.createWorld(Floor1, { seed: 4 }), A = S.addPlayer(w, 1), B = S.addPlayer(w, 2), C = S.addPlayer(w, 3); w.rockT = 1e9;
+  S.place(w, A, 7, 48); S.place(w, B, 27, 38); S.place(w, C, 6, 24); for (const p of [A, B, C]) p.go = true; w.ev.length = 0;
+  run(w, 2);
+  const used = (p) => S.P.O2_MAX - p.o2;
+  ok(near(used(A), 2 * S.P.GAS_RATE, 0.05) && near(used(B), 2 * S.P.THIN_RATE, 0.05) && near(used(C), 2, 0.05) && evs(w, 'gas') === 1 && evs(w, 'thin') === 1,
+    `독가스 굴에서는 산소가 ${S.P.GAS_RATE}배, 숨 가쁜 구역에서는 ${S.P.THIN_RATE}배로 빨리 줆 (들어서면 알림)`, `2초에 ${used(A).toFixed(1)} · ${used(B).toFixed(1)} · ${used(C).toFixed(1)}초`);
+  const fl = (p) => S.snapshot(w).find((q) => q[0] === p.id)[5];
+  ok(fl(A) & 65536 && fl(B) & 32768 && !(fl(C) & (32768 | 65536)), '화면에 보내는 모습에 구역 표시 (독가스 · 숨 가쁜 구역)');
+  A.o2 = 0.1; w.ev.length = 0; run(w, 0.1);
+  const st = w.ev.find((x) => x.k === 'stun' && x.id === 1);
+  ok(A.stun > 0 && st && st.o2 && st.gas && A.st.chokes === 1, '가스 속에서 산소가 다 떨어지면 숨이 막혀 쓰러짐 (숨 막힘으로 셈)');
+  S.place(w, B, 16.5, 38); run(w, 0.1);
+  ok(B.o2 === S.P.O2_MAX, '숨 가쁜 구역 안에도 산소 구역이 있으면 가득 참');
 }
 
 console.log('\n1층 끝까지 가기 (봇, 낙석 켬)');
@@ -733,11 +770,11 @@ function botFloor(n, seed, opt) {
   let all = true; const times = [], gems = []; let stuns = 0, moved = 0;
   for (const n of [2, 3, 4]) for (const seed of [1, 5, 9]) {
     const r = botFloor(n, seed), w = r.w;
-    if (w.phase !== 'done' || w.cart < 30) { all = false; console.log(`    ${n}명 씨앗 ${seed}: ${w.phase}, 보석 ${w.cart}`); }
+    if (w.phase !== 'done' || !w.result.ok || !w.keys.every((k) => k.taken) || w.result.chokes) { all = false; console.log(`    ${n}명 씨앗 ${seed}: ${w.phase}, 열쇠 ${w.keys.filter((k) => k.taken).length}, 숨 막힘 ${w.result ? w.result.chokes : '-'}`); }
     times.push(r.t); gems.push(w.cart); stuns += r.stuns; moved += r.moved;
     if (n === 4 && seed === 1) console.log(`    (4명 씨앗 1: 낙석 ${r.rocks}번, 묶기 ${r.ties}번, ${r.t.toFixed(1)}초, 보석 ${w.cart}, 별 ${w.result ? w.result.starN : 0}개)`);
   }
-  ok(all && !moved, '봇 2~4명이 밧줄 방에서 짝지어 건너고 문을 같이 열며 보석을 캐고 승강기까지 감 (모두 30개 이상)', `${Math.min(...times).toFixed(0)}~${Math.max(...times).toFixed(0)}초, 보석 ${Math.min(...gems)}~${Math.max(...gems)}개, 기절 ${stuns}번`);
+  ok(all && !moved, '봇 2~4명이 밧줄 방에서 짝지어 건너고, 구덩이 · 독가스 굴의 열쇠 수정을 가져와 쇠창살을 열고, 숨 막히지 않고 승강기까지 감', `${Math.min(...times).toFixed(0)}~${Math.max(...times).toFixed(0)}초, 보석 ${Math.min(...gems)}~${Math.max(...gems)}개, 기절 ${stuns}번`);
 }
 {
   // 가는 도중에 봇 하나가 나감 (사람이 봇 자리를 차지할 때처럼): 남은 봇들이 이어서. 같이 건널 동료가 다 앞서 갔으면 동료 곁으로
@@ -797,7 +834,7 @@ console.log('\n1층에서 마구 누르기 (보석 · 낙석 · 승강기 · 밧
     const w = S.createWorld(Floor1, { seed: g + 1 }), c = w.cave, ps = [], nextAt = [], n = 2 + (g % 3);
     for (let i = 0; i < n; i++) { ps.push(S.addPlayer(w, i + 1)); nextAt.push(0); }
     // 판마다 탐험대를 1층 여기저기(밧줄 방 · 문 · 보석 · 낙석 · 승강기 근처)에 놓고 시작
-    const spots = [[3, 8], [26, 8], [17, 14], [12, 24], [28, 27], [26, 38], [14, 38], [33, 44]], at = spots[g % spots.length];
+    const spots = [[3, 8], [26, 8], [17, 14], [12, 24], [28, 27], [26, 38], [14, 38], [33, 44], [8, 48], [14, 17]], at = spots[g % spots.length];
     for (const p of ps) S.place(w, p, at[0], at[1]);
     let lost = 0;
     for (let i = 0; i < SEC * 120 && !bad; i++) {
