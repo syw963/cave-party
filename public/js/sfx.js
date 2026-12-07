@@ -39,4 +39,8 @@ export const sfx = {
   creak(k) { if (!ac) return; k = k || 0.5; tone(95 + k * 40, 0.16 + k * 0.1, 'sawtooth', 0.05 + k * 0.08, 0, 70); noise(0.08, 0.06 + k * 0.1, 'bandpass', 500); },
   slip() { if (!ac) return; noise(0.5, 0.25, 'bandpass', 1100); tone(300, 0.4, 'triangle', 0.1, 0, 180); },
   drip() { if (!ac) return; tone(1500 + Math.random() * 500, 0.06, 'sine', 0.03, 0, 800); },
+  die() { if (!ac) return; [523, 466, 392, 311].forEach((f, i) => tone(f, i === 3 ? 0.7 : 0.22, 'triangle', 0.18, i * 0.2, i === 3 ? 220 : 0)); },
+  wipe() { if (!ac) return; noise(0.6, 0.4, 'lowpass', 200); [392, 330, 262, 196].forEach((f, i) => tone(f, 0.34, 'sawtooth', 0.07, 0.1 + i * 0.26)); },
+  tank() { if (!ac) return; [0, 1, 2, 3].forEach((i) => tone(500 + i * 170, 0.07, 'sine', 0.1, i * 0.05, 700 + i * 200)); noise(0.18, 0.08, 'highpass', 3000); },
+  alarm() { if (!ac) return; [0, 0.22].forEach((at) => tone(880, 0.13, 'square', 0.07, at)); },
 };

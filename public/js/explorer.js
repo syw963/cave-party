@@ -51,7 +51,7 @@ function helmet(g, c, lamp, t) {
   }
 }
 
-// e: { color, face(1 | -1), mode('idle' | 'walk' | 'air' | 'climb' | 'stun' | 'hang' | 'slip'), phase(걸음), vx, vy, squash(-1 길쭉 ~ 1 납작), blink(0~1), t(시계), away,
+// e: { color, face(1 | -1), mode('idle' | 'walk' | 'air' | 'climb' | 'stun' | 'dead' | 'hang' | 'slip'), phase(걸음), vx, vy, squash(-1 길쭉 ~ 1 납작), blink(0~1), t(시계), away,
 //      strain(0~1 버티는 중), pull(줄이 당기는 쪽 -1 | 1 | 0) }
 // hang: 줄에 매달림 (두 손으로 위의 줄을 잡고 발이 대롱대롱), slip: 버티다 끌려감 (줄 쪽을 보고 뒤로 기댄 채 미끄러짐)
 export function drawExplorer(g, e) {
@@ -60,6 +60,7 @@ export function drawExplorer(g, e) {
   g.lineJoin = 'round'; g.lineCap = 'round';
   if (e.away) g.globalAlpha = 0.45;
   if (e.mode === 'stun') { stunned(g, c, e, t); g.restore(); return; }
+  if (e.mode === 'dead') { g.globalAlpha *= 0.8; stunned(g, shade('#7d8296'), e, t, true); g.restore(); ghost(g, e, t); return; }
   const sq = e.squash || 0;
   g.scale(1 + sq * 0.2, 1 - sq * 0.2);
   if (e.mode === 'climb') { climbing(g, c, e, t); g.restore(); return; }
@@ -130,8 +131,18 @@ function climbing(g, c, e, t) {
   g.beginPath(); g.arc(-0.25, -0.62 - Math.max(0, -s) * 0.12, 0.052, 0, 7); g.fill(); g.stroke();
   g.beginPath(); g.arc(0.25, -0.62 - Math.max(0, s) * 0.12, 0.052, 0, 7); g.fill(); g.stroke();
 }
-// 기절: 벌렁 누워서 눈이 뱅글, 머리 위로 별이 돎
-function stunned(g, c, e, t) {
+// 사망: 몸 위로 작은 혼이 떠서 흔들림
+function ghost(g, e, t) {
+  const f = e.face < 0 ? -1 : 1, x = -f * 0.05 + Math.sin(t * 1.7) * 0.06, y = -1.05 + Math.sin(t * 2.3) * 0.05;
+  g.save(); g.translate(x, y);
+  g.beginPath(); g.moveTo(-0.17, 0.12); g.lineTo(-0.17, -0.05); g.arc(0, -0.05, 0.17, Math.PI, 0); g.lineTo(0.17, 0.12);
+  for (let i = 0; i < 3; i++) { const x0 = 0.17 - i * 0.113; g.quadraticCurveTo(x0 - 0.028, 0.06 + Math.sin(t * 6 + i) * 0.02, x0 - 0.057, 0.12); g.quadraticCurveTo(x0 - 0.085, 0.18, x0 - 0.113, 0.12); }
+  g.closePath(); g.fillStyle = 'rgba(235,244,255,.78)'; g.fill(); g.strokeStyle = 'rgba(160,180,220,.6)'; g.lineWidth = 0.02; g.stroke();
+  g.fillStyle = '#2a2f45'; for (const ex of [-0.06, 0.06]) { g.beginPath(); g.ellipse(ex, -0.05, 0.025, 0.035, 0, 0, 7); g.fill(); }
+  g.restore();
+}
+// 기절: 벌렁 누워서 눈이 뱅글, 머리 위로 별이 돎 (dead: 별 없이 등불이 꺼진 채)
+function stunned(g, c, e, t, dead) {
   const f = e.face < 0 ? -1 : 1;
   g.save();
   g.scale(f, 1); g.translate(0.45, -0.25); g.rotate(-Math.PI / 2); g.scale(0.94, 1.06);
@@ -144,9 +155,10 @@ function stunned(g, c, e, t) {
   g.strokeStyle = '#1c1a2a'; g.lineWidth = 0.022;
   for (const ex of [0.04, 0.158]) { g.beginPath(); g.moveTo(ex - 0.03, -0.49); g.lineTo(ex + 0.03, -0.43); g.moveTo(ex + 0.03, -0.49); g.lineTo(ex - 0.03, -0.43); g.stroke(); }
   g.beginPath(); g.ellipse(0.1, -0.375, 0.03, 0.02, 0, 0, 7); g.stroke();
-  helmet(g, c, true, t);
+  helmet(g, c, !dead, t);
   arm(g, c.dark, 0.1, -0.36, 0.2, 0.17);
   g.restore();
+  if (dead) return;
   // 별
   for (let i = 0; i < 3; i++) {
     const a = t * 3.2 + i * 2.094, sx = -f * 0.28 + Math.cos(a) * 0.3, sy = -0.72 + Math.sin(a) * 0.09, back = Math.sin(a) < 0;

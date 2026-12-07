@@ -20,8 +20,8 @@ const TEST_ROUTE = [
   ['walk', 33.4], ['climb', 5], ['walk', 37.5], ['climb', 17],
   // 발판과 사다리: 발판 → 낮은 굴 → 천장이 낮은 길
   ['walk', 33.4], ['hop', -1, 16], ['walk', 20.5], ['walk', 2.5], ['climb', 24],
-  // 낙하 시험장: 돌기둥을 건너뛰고 3m를 내려섬 → 매달린 사다리 → 벽 넘기
-  ['walk', 6.5], ['hop', 1, 25], ['walk', 10.5], ['hop', 1, 26], ['walk', 14.5], ['hop', 1, 27],
+  // 낙하 시험장: 돌기둥을 건너뛰고 2m를 내려섬 → 매달린 사다리 → 벽 넘기
+  ['walk', 6.5], ['hop', 1, 25], ['walk', 10.5], ['hop', 1, 26], ['walk', 14.5], ['hop', 1, 27], ['walk', 18.5], ['hop', 1, 28],
   ['walk', 25.5], ['grab'], ['climb', 23.9], ['off', 1, 24], ['walk', 29.5], ['climb', 30], ['walk', 37.5], ['climb', 38],
   // 마지막 코스
   ['walk', 33.4], ['hop', -1, 36], ['walk', 30.4], ['hop', -1, 35], ['walk', 26.4], ['hop', -1, 34],
@@ -52,7 +52,7 @@ function drive(w, p, b, h) {
     return;
   }
   if (b.done || b.failed) { S.setInput(p, 0, 0); return; }
-  if (p.stun > 0) { S.setInput(p, 0, 0); return; } // 기절: 풀릴 때까지 기다림 (그 시간은 세지 않음)
+  if (p.stun > 0 || p.dead) { S.setInput(p, 0, 0); return; } // 기절: 동료가 일으켜 줄 때까지 기다림 (그 시간은 세지 않음)
   const op = b.route[b.i]; b.t += h;
   if (b.t > OP_LIMIT) return fail(b, p, '막힘');
   let ix = 0, iy = 0;
@@ -117,8 +117,9 @@ function drive(w, p, b, h) {
 // ---------- 따라오는 봇 ----------
 // 앞사람(줄로 이어진 바로 앞 사람)이 딛고 지나간 자리(땅 · 사다리)를 0.25m마다 적어 두고 차례로 따라감.
 // - 앞사람이 매달렸거나 공중에 있으면 멈춰서 버텨 줌. 앞사람이 아래에 매달려 있으면 끝까지 천천히 걸어가 내려 줌
+// - 앞사람이 바닥에 쓰러져 있으면 자취를 따라 옆까지 가서 일으켜 줌
 // - 앞사람이 사다리를 탔으면 같은 사다리를 탐
-// - 뒤에서 아무도 안 잡아 주는데 4m 넘는 낭떠러지로 가야 하면 가까운 사다리로 내려감
+// - 뒤에서 아무도 안 잡아 주는데 기절할 높이(3m)의 낭떠러지로 가야 하면 가까운 사다리로 내려감
 // - 매달리면 자취가 위면 줄을 타고 오르고, 아래면 사다리를 잡으려 함
 // - 막혔는데 뒷사람이 못 따라와 줄이 팽팽하면 잠깐 뒷사람 쪽으로 가 줌
 // - 그 밖에 막혀서 못 가면 몸을 맡겨 끌려감 (limp). 사다리 아래쪽이면 뛰어내림
@@ -128,9 +129,9 @@ function resetFollower(f) { f.trail.length = 0; f.stuck = 0; f.limp = 0; f.give 
 function dropAt(c, x, y) { const col = Math.floor(x); for (let r = Math.round(y); r < c.h; r++) if (S.stand(c, col, r, -1)) return r - y; return 99; }
 function ladderTop(c, x, row) { return S.tileAt(c, x, row) === S.T.LADDER && S.tileAt(c, x, row - 1) !== S.T.LADDER; }
 function follow(w, p, f, h) {
-  const c = w.cave, i = w.players.indexOf(p), lead = i > 0 ? w.players[i - 1] : null, back = w.players[i + 1] || null;
+  const c = w.cave, lead = p.rp ? p.rp.a : null, back = p.rn ? p.rn.b : null; // 줄로 이어진 앞뒤 사람 (죽은 사람은 줄에서 빠짐)
   p.limp = false;
-  if (!lead || p.stun > 0 || p.away) { S.setInput(p, 0, 0); return; }
+  if (!lead || p.stun > 0 || p.away || p.dead) { S.setInput(p, 0, 0); return; }
   // 앞사람 자취 적기: 딛고 섰거나 사다리를 잡은 자리만 (순간이동했으면 새로 시작)
   const T = f.trail, last = T[T.length - 1];
   if (last && Math.hypot(lead.x - last.x, lead.y - last.y) > 6 && (lead.ground || lead.climb)) T.length = 0;
@@ -159,13 +160,15 @@ function follow(w, p, f, h) {
     if (q.y < p.y - 0.3) iy = -1; else if (q.y > p.y + 0.3) iy = 1; else ix = q.x > p.x ? 1 : -1;
     S.setInput(p, ix, iy); return;
   }
-  const risky = lead.hang && dropAt(c, lead.x, lead.y) > S.P.SAFE_FALL - 0.5; // 놓치면 다칠 높이에 매달림 (낮게 매달렸으면 그냥 따라가 내려놓음)
+  const risky = lead.hang && dropAt(c, lead.x, lead.y) > S.P.STUN_FALL - 0.5; // 놓치면 다칠 높이에 매달림 (낮게 매달렸으면 그냥 따라가 내려놓음)
   const lower = risky && lead.y > p.y + 0.5; // 앞사람이 아래에 매달림: 내려 줌
   if (lower && p.ground) { // 땅: 끝까지 천천히 걸어감 (떨어지지는 않게)
     const dir = lead.x > p.x ? 1 : -1, edge = Math.floor(p.x + dir * (S.D.HW + 0.05));
     S.setInput(p, S.stand(c, edge, row, -1) ? dir * 0.35 : 0, 0); f.stuck = 0; return;
   }
-  if (!(lower && p.climb) && (risky || (!lead.ground && !lead.climb && !lead.hang) || lead.stun > 0 || (gap < 1.6 && !lead.done))) { S.setInput(p, 0, 0); f.stuck = 0; return; } // 버텨 주기 · 너무 붙지 않기 (사다리에서 내려 주는 중이면 계속 내려감)
+  const lying = lead.stun > 0 && lead.ground; // 앞사람이 바닥에 쓰러짐: 옆까지 가서 일으켜 줌
+  if (lying && Math.abs(lead.x - p.x) < S.P.REVIVE_R * 0.6 && Math.abs(lead.y - p.y) < 0.5 && (p.ground || p.climb)) { S.setInput(p, 0, 0); f.stuck = 0; return; }
+  if (!(lower && p.climb) && (risky || (!lead.ground && !lead.climb && !lead.hang) || (lead.stun > 0 && !lying) || (gap < 1.6 && !lead.done && !lying))) { S.setInput(p, 0, 0); f.stuck = 0; return; } // 버텨 주기 · 너무 붙지 않기 (사다리에서 내려 주는 중이면 계속 내려감)
   if (p.climb) { // 사다리: 자취를 따라 오르내림. 자취가 사다리를 벗어났으면 위로 올라서거나 아래로 내려감
     if (q.c) iy = Math.abs(q.y - p.y) < 0.05 ? 0 : q.y < p.y ? -1 : 1;
     else iy = q.y > p.y + 0.02 ? 1 : -1;
@@ -176,9 +179,9 @@ function follow(w, p, f, h) {
     if (p.ground) {
       const ahead = Math.floor(p.x + dir * (S.D.HW + 0.35));
       if (S.solid(c, ahead, row - 1) && !S.solid(c, ahead, row - 2) && !S.solid(c, Math.floor(p.x), row - 2) && q.y < p.y - 0.4) S.pressJump(p); // 1m 턱
-      // 앞이 4m 넘는 낭떠러지인데 뒤에서 잡아 줄 사람이 없으면 가까운 사다리로
+      // 앞이 기절할 높이의 낭떠러지인데 뒤에서 잡아 줄 사람이 없으면 가까운 사다리로
       const edge = Math.floor(p.x + dir * (S.D.HW + 0.1));
-      if (!S.stand(c, edge, row, -1) && q.y > p.y + 0.5 && dropAt(c, edge + 0.5, row) > S.P.SAFE_FALL) {
+      if (!S.stand(c, edge, row, -1) && q.y > p.y + 0.5 && dropAt(c, edge + 0.5, row) > S.P.STUN_FALL - 0.05) {
         const held = back && !back.limp && (back.ground || back.climb) && !(back.stun > 0) && !back.away && Math.abs(back.y - p.y) < 0.6;
         if (!held) {
           let lx = -1; for (let d = 0; d <= 4 && lx < 0; d++) for (const x of [Math.floor(p.x) + d, Math.floor(p.x) - d]) if (ladderTop(c, x, row)) { lx = x; break; }
@@ -195,7 +198,7 @@ function follow(w, p, f, h) {
     f.stuck = 0;
     const rb = p.rn, taut = rb && Rope.length(rb.g) >= S.limitOf(rb) - 0.05;
     if (taut && back && (back.ground || back.climb) && !back.limp) f.give = 0.8;
-    else if (p.climb) { if (dropAt(c, p.x, p.y) < S.P.SAFE_FALL - 1) { ix = q.x > p.x ? 1 : -1; S.setInput(p, ix, 0); S.pressJump(p); return; } }
+    else if (p.climb) { if (dropAt(c, p.x, p.y) < S.P.STUN_FALL - 1) { ix = q.x > p.x ? 1 : -1; S.setInput(p, ix, 0); S.pressJump(p); return; } }
     else f.limp = 1.2;
   }
   if (f.give > 0) { // 뒷사람 쪽으로 가 줌
