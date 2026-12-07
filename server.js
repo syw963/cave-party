@@ -19,6 +19,7 @@ const TestCave = require('./testcave.js');
 const RopeCave = require('./ropecave.js');
 const Floor1 = require('./floor1.js');
 const Pilot = require('./pilot.js');
+const Records = require('./records.js');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 let port = Number(process.env.PORT) || 3005;
@@ -31,6 +32,14 @@ const AGAIN_PHONE_MS = 4000; // 결과가 나오고 이만큼 지나야 폰의 '
 const LOOP_MS = 4;          // 이 간격으로 깨어나 밀린 계산(초당 120번)을 함
 const GONE_MS = 30000;      // 끊긴 폰을 이만큼 기다렸다가 뺌
 const COLORS = ['#ff5a4f', '#5b9bff', '#ffe14a', '#62dd6c', '#ffa53a', '#3ed2d6', '#b47dff', '#ff7ccb']; // 앞의 넷이 한 판의 색 (서로 잘 구별되게)
+
+// ---------- 기록 · 칭호 (허브 계정별, records.js) ----------
+// 허브로 로그인한 사람만 계정 아이디로 data/records.json에 쌓여요. 결과 화면이 뜰 때 한 번 기록.
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const REC = Records.create(DATA_DIR);
+// 시험용 (평소에는 꺼져 있음): REC_TEST_BOTS=아이디1,아이디2 로 켜면 앞쪽 봇들을 그 계정으로 로그인한 사람처럼 기록함 (tools/check-records.js가 씀)
+const TEST_BOT_ACCTS = String(process.env.REC_TEST_BOTS || '').split(',').map((s) => s.trim()).filter(Records.okAcct);
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(0)); // (끌 때 records.js가 남은 기록을 마저 저장)
 
 // ---------- 허브(party-hub) ----------
 // 허브로 켜지면 HUB_URL이 넘어옴. 로그인은 허브에서 하고, 여기는 폰이 가져온 표(token)를 허브에 물어 누구인지 앎.
@@ -94,6 +103,7 @@ function syncBots() {
   while (bots.length < want) {
     const id = nextId++; botSeq++;
     const b = { key: 'bot:' + id, id, name: '시범 봇 ' + botSeq, color: freeColor(), ws: null, up: true, acct: null, bot: true, lostAt: 0, rtt: 0, ...botBrain(bots.length) };
+    if (TEST_BOT_ACCTS[bots.length]) b.testAcct = TEST_BOT_ACCTS[bots.length]; // (시험용 REC_TEST_BOTS)
     players.set(b.key, b); bots.push(b);
     S.addPlayer(world, id);
   }
@@ -103,7 +113,7 @@ function syncBots() {
 function setCave(id) {
   if (!CAVES[id] || id === settings.cave) return;
   const order = world.players.map((sp) => sp.id);
-  clearResult();
+  clearResult(); run = newRun();
   settings.cave = id; world = newWorld();
   for (const pid of order) S.addPlayer(world, pid);
   for (const sp of world.players) S.respawn(world, sp); // 각자 출발 자리로
@@ -114,12 +124,18 @@ function setCave(id) {
   pushAll();
   console.log(`  동굴: ${CAVES[id].name}`);
 }
+// 이번 판에서 센 것 (기록용): 탐험가 id → 같이 캔 큰 보석 · 산소 구역에서 산소를 채운 횟수 · 주운 기름 항아리 · 사망했는지,
+// 승강기가 출발한 시각(동굴 시계), 조작감을 바꿨는지 · G로 옮겼는지, 기록한 결과와 그 결과 메시지에 붙일 rec
+let run = newRun();
+function newRun() { return { by: new Map(), liftAt: -1, tuned: !tuneDefault(), moved: false, result: null, rec: null }; }
+function tally(id) { let t = run.by.get(id); if (!t) run.by.set(id, (t = { big: 0, airs: 0, jars: 0, died: 0 })); return t; }
+function tuneDefault() { for (const k of Object.keys(S.TUNE)) if (S.P[k] !== S.DEFAULTS[k]) return false; return true; }
 let wipeAt = 0;   // (연습 동굴) 모두 쓰러진 뒤 처음 자리로 돌아갈 시각
 let resultAt = 0; // (1층) 실패를 보여 준 뒤 결과 화면을 띄울 시각
 let againAt = 0, shownAt = 0, shown = null; // 결과 화면: 처음부터 다시 할 시각, 띄운 시각, 띄운 결과
 // 처음부터 다시: 1층이면 수레 · 사람마다 센 것까지 비우고, 연습 동굴이면 기름 항아리 · 기름만 처음처럼
 function resetAll() {
-  clearResult();
+  clearResult(); run = newRun();
   if (world.cave.lift) S.resetRun(world); else S.resetFloor(world); // 기름 항아리 · 기름 · 보석을 처음처럼 (죽은 사람도 다시 살아남)
   for (const sp of world.players) S.respawn(world, sp);
   world.ev.push({ k: 'reset' }); // (큰 화면: 다녀간 곳 지도를 지움)
@@ -181,6 +197,10 @@ function driveBots() {
 function events(list) {
   for (const e of list) {
     const p = byId(e.id);
+    if (e.k === 'gem' && e.big) for (const id of e.ids) tally(id).big++; // (기록: 같이 캔 큰 보석)
+    else if (e.k === 'air' || e.k === 'jar') tally(e.id)[e.k === 'air' ? 'airs' : 'jars']++;
+    else if (e.k === 'die') tally(e.id).died = 1;
+    else if (e.k === 'lift') run.liftAt = world.t - world.liftT; // (승강기가 출발한 순간. 통과 시간 = 첫 움직임부터 여기까지)
     if (e.k === 'stun') { if (p && p.ws) send(p.ws, { t: 'fx', k: 'stun' }); }
     else if (e.k === 'wake') { if (p && p.ws) send(p.ws, { t: 'fx', k: 'wake' }); const q = byId(e.by); if (e.o2 && q && q.ws) send(q.ws, { t: 'fx', k: 'share', o2: e.o2 }); }
     else if (e.k === 'die') { if (p && p.ws) send(p.ws, { t: 'fx', k: 'die' }); if (p) console.log(`  ${p.name} 사망`); }
@@ -206,7 +226,7 @@ const PHONE_FX = { catch: 'catch', slip: 'slip', hold: 'hold', o2low: 'o2low', a
 // 결과 화면 메시지: 결과 + 사람마다 이름 · 색 · 봇인지 + 몇 초 뒤 처음부터 하는지
 function resultMsg() {
   const who = {}; for (const p of players.values()) who[p.id] = [p.name, p.color, p.bot ? 1 : 0];
-  return { t: 'result', r: shown, who, again: Math.max(0, Math.round((againAt - performance.now()) / 1000)) };
+  return { t: 'result', r: shown, who, again: Math.max(0, Math.round((againAt - performance.now()) / 1000)), rec: shown && run.result === shown ? run.rec : null };
 }
 function clearResult() {
   wipeAt = 0; resultAt = 0; againAt = 0;
@@ -218,11 +238,35 @@ function clearResult() {
 function showResult() {
   const r = world.result; if (!r) return;
   shown = r; shownAt = performance.now(); againAt = shownAt + (humans() ? AGAIN_MS : AGAIN_BOT_MS);
+  if (run.result !== r) { run.result = r; run.rec = recordRun(r); } // (한 결과에 한 번만 기록)
   const s = JSON.stringify(resultMsg());
   for (const ws of hosts) send(ws, s);
   for (const p of players.values()) if (p.ws) send(p.ws, s);
   console.log(`  ${r.ok ? '층을 마침' : '실패'}: 수레 ${r.cart} · 기름 ${r.oil}초 · 점수 ${r.score} · 별 ${r.starN}개`);
+  if (run.rec && run.rec.kept) { // 기록이 바뀐 폰 · 큰 화면(대표 칭호 · 명예의 전당)에 알림
+    for (const p of players.values()) if (p.ws && run.rec.p[p.id]) sendRec(p.ws);
+    pushAll();
+  }
 }
+// 기록에 남길 사람: 결과가 뜰 때 동굴에 있던 모두 (봇 · 손님 · 안 움직인 사람은 records.js가 뺌)
+const recAcct = (p) => (!p ? null : p.bot ? p.testAcct || null : p.acct);
+function recordRun(r) {
+  const members = world.players.map((sp) => {
+    const p = byId(sp.id), t = tally(sp.id);
+    return { id: sp.id, name: p ? p.name : '?', acct: recAcct(p), bot: !p || (p.bot && !p.testAcct), moved: !!sp.go, big: t.big, airs: t.airs, jars: t.jars, died: t.died };
+  });
+  const time = r.ok && run.liftAt >= 0 && world.goT >= 0 ? run.liftAt - world.goT : 0;
+  const rec = REC.recordRun({ r, time, at: Date.now(), hub: !!HUB_URL, tuned: run.tuned || !tuneDefault(), moved: run.moved, members });
+  const WHY = { nohub: '허브 없이 켬', bots: '봇만 있음', tuned: '조작감을 바꿈', moved: 'G로 옮김', nologin: '로그인한 사람이 없음' };
+  if (!rec.kept) console.log(`  기록 안 함: ${WHY[rec.why] || rec.why}`);
+  else {
+    const names = Object.keys(rec.p).map((id) => { const x = rec.p[id]; return x.acct + (x.got.length ? ` (새 칭호 ${x.got.map((g) => g.name).join(' · ')})` : ''); });
+    console.log(`  기록: ${names.join(', ')}${rec.team ? ` · 명예의 전당 ${rec.team.rank}위` : ''}${rec.time ? ` · ${rec.time}초` : ''}`);
+  }
+  return rec;
+}
+// 폰에 내 기록 (로그인 안 했으면 r = null. hub = 허브로 켰는지)
+function sendRec(ws) { send(ws, { t: 'rec', r: ws.acct ? REC.view(ws.acct) : null, hub: HUB_URL ? 1 : 0 }); }
 
 // ---------- 화면에 보낼 것 ----------
 let frameSeq = 1; // 동굴을 바꾸면 늘어남 (큰 화면이 시계를 새로 맞춤)
@@ -241,7 +285,8 @@ function caveMsg() { return { t: 'cave', id: settings.cave, cave: CAVES[settings
 function tuneOut() { const o = {}; for (const k of Object.keys(S.TUNE)) o[k] = S.P[k]; return o; }
 function hostState() {
   return { t: 'state', max: MAX_PLAYERS, url: joinUrl(), bots: settings.bots, cave: settings.cave, rope: !!world.rope, tune: tuneOut(), jump: S.jumpInfo(),
-    players: [...players.values()].map((p) => { const sp = S.getPlayer(world, p.id); return { id: p.id, name: p.name, color: p.color, bot: !!p.bot, up: !!p.up, acct: p.acct, rtt: p.rtt || 0, best: sp ? sp.best : 0 }; }) };
+    players: [...players.values()].map((p) => { const sp = S.getPlayer(world, p.id), a = recAcct(p); return { id: p.id, name: p.name, color: p.color, bot: !!p.bot, up: !!p.up, acct: p.acct, rtt: p.rtt || 0, best: sp ? sp.best : 0, title: a ? REC.shown(a) : null }; }),
+    hall: REC.hall(5) };
 }
 let pushTimer = null;
 function pushAll() { // 참가자가 바뀌었을 때 (모아서)
@@ -284,16 +329,20 @@ function onHost(ws, m) {
     for (const [dx, dy] of NEAR) {
       if (!S.fits(world.cave, x + dx, y + dy)) continue;
       for (const q of world.rope ? world.players : [sp]) S.place(world, q, x + dx, y + dy);
+      run.moved = true; // (옮긴 판은 기록하지 않음)
       if (world.rope) { resetBots(); for (const b of players.values()) if (b.follower) Pilot.resetFollower(b.follower); }
       break;
     }
     return;
   }
-  if (m.t === 'tune') { if (typeof m.k === 'string' && S.tune(m.k, Number(m.v))) pushAll(); return; }
-  if (m.t === 'tuneReset') { S.tuneReset(); pushAll(); }
+  if (m.t === 'tune') { if (typeof m.k === 'string' && S.tune(m.k, Number(m.v))) { if (!tuneDefault()) run.tuned = true; pushAll(); } return; } // (기본값과 다르게 한 판은 기록하지 않음)
+  if (m.t === 'tuneReset') { S.tuneReset(); pushAll(); return; }
+  if (m.t === 'hall') { send(ws, Object.assign({ t: 'hall' }, REC.hallFull())); return; } // 명예의 전당 판
 }
 function onPhone(ws, m) {
-  if (m.t === 'auth' && HUB_URL) return hubWho(m.hub, (id) => { ws.acct = id || null; if (ws.player) ws.player.acct = ws.acct; send(ws, { t: 'acct', ok: !!id, id: id || null }); pushAll(); });
+  if (m.t === 'auth' && HUB_URL) return hubWho(m.hub, (id) => { ws.acct = id || null; if (ws.player) ws.player.acct = ws.acct; send(ws, { t: 'acct', ok: !!id, id: id || null }); sendRec(ws); pushAll(); });
+  if (m.t === 'rec') { sendRec(ws); return; } // 내 기록 다시 보내 줘
+  if (m.t === 'wear') { if (ws.acct && typeof m.id === 'string' && REC.wear(ws.acct, m.id)) pushAll(); sendRec(ws); return; } // 대표 칭호 고르기 ('' = 자동)
   if (m.t === 'ping') { // 지연 재기: 폰이 보낸 시각을 그대로 돌려줌. 폰이 잰 값은 큰 화면에도 보여 줌
     send(ws, { t: 'pong', c: m.c });
     if (ws.player && isFinite(m.rtt)) { const v = Math.max(0, Math.min(9999, Math.round(m.rtt))); if (v !== ws.player.rtt) { ws.player.rtt = v; pushAll(); } }
@@ -335,6 +384,7 @@ function attach(ws, p) {
   if (ws.acct) p.acct = ws.acct;
   const sp = S.getPlayer(world, p.id); if (sp) sp.away = false;
   send(ws, { t: 'you', id: p.id, name: p.name, color: p.color });
+  sendRec(ws);
   if (shown) send(ws, resultMsg());
   pushAll();
 }

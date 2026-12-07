@@ -42,6 +42,7 @@
   #ping { font-size: 12px; color: var(--dim); min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
   #ping.slow { color: var(--red); }
   #bar button { font: inherit; font-size: 13px; color: var(--dim); background: rgba(255,255,255,.1); border: 0; border-radius: 999px; padding: 6px 11px; white-space: nowrap; }
+  #recBar { display: none; }
   .zone { position: absolute; top: 44px; bottom: 0; width: 50%; }
   #zl { left: 0; } #zr { right: 0; }
   #pad.swap #zl { left: auto; right: 0; } #pad.swap #zr { right: auto; left: 0; }
@@ -78,8 +79,10 @@
   #mine u { display: inline-block; vertical-align: middle; width: 70px; height: 8px; margin-left: 8px; border-radius: 4px; background: rgba(255,255,255,.15); overflow: hidden; text-decoration: none; }
   #mine u s { display: block; height: 100%; background: var(--gold); }
   #mine.alone { background: rgba(255,176,58,.9); color: #2a1a00; animation: blink .45s infinite alternate; }
-  #res { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 10px 16px; background: #0a0c18; z-index: 7; text-align: center; }
+  #res { position: absolute; inset: 0; word-break: keep-all; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 10px 16px; background: #0a0c18; z-index: 7; text-align: center; }
   #res.on { display: flex; }
+  #resBody { display: flex; align-items: center; justify-content: center; gap: 20px; max-width: 100%; min-height: 0; }
+  #resMain { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
   #resT { font-size: 34px; font-weight: 900; color: var(--gold); }
   #res.fail #resT { color: var(--red); }
   #resStars { font-size: 34px; letter-spacing: 6px; color: rgba(255,255,255,.18); line-height: 1; }
@@ -87,24 +90,137 @@
   #resMe { font-size: 15px; color: var(--dim); line-height: 1.55; }
   #resMe b { color: #fff; }
   #resTitle { font-size: 17px; font-weight: 800; color: var(--gold); min-height: 22px; }
-  #resBtn { margin-top: 6px; padding: 12px 34px; font: inherit; font-size: 18px; font-weight: 800; border: 0; border-radius: 14px; background: #3d7dff; color: #fff; }
+  #resNote { font-size: 12px; color: var(--dim); opacity: .85; }
+  #resNote:empty { display: none; }
+  #resBtns { display: flex; gap: 10px; margin-top: 6px; }
+  #resBtn { padding: 12px 34px; font: inherit; font-size: 18px; font-weight: 800; border: 0; border-radius: 14px; background: #3d7dff; color: #fff; }
   #resBtn:disabled { opacity: .4; }
+  #resMine { display: none; padding: 12px 18px; font: inherit; font-size: 15px; font-weight: 700; border: 0; border-radius: 14px; background: rgba(255,255,255,.12); color: #fff; }
+  #resMine.on { display: block; }
   #resWait { font-size: 13px; color: var(--dim); }
+  /* 결과: 이 판으로 새로 생긴 기록 (오른쪽 칸) */
+  #resRec { display: none; flex-direction: column; align-items: center; gap: 5px; padding: 10px 16px; min-width: 0; max-width: 54%; border-radius: 16px; background: rgba(255,210,58,.06); border: 1px solid rgba(255,210,58,.28); overflow: hidden; }
+  #res.rec #resRec { display: flex; }
+  #res.rec #resMe { font-size: 14px; line-height: 1.5; }
+  #resRec .newT { font-size: 15px; font-weight: 900; color: var(--gold); letter-spacing: 1px; }
+  #resRec .newT.pop { animation: newT .7s ease-out; }
+  #resRec.glow { animation: glow 1.4s ease-out; }
+  @keyframes glow { 30% { box-shadow: 0 0 34px rgba(255,210,58,.65); border-color: var(--gold); } }
+  @keyframes newT { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.25); opacity: 1; } }
+  #resRec .nt { display: flex; flex-direction: column; line-height: 1.25; }
+  #resRec .nt b { font-size: 20px; font-weight: 900; }
+  #resRec .nt small { font-size: 12px; color: var(--dim); }
+  #resRec .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 6px; }
+  #resRec .chips span { padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,.07); }
+  #resRec .chips b { font-size: 15px; font-weight: 800; }
+  #resRec .chips i { font-style: normal; font-size: 13px; color: var(--dim); align-self: center; }
+  #resRec .pb, #resRec .hall { font-size: 14px; color: var(--dim); white-space: nowrap; }
+  #resRec .pb b { color: #fff; } #resRec .pb s { opacity: .7; }
+  #resRec .hall { color: var(--gold); font-weight: 800; }
+  #resRec hr { width: 70%; margin: 2px 0; border: 0; border-top: 1px solid rgba(255,255,255,.1); }
+  #pad.short #resT, #pad.short #resStars { font-size: 28px; }
+  #pad.short #res { gap: 4px; }
+  #pad.short #resMain { gap: 4px; }
   #net { position: fixed; left: 0; right: 0; bottom: 0; padding: 6px; text-align: center; font-size: 13px; background: var(--red); display: none; z-index: 9; }
   #net.on { display: block; }
+
+  /* ---------- 계정 기록 · 칭호 ---------- */
+  /* 등급 색: 1 동 · 2 은 · 3 금 · 4 전설(무지개로 반짝임) */
+  .r1 { color: #d08a52; } .r2 { color: #c9d1dc; } .r3 { color: #ffd23a; } .r4 { color: #ff7ccb; }
+  @supports ((-webkit-background-clip: text) or (background-clip: text)) {
+    .r4 { background-image: linear-gradient(90deg, #ff7ccb, #ffd23a, #5dff8a, #5fd3ff, #b47dff, #ff7ccb); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shine 3s linear infinite; }
+  }
+  @keyframes shine { to { background-position: -200% 0; } }
+  /* 참가 화면의 내 계정 카드 */
+  #joinMain { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  #joinSide { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  #acct { display: none; width: min(300px, 80vw); padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); text-align: center; }
+  #acct.on { display: block; }
+  #acctTop { display: flex; align-items: baseline; justify-content: center; gap: 8px; min-width: 0; }
+  #acctTop span { font-size: 13px; color: var(--dim); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #acctTop b { font-size: 18px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #acctTop b.none { font-size: 14px; color: var(--dim); font-weight: 600; }
+  #acctNums { margin-top: 4px; font-size: 13px; color: var(--dim); }
+  #acctNums b { color: #fff; } #acctNums span { white-space: nowrap; }
+  #acctBtn { margin-top: 10px; width: 100%; padding: 10px; font: inherit; font-size: 15px; font-weight: 700; border: 0; border-radius: 12px; background: rgba(255,255,255,.12); color: #fff; }
+  #acctHint { display: none; max-width: min(300px, 80vw); font-size: 13px; color: var(--dim); opacity: .8; text-align: center; }
+  #acctHint.on { display: block; }
+  @media (orientation: landscape) and (max-height: 500px) {
+    #join { gap: 8px; padding: 12px 24px; }
+    #join.card { flex-direction: row; gap: 28px; } /* (내 계정 카드는 오른쪽에) */
+    #join h1 { font-size: 32px; }
+    #joinMain { gap: 10px; }
+    #joinMain #name, #joinMain #go { width: min(280px, 42vw); }
+    #acct { width: min(260px, 40vw); }
+  }
+
+  /* 기록 · 칭호 화면 (참가 화면에서도, 조작 화면에서도 엶. 조작 화면이 돌려져 있으면 같이 돌림) */
+  #recs { word-break: keep-all; position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: none; flex-direction: column; background: #0d1020; z-index: 8; transform-origin: 0 0; }
+  #recs.on { display: flex; }
+  #recs { padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+  #recs.rot { padding: 0 env(safe-area-inset-bottom) 0 env(safe-area-inset-top); } /* (돌려 그리면 폰의 위 · 아래가 왼쪽 · 오른쪽) */
+  #recsHead { flex: none; height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 10px 0 16px; background: rgba(255,255,255,.06); }
+  #recsHead b { font-size: 17px; font-weight: 800; white-space: nowrap; }
+  #recsId { flex: 1; min-width: 0; font-size: 13px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #recsCnt { font-size: 13px; font-weight: 800; color: var(--gold); white-space: nowrap; }
+  #recsX { flex: none; font: inherit; font-size: 15px; font-weight: 700; color: #fff; background: rgba(255,255,255,.14); border: 0; border-radius: 999px; padding: 8px 18px; }
+  #recsBody { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; padding: 12px 14px 32px; }
+  #recsBody h3 { margin: 18px 2px 8px; font-size: 15px; font-weight: 800; }
+  #recsBody h3 span { margin-left: 6px; font-size: 13px; font-weight: 600; color: var(--dim); }
+  .wear { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,.06); }
+  .wear .wn { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .wear .wn small { font-size: 13px; color: var(--dim); white-space: nowrap; }
+  .wear .wn b { font-size: 22px; font-weight: 900; }
+  .wear .wn b.none { font-size: 15px; color: var(--dim); font-weight: 600; }
+  .wear .auto { margin-left: auto; padding: 6px 14px; border-radius: 999px; font-size: 14px; font-weight: 700; color: var(--dim); background: rgba(255,255,255,.1); border: 2px solid transparent; white-space: nowrap; }
+  .wear .auto.on { color: #fff; border-color: #3d7dff; background: rgba(61,125,255,.25); }
+  .wear p { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--dim); }
+  .nums { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 6px; margin-top: 8px; }
+  .nums.w { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+  .tile { display: flex; flex-direction: column; justify-content: center; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,.05); min-width: 0; }
+  .tile b { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tile b i { font-style: normal; font-size: 12px; font-weight: 600; color: var(--dim); margin-left: 2px; }
+  .tile em { font-style: normal; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile em u { text-decoration: none; letter-spacing: 1px; color: rgba(255,255,255,.2); } .tile em u b { font-size: inherit; color: var(--gold); }
+  .tile small { font-size: 12px; color: var(--dim); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile.kings b { font-size: 15px; white-space: normal; }
+  .tile.kings b em { color: #fff; font-size: inherit; overflow: visible; white-space: nowrap; }
+  .tile.kings b span { color: var(--gold); margin-right: 3px; }
+  .tlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+  .tc { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.07); border: 2px solid transparent; min-width: 0; }
+  .tc .tn { display: flex; align-items: baseline; gap: 6px; }
+  .tc.on .tn { padding-right: 62px; }
+  .tc .tn b { font-size: 17px; font-weight: 800; }
+  .tc .tn i { font-style: normal; font-size: 11px; font-weight: 700; flex: none; animation: none; }
+  .tc .td { font-size: 12px; color: var(--dim); line-height: 1.35; }
+  .tc .tf { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .tc.got .tf { color: #9fe3a8; }
+  .tc .bar { display: flex; align-items: center; gap: 8px; }
+  .tc .bar u { flex: 1; height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; text-decoration: none; }
+  .tc .bar u s { display: block; height: 100%; border-radius: 3px; background: rgba(255,255,255,.45); }
+  .tc.lock { background: rgba(255,255,255,.03); }
+  .tc.lock .tn b { color: rgba(255,255,255,.5); -webkit-text-fill-color: currentColor; background: none; animation: none; }
+  .tc.lock .tn i { opacity: .7; }
+  .tc.lock .td { opacity: .8; }
+  .tc .worn { position: absolute; right: 8px; top: 9px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; background: #3d7dff; color: #fff; }
+  .tc.on { border-color: #3d7dff; background: rgba(61,125,255,.14); }
+  .tc.got:active { transform: scale(.98); }
 </style>
 </head>
 <body>
 <section class="screen on" id="join">
-  <h1>동굴 <span>탐험대</span></h1>
-  <p>다 같이 동굴을 내려가요</p>
-  <input id="name" maxlength="12" placeholder="닉네임" autocomplete="off">
-  <button id="go">참가하기</button>
-  <p id="msg"></p>
+  <div id="joinMain">
+    <h1>동굴 <span>탐험대</span></h1>
+    <p>다 같이 동굴을 내려가요</p>
+    <input id="name" maxlength="12" placeholder="닉네임" autocomplete="off">
+    <button id="go">참가하기</button>
+    <p id="msg"></p>
+  </div>
+  <div id="joinSide"><div id="acct"><div id="acctTop"></div><div id="acctNums"></div><button id="acctBtn">내 기록 · 칭호</button></div><div id="acctHint">허브에서 로그인하면 기록과 칭호가 남아요</div></div>
 </section>
 
 <div id="pad">
-  <div id="bar"><i></i><b id="myname"></b><span id="o2">산소<u><s></s></u><em></em></span><span id="oil" title="탐험대가 함께 쓰는 등불 기름">기름<u><s></s></u></span><span id="gems" title="탐험대가 캔 보석"><i></i><em id="gemN">0</em></span><span id="status"></span><span id="ping"></span><button id="again">처음 자리로</button><button id="swapBtn">좌우 바꾸기</button><button id="leave">나가기</button></div>
+  <div id="bar"><i></i><b id="myname"></b><span id="o2">산소<u><s></s></u><em></em></span><span id="oil" title="탐험대가 함께 쓰는 등불 기름">기름<u><s></s></u></span><span id="gems" title="탐험대가 캔 보석"><i></i><em id="gemN">0</em></span><span id="status"></span><span id="ping"></span><button id="again">처음 자리로</button><button id="swapBtn">좌우 바꾸기</button><button id="recBar">기록</button><button id="leave">나가기</button></div>
   <div class="zone" id="zl"><div id="base"><div id="knob"></div></div><div class="hint" id="stickHint"><b>스틱</b>: 좌우로 걷기 · 위아래로 사다리</div></div>
   <div class="zone" id="zr">
     <div id="tool"><b>도구</b><small>나중 단계에서 생겨요</small></div>
@@ -112,9 +228,13 @@
   </div>
   <div id="over"><b id="overT"></b><span id="overS"></span></div>
   <div id="mine"></div>
-  <div id="res"><div id="resT"></div><div id="resStars"></div><div id="resTitle"></div><div id="resMe"></div><button id="resBtn">다시 하기</button><div id="resWait"></div></div>
+  <div id="res">
+    <div id="resBody"><div id="resMain"><div id="resT"></div><div id="resStars"></div><div id="resTitle"></div><div id="resMe"></div><div id="resNote"></div></div><div id="resRec"></div></div>
+    <div id="resBtns"><button id="resBtn">다시 하기</button><button id="resMine">내 기록</button></div><div id="resWait"></div>
+  </div>
   <div id="flash"></div>
 </div>
+<div id="recs"><div id="recsHead"><b>내 기록 · 칭호</b><span id="recsId"></span><span id="recsCnt"></span><button id="recsX">닫기</button></div><div id="recsBody"></div></div>
 <div id="net">다시 연결하는 중…</div>
 
 <script src="/hub.js"></script>
@@ -138,7 +258,7 @@
   function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
   function connect() {
     try { ws = new WebSocket('ws://' + location.host + '/ws'); } catch (e) { return; }
-    ws.onopen = function () { retry = 0; $('net').classList.remove('on'); if (HUB && HUB.token) send({ t: 'auth', hub: HUB.token }); send({ t: 'hello', key: key }); ping(); };
+    ws.onopen = function () { retry = 0; $('net').classList.remove('on'); if (HUB && HUB.token) send({ t: 'auth', hub: HUB.token }); else send({ t: 'rec' }); send({ t: 'hello', key: key }); ping(); }; // (로그인 안 했으면 'rec'로 기록 안내만 받아 옴)
     ws.onmessage = function (ev) { var m; try { m = JSON.parse(ev.data); } catch (e) { return; } onMsg(m); };
     ws.onclose = function () { $('net').classList.add('on'); retry = Math.min(retry + 1, 6); setTimeout(connect, 400 * retry); };
     ws.onerror = function () { try { ws.close(); } catch (e) { /* 무시 */ } };
@@ -181,6 +301,7 @@
       return;
     }
     if (m.t === 'result') { showRes(m); return; }
+    if (m.t === 'rec') { gotRec(m); return; }
     if (m.t === 'error') { $('msg').textContent = ERR[m.code] || '참가하지 못했어요'; show('join'); }
   }
   function join() {
@@ -194,7 +315,7 @@
   $('name').addEventListener('keydown', function (e) { if (e.key === 'Enter') join(); });
   $('leave').onclick = function () { autoJoin = false; send({ t: 'leave' }); };
   $('again').onclick = function () { send({ t: 're' }); };
-  function show(which) { $('join').classList.toggle('on', which === 'join'); $('pad').classList.toggle('on', which === 'pad'); }
+  function show(which) { $('join').classList.toggle('on', which === 'join'); $('pad').classList.toggle('on', which === 'pad'); layoutRecs(); }
   // 화면이 꺼지지 않게 (되는 브라우저만)
   var lock = null;
   function keepAwake() { try { if (navigator.wakeLock && !lock) navigator.wakeLock.request('screen').then(function (l) { lock = l; l.addEventListener('release', function () { lock = null; }); }).catch(function () {}); } catch (e) { /* 무시 */ } }
@@ -242,6 +363,7 @@
     else if (st.best) s += ' · 내 최고 ' + st.best.toFixed(1) + '초';
     $('status').textContent = s; $('status').style.color = warn ? '#ffb03a' : gold ? 'var(--gold)' : '';
     $('again').style.display = st.rope ? 'none' : ''; // 밧줄로 이어져 있으면 혼자 처음 자리로 못 감
+    fitRecBar();
     $('stickHint').innerHTML = st.hang ? '<b>매달림</b>: 위로 밀면 줄 타고 오르기 · 좌우로 흔들기' : st.rope ? '<b>스틱</b>: 좌우로 걷기 · 위아래로 사다리 · 줄이 위로 가면 위로 밀어 잡기' : '<b>스틱</b>: 좌우로 걷기 · 위아래로 사다리';
     $('over').classList.toggle('on', !!over);
     if (over) { $('overT').textContent = over[0]; $('overS').textContent = over[1]; $('overT').style.color = st.ph === 1 || st.ph === 2 ? 'var(--gold)' : st.dead && !st.wiped ? '#c3c8d8' : 'var(--red)'; }
@@ -253,19 +375,62 @@
     var el = $('res'); clearInterval(resTimer);
     if (!m.r) { el.classList.remove('on'); return; }
     var r = m.r, mine = null; for (var i = 0; i < r.players.length; i++) if (me && r.players[i].id === me.id) mine = r.players[i];
+    if (recsOn && !el.classList.contains('on')) closeRecs(); // 새 결과가 나오면 기록 화면은 닫고 결과부터
     el.classList.toggle('fail', !r.ok); el.classList.add('on');
     $('resT').textContent = r.ok ? r.floor + '층 통과!' : r.floor + '층 실패';
     $('resStars').innerHTML = r.stars.map(function (on) { return on ? '<b>★</b>' : '★'; }).join('');
     var my = []; for (var k = 0; k < r.titles.length; k++) if (me && r.titles[k].ids.indexOf(me.id) >= 0) my.push(TITLES[r.titles[k].k] || r.titles[k].k);
-    $('resTitle').textContent = my.length ? '내 칭호: ' + my.join(' · ') : '';
+    $('resTitle').textContent = my.length ? '이번 판 칭호: ' + my.join(' · ') : ''; // (모으는 칭호와 헷갈리지 않게 '이번 판')
     $('resMe').innerHTML = (r.ok ? '수레 보석 <b>' + r.cart + '</b> · 점수 <b>' + r.score + '</b>' : '잃은 보석 <b>' + (r.lost + r.cartLost) + '</b>') +
       (mine ? '<br>내가 캔 보석 <b>' + mine.mined + '</b> · 일으킴 <b>' + mine.revives + '</b> · 떨어짐 <b>' + mine.falls + '</b>' : '');
     resAt = performance.now(); resAgain = resAt + (m.again != null ? m.again : 30) * 1000;
     var tickRes = function () { var now = performance.now(), wait = Math.max(0, Math.ceil((resAgain - now) / 1000)); $('resBtn').disabled = now - resAt < 4000; $('resWait').textContent = wait + '초 뒤 처음부터 · 큰 화면에서 결과를 보세요'; };
     tickRes(); resTimer = setInterval(tickRes, 250);
     vibe(r.ok ? [60, 40, 60, 40, 200] : [300, 100, 300]);
+    resRec(m);
   }
   $('resBtn').onclick = function () { send({ t: 'again' }); };
+  $('resMine').onclick = function () { openRecs(); };
+
+  // 결과에 붙은 계정 기록 (새 칭호 · 내 최고 경신 · 명예의 전당). rec이 없으면(옛 서버) 그리지 않음
+  var WHY = { tuned: '조작감을 바꾼 판이라 기록에 안 남아요', moved: 'G로 옮긴 판이라 기록에 안 남아요', bots: '봇만 있는 판이라 기록에 안 남아요', nohub: '허브로 켜야 기록이 남아요', nologin: '로그인하면 기록이 남아요' };
+  var cheered = ''; // 새 칭호 축하는 한 결과에 한 번만 (다시 연결되면 같은 결과가 또 옴)
+  function resRec(m) {
+    var x = m.rec, r = m.r, mine = x && x.p && me ? x.p[me.id] : null, h = '', note = '', cheer = false, i;
+    if (x && !x.kept) note = x.why === 'nologin' && rec ? '이번 판엔 안 움직여서 기록에 안 남았어요' : WHY[x.why] || '이 판은 기록에 안 남아요';
+    else if (x) {
+      var got = mine && mine.got || [];
+      if (got.length) {
+        h += '<div class="newT">새 칭호!</div>';
+        if (got.length <= 2) for (i = 0; i < got.length; i++) h += '<div class="nt"><b class="r' + rank(got[i].rank) + '">' + esc(got[i].name) + '</b><small>' + esc(got[i].desc) + '</small></div>';
+        else { // 많으면 이름만 (8개까지)
+          h += '<div class="chips">';
+          for (i = 0; i < got.length && i < 8; i++) h += '<span><b class="r' + rank(got[i].rank) + '">' + esc(got[i].name) + '</b></span>';
+          if (got.length > 8) h += '<i>외 ' + (got.length - 8) + '개</i>';
+          h += '</div>';
+        }
+      }
+      var pb = '';
+      if (mine && mine.best) pb += '<div class="pb">' + (mine.prevBest != null ? '내 최고 점수 경신! <s>' + num(mine.prevBest) + '</s> → <b>' + num(r.score) + '점</b>' : '내 첫 최고 점수 <b>' + num(r.score) + '점</b>') + '</div>';
+      if (mine && mine.fast && x.time) pb += '<div class="pb">' + (mine.prevFast != null ? '가장 빠른 통과 경신! <s>' + sec(mine.prevFast) + '</s> → <b>' + sec(x.time) + '초</b>' : '내 첫 통과 기록 <b>' + sec(x.time) + '초</b>') + '</div>';
+      if (x.team && x.team.rank) pb += '<div class="hall">명예의 전당 ' + num(x.team.rank) + '위' + (x.team.rank === 1 && x.team.prev ? '! (전 1위 ' + num(x.team.prev) + '점)' : '!') + '</div>';
+      if (h && pb) h += '<hr>';
+      h += pb;
+      if (!h) note = mine ? '내 기록에 남았어요' : !rec && recHub ? '허브에서 로그인하면 내 기록도 남아요' : rec ? '이번 판엔 안 움직여서 내 기록엔 안 남았어요' : '';
+      // 새 칭호를 얻었으면 한 번 번쩍 · 부르르 (결과 진동이 끝난 뒤)
+      var sig = r.floor + ':' + r.score + ':' + r.starN + ':' + got.map(function (t) { return t.id; }).join(',');
+      cheer = !!got.length && sig !== cheered;
+      if (cheer) {
+        cheered = sig;
+        setTimeout(function () { if ($('res').classList.contains('on')) vibe([40, 40, 40, 40, 260]); }, 900); // (결과 진동이 끝난 뒤)
+        h = h.replace('class="newT"', 'class="newT pop"');
+      }
+    }
+    var box = $('resRec'); box.innerHTML = h; $('res').classList.toggle('rec', !!h);
+    box.classList.remove('glow'); if (cheer) { void box.offsetWidth; box.classList.add('glow'); } // 새 칭호 칸이 한 번 반짝
+    $('resNote').textContent = note;
+    $('resMine').classList.toggle('on', !!rec);
+  }
 
   // ---------- 화면 배치: 세로면 통째로 돌려서 가로로 ----------
   var rotated = false;
@@ -274,7 +439,12 @@
     rotated = h > w;
     pad.style.width = (rotated ? h : w) + 'px'; pad.style.height = (rotated ? w : h) + 'px';
     pad.style.transform = rotated ? 'rotate(90deg) translateY(-100%)' : '';
+    pad.classList.toggle('short', (rotated ? w : h) < 360); // 키가 작은 폰(가로 320px 등)은 결과 글자를 조금 줄임
+    fitRecBar();
+    layoutRecs();
   }
+  // 위쪽 띠가 넉넉할 때만 '기록' 버튼 (밧줄 동굴 · 1층은 '처음 자리로'가 없어서 700px부터)
+  function fitRecBar() { var bw = rotated ? window.innerHeight : window.innerWidth; $('recBar').style.display = rec && bw >= (st && st.rope ? 700 : 820) ? 'block' : ''; }
   window.addEventListener('resize', layout);
   window.addEventListener('orientationchange', function () { setTimeout(layout, 200); });
   // 화면 좌표 → 조작 화면 안의 좌표 (돌려 그렸으면 같이 돌림)
@@ -329,7 +499,7 @@
     if (y < (padH - 44) * 0.31) { toolEl.classList.add('hit'); setTimeout(function () { toolEl.classList.remove('hit'); }, 90); return; }
     jump();
   });
-  document.addEventListener('touchmove', function (e) { if (me) e.preventDefault(); }, { passive: false });
+  document.addEventListener('touchmove', function (e) { if (me && !(recsOn && !recRot)) e.preventDefault(); }, { passive: false }); // (기록 화면은 손으로 굴림)
   document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
   // ---------- 키보드 (컴퓨터에서 해 볼 때): 방향키 / WASD + 스페이스 ----------
@@ -339,6 +509,7 @@
     if (x !== kx || y !== ky) { kx = x; ky = y; setStick(x, y); sendStick(true); }
   }
   window.addEventListener('keydown', function (e) {
+    if (recsOn) { if (e.key === 'Escape') closeRecs(); return; }
     if (!me || e.target === $('name')) return;
     if (e.key === ' ') { e.preventDefault(); if (!e.repeat) jump(); return; }
     if (e.key === 'r' || e.key === 'R') { send({ t: 're' }); return; }
@@ -347,6 +518,156 @@
   });
   window.addEventListener('keyup', function (e) { var k = e.key.length === 1 ? e.key.toLowerCase() : e.key; keys[k] = false; if (me) keyStick(); });
 
+  // ---------- 계정 기록 · 칭호 ----------
+  // 서버가 로그인 확인 · 참가 · 결과 기록 · 칭호 바꾼 뒤에 { t: 'rec', r, hub }를 보냄 (r = null이면 로그인 안 함)
+  var rec = null, recHub = 0, recsOn = false, recRot = false;
+  var RANKS = ['', '동', '은', '금', '전설'];
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function num(v) { v = Number(v); return isFinite(v) ? String(Math.round(v * 10) / 10) : '0'; }
+  function sec(v) { v = Number(v); return isFinite(v) ? v.toFixed(1) : '-'; }
+  function rank(n) { n = Math.round(Number(n)) || 1; return Math.max(1, Math.min(4, n)); }
+  function day(ms) { if (!ms) return ''; var d = new Date(ms), now = new Date(); return (d.getFullYear() !== now.getFullYear() ? d.getFullYear() + '년 ' : '') + (d.getMonth() + 1) + '월 ' + d.getDate() + '일'; }
+  function stars3(n) { var s = ''; for (var i = 0; i < 3; i++) s += i < n ? '<b>★</b>' : '★'; return '<u>' + s + '</u>'; }
+  function gotRec(m) {
+    rec = m.r && typeof m.r === 'object' ? m.r : null; recHub = m.hub ? 1 : 0;
+    paintAcct(); layout();
+    $('resMine').classList.toggle('on', !!rec);
+    if (recsOn) { if (rec) renderRecs(); else closeRecs(); }
+  }
+  // 참가 화면: 로그인했으면 내 계정 카드, 허브로 켰는데 로그인 안 했으면 흐린 안내
+  function paintAcct() {
+    var r = rec, s = r && r.sum || {};
+    $('acct').classList.toggle('on', !!r); $('acctHint').classList.toggle('on', !r && recHub === 1);
+    $('joinSide').style.display = r || recHub === 1 ? '' : 'none'; $('join').classList.toggle('card', !!r);
+    if (!r) return;
+    $('acctTop').innerHTML = '<span>' + esc(r.id) + '</span>' + (r.shown ? '<b class="r' + rank(r.shown.rank) + '">' + esc(r.shown.name) + '</b>' : '<b class="none">아직 칭호가 없어요</b>');
+    $('acctNums').innerHTML = '<span>탐험 <b>' + num(s.runs) + '</b>판</span> · <span>통과 <b>' + num(s.clears) + '</b>번</span> · <span>최고 점수 <b>' + (s.best ? num(s.best.score) : '-') + '</b></span>';
+  }
+  $('acctBtn').onclick = function () { openRecs(); };
+  $('recBar').onclick = function () { openRecs(); };
+  $('recsX').onclick = function () { closeRecs(); };
+
+  function openRecs() {
+    if (!rec) return;
+    if (me && stickId !== null) { stickId = null; setStick(0, 0); sendStick(true); base.style.left = ''; base.style.top = ''; } // 잡고 있던 스틱은 놓음
+    recsOn = true; renderRecs(); $('recs').classList.add('on'); layoutRecs(); $('recsBody').scrollTop = 0;
+    send({ t: 'rec' }); // 최신 기록을 다시 받아 옴
+  }
+  function closeRecs() { recsOn = false; $('recs').classList.remove('on'); stopFling(); }
+  // 조작 화면이 돌려져 있으면 기록 화면도 같이 돌림 (참가 화면은 안 돌림)
+  function layoutRecs() {
+    var el = $('recs'), w = window.innerWidth, h = window.innerHeight;
+    recRot = rotated && $('pad').classList.contains('on');
+    el.style.width = (recRot ? h : w) + 'px'; el.style.height = (recRot ? w : h) + 'px';
+    el.style.transform = recRot ? 'rotate(90deg) translateY(-100%)' : ''; el.classList.toggle('rot', recRot);
+    $('recsBody').style.touchAction = recRot ? 'none' : ''; // 돌려 그렸으면 굴리기를 직접 함 (아래)
+  }
+
+  function tile(v, unit, label, cls, sub) {
+    return '<div class="tile' + (cls ? ' ' + cls : '') + '"><b>' + v + (unit ? '<i>' + unit + '</i>' : '') + '</b>' + (sub ? '<em>' + sub + '</em>' : '') + '<small>' + label + '</small></div>';
+  }
+  function renderRecs() {
+    var r = rec; if (!r) return;
+    var s = r.sum || {}, ts = r.titles || [], gs = r.groups || [], n = 0, i, j, h = '';
+    for (i = 0; i < ts.length; i++) if (ts[i].got) n++;
+    $('recsId').textContent = r.id || '';
+    $('recsCnt').textContent = '칭호 ' + n + ' / ' + ts.length;
+    // 대표 칭호 (+ 자동)
+    h += '<div class="wear"><div class="wn"><small>대표 칭호</small>' + (r.shown ? '<b class="r' + rank(r.shown.rank) + '">' + esc(r.shown.name) + '</b>' : '<b class="none">아직 없어요</b>') + '</div>' +
+      '<div class="auto' + (r.wear ? '' : ' on') + '" data-w="">자동' + (r.wear ? '' : ' ✓') + '</div>' +
+      '<p>' + (n ? '얻은 칭호를 누르면 그 칭호를 달아요 · 자동은 가장 높은 등급을 달아요' : '탐험하면서 칭호를 모아요 · 얻으면 여기서 골라 달 수 있어요') + '</p></div>';
+    // 숫자
+    var k = s.kings || {}, b = s.best, f = s.fast;
+    h += '<div class="nums">' +
+      tile(num(s.runs), '판', '탐험') + tile(num(s.clears), '번', '통과') + tile(num(s.fails), '번', '실패') +
+      tile(num(s.stars), '개', '별 합계') + tile(num(s.star3), '판', '별 셋') +
+      tile(num(s.mined), '', '캔 보석') + tile(num(s.big), '개', '큰 보석') +
+      tile(num(s.revives), '번', '일으킴') + tile(num(s.falls), '번', '떨어짐') + tile(num(s.stuns), '번', '쓰러짐') + tile(num(s.deaths), '판', '사망') +
+      tile(num(s.airs), '번', '산소 채움') + tile(num(s.jars), '개', '기름 항아리') + tile(num(s.mates), '명', '탐험 동료') +
+      '</div><div class="nums w">' +
+      tile('<em><span>구조왕</span>' + num(k.rescue) + '</em> · <em><span>보석왕</span>' + num(k.miner) + '</em> · <em><span>낙하왕</span>' + num(k.faller) + '</em>', '', '이번 판 칭호 받은 횟수', 'kings') +
+      (b ? tile(num(b.score), '점', '최고 점수 판', '', stars3(b.stars) + ' · ' + num(b.n) + '명 · ' + day(b.at)) : tile('-', '', '최고 점수 판')) +
+      (f ? tile(sec(f.t), '초', '가장 빠른 1층 통과', '', num(f.n) + '명 · ' + day(f.at)) : tile('-', '', '가장 빠른 1층 통과')) +
+      '</div>';
+    // 칭호 (묶음별)
+    var seen = {};
+    for (i = 0; i < gs.length; i++) seen[gs[i][0]] = 1;
+    var groups = gs.slice(), rest = ts.filter(function (t) { return !seen[t.group]; });
+    if (rest.length) groups.push(['', '그 밖에']);
+    for (i = 0; i < groups.length; i++) {
+      var g = groups[i], list = g[0] ? ts.filter(function (t) { return t.group === g[0]; }) : rest, c = 0, cards = '';
+      if (!list.length) continue;
+      for (j = 0; j < list.length; j++) {
+        var t = list[j], rk = rank(t.rank), on = !!t.got && r.shown && r.shown.id === t.id;
+        if (t.got) c++;
+        cards += '<div class="tc ' + (t.got ? 'got' : 'lock') + (on ? ' on' : '') + '"' + (t.got ? ' data-w="' + esc(t.id) + '"' : '') + '>' +
+          '<div class="tn"><b class="r' + rk + '">' + esc(t.name) + '</b><i class="r' + rk + '">' + RANKS[rk] + '</i></div>' +
+          '<div class="td">' + esc(t.desc) + '</div>' +
+          (t.got ? '<div class="tf">얻음 · ' + day(t.got) + '</div>' :
+            Number(t.goal) > 1 ? '<div class="bar"><u><s style="width:' + Math.max(0, Math.min(100, Number(t.cur) / Number(t.goal) * 100)).toFixed(1) + '%"></s></u><span class="tf">' + num(Math.min(t.cur, t.goal)) + ' / ' + num(t.goal) + '</span></div>' :
+            '<div class="tf">아직 못 얻었어요</div>') +
+          (on ? '<span class="worn">달고 있음</span>' : '') + '</div>';
+      }
+      h += '<h3>' + esc(g[1]) + '<span>' + c + ' / ' + list.length + '</span></h3><div class="tlist">' + cards + '</div>';
+    }
+    var body = $('recsBody'), top = body.scrollTop;
+    body.innerHTML = h; body.scrollTop = top;
+  }
+  // 얻은 칭호를 누르면 대표 칭호로 ('' = 자동). 서버가 새 rec으로 답하기 전에 먼저 바꿔 보여 줌
+  function wear(id) {
+    var r = rec; if (!r || id === (r.wear || '')) return;
+    var ts = r.titles || [], pick = null, i;
+    for (i = 0; i < ts.length; i++) {
+      var t = ts[i]; if (!t.got) continue;
+      if (id ? t.id === id : !pick || rank(t.rank) > rank(pick.rank) || (rank(t.rank) === rank(pick.rank) && t.got > pick.got)) pick = t;
+    }
+    if (id && !pick) return; // 얻지 않은 칭호
+    r.wear = id; r.shown = pick ? { id: pick.id, name: pick.name, rank: pick.rank } : null;
+    send({ t: 'wear', id: id }); vibe(20);
+    renderRecs(); paintAcct();
+  }
+  $('recsBody').addEventListener('click', function (e) {
+    var el = e.target;
+    while (el && el !== this && !el.hasAttribute('data-w')) el = el.parentNode;
+    if (el && el !== this) wear(el.getAttribute('data-w'));
+  });
+
+  // 돌려 그린 기록 화면은 손가락 방향과 굴리는 방향이 어긋나서, 끌기를 직접 받아 굴림 (놓으면 조금 더 미끄러짐)
+  var drag = null, dragged = false, flingV = 0, flingAt = 0, flingRaf = 0;
+  var rb = $('recsBody');
+  function stopFling() { if (flingRaf) cancelAnimationFrame(flingRaf); flingRaf = 0; }
+  rb.addEventListener('pointerdown', function (e) {
+    if (!recRot) return;
+    stopFling(); dragged = false;
+    drag = { id: e.pointerId, y0: local(e).y, y: local(e).y, t: performance.now(), v: 0, cap: false };
+  });
+  rb.addEventListener('pointermove', function (e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    var y = local(e).y, now = performance.now();
+    if (!drag.cap) {
+      if (Math.abs(y - drag.y0) < 8) return; // 살짝 움직인 건 누르기로 침
+      drag.cap = dragged = true; drag.y = y; try { rb.setPointerCapture(e.pointerId); } catch (err) { /* 일부 브라우저 */ }
+      return;
+    }
+    var dy = y - drag.y, dt = Math.max(1, now - drag.t);
+    rb.scrollTop -= dy; drag.v = drag.v * 0.6 + (dy / dt) * 0.4; drag.y = y; drag.t = now;
+  });
+  function endDrag(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    var v = drag.cap && performance.now() - drag.t < 80 ? drag.v : 0; drag = null;
+    if (Math.abs(v) < 0.15) return;
+    flingV = v; flingAt = performance.now();
+    var step = function () {
+      var now = performance.now(), dt = now - flingAt; flingAt = now;
+      rb.scrollTop -= flingV * dt; flingV *= Math.pow(0.995, dt);
+      flingRaf = Math.abs(flingV) > 0.02 ? requestAnimationFrame(step) : 0;
+    };
+    flingRaf = requestAnimationFrame(step);
+  }
+  rb.addEventListener('pointerup', endDrag); rb.addEventListener('pointercancel', endDrag);
+  rb.addEventListener('click', function (e) { if (dragged) { dragged = false; e.stopPropagation(); } }, true); // 끌고 놓은 건 누르기가 아님
+
+  paintAcct();
   connect();
 })();
 </script>
