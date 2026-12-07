@@ -57,8 +57,8 @@
     O2_MAX: 90,        // 산소가 가득 찼을 때 버티는 시간 (초). 처음 움직인 순간부터 줄고, 다 쓰면 숨이 막혀 쓰러짐 (기절과 같음)
     O2_TANK: 45,       // 산소통 하나로 채우는 양 (초)
     O2_LOW: 20,        // 이만큼 남으면 폰과 큰 화면이 알려 줌
-    O2_PICK: 0.5,      // 산소가 가득의 이 비율 아래로 내려간 사람만 산소통을 주움 (넉넉한 사람이 지나가며 다 가져가지 않게, 뒤에 오는 동료 몫)
     O2_SHARE: 0.5,     // 산소가 떨어져 쓰러진 동료를 일으키면 일으킨 사람의 산소를 이만큼 나눠 줌
+    O2_SPARE: 0.5,     // 봇(spare)은 산소가 가득의 이 비율보다 많이 남았으면 산소통을 사람 동료 몫으로 남겨 둠. 사람은 거의 가득일 때만 남김
     // ---- 등불 기름 (3단계). 탐험대가 함께 씀 ----
     OIL_MAX: 180,      // 층마다 처음 기름 (초). 누구든 처음 움직인 순간부터 줆
     OIL_JAR: 20,       // 기름 항아리 하나로 늘어나는 양 (초)
@@ -235,6 +235,7 @@
       rescuer: 0,      // 지금 일으켜 주는 동료 (그동안은 사망까지 남은 시간이 멈춤)
       dead: false,     // 사망: 줄에서 빠지고 움직이지 못함. 처음 자리로 돌아가야 다시 살아남
       o2: 0, go: false, low: false, // 남은 산소(초), 처음 움직였는지 (그때부터 산소가 줆), 산소가 얼마 안 남았다고 알렸는지
+      spare: false,    // 봇: 산소가 넉넉하면(O2_SPARE) 산소통을 동료 몫으로 남겨 둠 (서버가 봇 자리에 켬)
       coyote: 0, buf: 0, regrab: 0, dropT: 0, dropRow: -1, downHold: 0,
       fallFrom: 0,     // 마지막으로 딛고 있던 높이 (낙하 높이를 재는 기준)
       ix: 0, iy: 0,    // 스틱 (-1 ~ 1, 위가 -)
@@ -979,12 +980,13 @@
       if (p.o2 <= P.O2_LOW && !p.low) { p.low = true; w.ev.push({ k: 'o2low', id: p.id }); }
       if (p.o2 <= 0) { w.ev.push({ k: 'stun', id: p.id, o2: 1 }); faint(w, p); p.vx *= 0.3; }
     }
-    // 산소통: 닿으면 가져감. 산소가 절반(O2_PICK) 넘게 남은 사람은 그냥 지나감 (줄 앞사람이 다 가져가지 않게 뒤에 오는 동료 몫으로)
+    // 산소통: 닿으면 가져감. 산소가 거의 가득 찬 사람(통의 1/4도 안 빔)은 동료 몫으로 남겨 둠.
+    // 봇은 절반(O2_SPARE) 넘게 남았으면 남겨 둠 (봇이 앞에서 다 가져가 사람 · 뒤쪽 봇이 모자라지 않게)
     for (let i = 0; i < w.tanks.length; i++) {
       const t = w.tanks[i];
       if (t.taken) { if (t.back > 0) { t.back -= h; if (t.back <= 0) { t.taken = false; w.ev.push({ k: 'tankBack', i }); } } continue; }
       for (const p of w.players) {
-        if (down(p) || p.o2 > P.O2_MAX * P.O2_PICK || Math.abs(p.x - t.x) > 0.6 || p.y < t.y - 1.3 || p.y > t.y + 0.4) continue;
+        if (down(p) || P.O2_MAX - p.o2 < P.O2_TANK * 0.25 || (p.spare && p.o2 > P.O2_MAX * P.O2_SPARE) || Math.abs(p.x - t.x) > 0.6 || p.y < t.y - 1.3 || p.y > t.y + 0.4) continue;
         const add = Math.min(P.O2_TANK, P.O2_MAX - p.o2);
         p.o2 += add; if (p.o2 > P.O2_LOW) p.low = false;
         t.taken = true; t.back = c.tankBack;

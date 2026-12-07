@@ -155,8 +155,9 @@ setInterval(tick, LOOP_MS);
 function driveBots() {
   const h = S.P.H;
   for (const p of players.values()) {
-    if (!p.bot) continue;
     const sp = S.getPlayer(world, p.id); if (!sp) continue;
+    sp.spare = !!p.bot; // 봇은 산소가 넉넉하면 산소통을 사람 몫으로 남겨 둠 (사람이 봇 자리를 넘겨받으면 꺼짐)
+    if (!p.bot) continue;
     if (!world.rope) { Pilot.drive(world, sp, p.pilot, h); continue; }
     if (world.players.find((q) => !q.dead) !== sp) { Pilot.follow(world, sp, p.follower, h); p.wasLead = false; continue; } // (죽은 사람은 줄에서 빠짐)
     // 줄 맨 앞의 봇 (사람이 없음): 그 동굴의 길을 감. 가는 도중에 맨 앞이 됐으면(앞사람이 나감 · 죽음) 가장 가까운 데부터 이어서

@@ -232,9 +232,20 @@ console.log('\n산소');
   p.go = true; p.o2 = 10; S.setInput(p, 1, 0); run(w, 1.2);
   ok(near(p.o2, 10 - 1.2 + S.P.O2_TANK, 0.05) && w.tanks[0].taken && evs(w, 'tank') === 1, '산소통에 닿으면 산소가 차오름', `${p.o2.toFixed(1)}초`);
   S.respawn(w, p); p.go = true; S.setInput(p, 1, 0); run(w, 2.5);
-  ok(!w.tanks[1].taken, `산소가 절반(${S.P.O2_MAX * S.P.O2_PICK}초) 넘게 남았으면 산소통을 남겨 둠 (뒤에 오는 동료 몫)`);
+  ok(!w.tanks[1].taken, '산소가 거의 가득 찼으면 산소통을 남겨 둠 (동료 몫)');
   run(w, 4);
   ok(!w.tanks[0].taken && evs(w, 'tankBack') === 1, '시험 동굴에서는 가져간 산소통이 정해진 시간 뒤 다시 생김');
+}
+{
+  // 사람은 절반 넘게 남았어도 주움. 봇(spare)은 절반 넘게 남았으면 사람 몫으로 남겨 둠
+  const rows = flat(30); rows[7] = '#S    O' + rows[7].slice(7);
+  const w = S.createWorld({ rows }); const p = S.addPlayer(w, 1);
+  p.go = true; p.o2 = 70; S.setInput(p, 1, 0); run(w, 1.2);
+  ok(w.tanks[0].taken && p.o2 > S.P.O2_MAX - 2 && p.o2 <= S.P.O2_MAX, '사람은 산소가 절반 넘게 남았어도 산소통을 주움 (가득까지만 참)', `70초 → ${p.o2.toFixed(0)}초`);
+  const w2 = S.createWorld({ rows }); const b = S.addPlayer(w2, 1); b.spare = true;
+  b.go = true; b.o2 = 70; S.setInput(b, 1, 0); run(w2, 1.2); const kept = !w2.tanks[0].taken;
+  b.o2 = S.P.O2_MAX * S.P.O2_SPARE - 1; S.setInput(b, -1, 0); run(w2, 0.4);
+  ok(kept && w2.tanks[0].taken, `봇은 산소가 절반(${S.P.O2_MAX * S.P.O2_SPARE}초) 넘게 남았으면 사람 몫으로 남기고, 그 아래면 주움`);
 }
 
 console.log('\n등불 기름');
@@ -564,7 +575,7 @@ console.log('\n1층 끝까지 가기 (봇, 낙석 켬)');
 {
   let all = true; const times = [], gems = [];
   for (const n of [2, 3, 4]) for (const seed of [1, 5, 9]) {
-    const w = S.createWorld(Floor1, { rope: true, seed }), ps = []; for (let i = 0; i < n; i++) ps.push(S.addPlayer(w, i + 1));
+    const w = S.createWorld(Floor1, { rope: true, seed }), ps = []; for (let i = 0; i < n; i++) { const p = S.addPlayer(w, i + 1); p.spare = true; ps.push(p); } // (봇은 서버에서처럼 spare)
     const lead = Pilot.createPilot(Pilot.FLOOR1_ROUTE), fol = ps.map(() => Pilot.createFollower());
     let t = 0, rocks = 0;
     for (; t < 200 && w.phase !== 'done' && w.phase !== 'fail' && !lead.failed; t += H) {
@@ -580,7 +591,7 @@ console.log('\n1층 끝까지 가기 (봇, 낙석 켬)');
 }
 {
   // 가는 도중에 맨 앞사람이 나가면 다음 봇이 가장 가까운 데부터 이어서 길잡이
-  const n = 3, w = S.createWorld(Floor1, { rope: true, seed: 3 }), ps = []; for (let i = 0; i < n; i++) ps.push(S.addPlayer(w, i + 1));
+  const n = 3, w = S.createWorld(Floor1, { rope: true, seed: 3 }), ps = []; for (let i = 0; i < n; i++) { const p = S.addPlayer(w, i + 1); p.spare = true; ps.push(p); }
   const brains = ps.map(() => ({ pilot: Pilot.createPilot(Pilot.FLOOR1_ROUTE), fol: Pilot.createFollower(), lead: false }));
   let t = 0;
   for (; t < 220 && w.phase !== 'done' && w.phase !== 'fail'; t += H) {

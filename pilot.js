@@ -94,7 +94,11 @@ function drive(w, p, b, h) {
     if (Math.abs(dx) < 0.12 && p.ground) { S.setInput(p, 0, 0); return next(b); }
     // 뒤따라오는 동료가 줄 끝까지 처졌으면 잠깐 기다림 (팽팽한 줄을 끌고 턱을 뛰어오르다 뒤로 당겨지지 않게)
     const rb = p.rn, back = rb && rb.b;
-    if (p.ground && back && !back.limp && !(back.stun > 0) && !back.away && (back.ground || back.climb) && Rope.length(rb.g) >= S.limitOf(rb) - 0.4) { b.t -= h; S.setInput(p, 0, 0); return; }
+    if (p.ground && back && !back.limp && !(back.stun > 0) && !back.away && (back.ground || back.climb) && Rope.length(rb.g) >= S.limitOf(rb) - 0.4) {
+      // 뒷사람이 쓰러진 동료를 일으키러 반대쪽으로 가려 하면 줄을 늦춰 주러 그쪽으로 감 (서로 기다리며 멈추지 않게)
+      const back2 = back.ix && Math.sign(back.ix) !== Math.sign(p.x - back.x) && w.players.some((q) => q.stun > 0 && !q.dead);
+      b.t -= h; S.setInput(p, back2 ? toward(back.x - p.x) : 0, 0); return;
+    }
     ix = dx > 0 ? 1 : -1;
     if (rockAhead(w, p, ix)) { b.t -= h; S.setInput(p, 0, 0); return; } // 앞에 돌이 떨어지는 중: 기다림
     if (Math.abs(dx) < 0.5) ix *= 0.6; // 다 와서는 천천히
