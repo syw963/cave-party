@@ -190,6 +190,16 @@
       c.doors.forEach((d, j) => { if (!d.lock) return; const dd = Math.abs(k.x - (d.x0 + d.x1) / 2) + Math.abs(k.y - (d.y0 + d.y1) / 2); if (dd < bd) { bd = dd; best = j; } });
       k.door = best; if (best >= 0) c.doors[best].keys.push(i);
     });
+    // 지도 옆에 적은 이음 (6단계 무작위 동굴): { from: [x, y] 열쇠 수정 · 발판 칸, to: [x, y] 문 칸 }. 가장 가까운 문 대신 이 문에 딸림
+    for (const ln of src.links || []) {
+      const di = c.doors.findIndex((d) => d.cells.includes(ln.to[1] * w + ln.to[0])); if (di < 0) continue;
+      const at = (q) => Math.floor(q.x) === ln.from[0] && Math.round(q.y) - 1 === ln.from[1];
+      for (const list of [[keys, 'keys'], [plates, 'plates']]) list[0].forEach((q, i) => {
+        if (!at(q) || q.door === di) return;
+        if (q.door >= 0) { const old = c.doors[q.door][list[1]]; old.splice(old.indexOf(i), 1); }
+        q.door = di; c.doors[di][list[1]].push(i);
+      });
+    }
     shutDoors(c);
     // 보석: 옆 칸이 바위면 그 벽에, 아니면 바닥 · 천장에 박힌 자리 (캐는 거리도 이 자리로 잼)
     for (const g of gemAt) {
@@ -1224,12 +1234,13 @@
       if (by) { p.revive += h; if (p.revive >= P.REVIVE) wake(w, p, by); }
       else p.revive = Math.max(0, p.revive - h);
     }
-    // 산소: 처음 움직인 뒤로 줄어듦 (쓰러져 있거나 · 폰이 끊겼거나 · 도착했으면 멈춤). 다 쓰면 숨이 막혀 쓰러짐
+    // 산소: 처음 움직인 뒤로 줄어듦 (쓰러져 있거나 · 폰이 끊겼거나 · 도착했거나 · 승강기 안이면 멈춤). 다 쓰면 숨이 막혀 쓰러짐
+    // (승강기 안은 바깥 공기가 들어오는 곳: 동료를 기다리다 숨이 막히지 않게)
     for (const p of w.players) {
       if (p.o2 > P.O2_MAX) p.o2 = P.O2_MAX; // (조작감 조절로 산소 한도를 줄였을 때)
       const z = p.dead ? 0 : zoneAt(c, p.x, waist(p));
       if (z !== p.zone) { if (z && p.go) w.ev.push({ k: z === 2 ? 'gas' : 'thin', id: p.id, rate: z === 2 ? P.GAS_RATE : P.THIN_RATE }); p.zone = z; }
-      if (!p.go || down(p) || p.away || p.done) continue;
+      if (!p.go || down(p) || p.away || p.done || p.inLift) continue;
       p.o2 = Math.max(0, p.o2 - h * (z === 2 ? P.GAS_RATE : z === 1 ? P.THIN_RATE : 1));
       if (p.o2 <= P.O2_LOW && !p.low) { p.low = true; w.ev.push({ k: 'o2low', id: p.id }); }
       if (p.o2 <= 0) { w.ev.push({ k: 'stun', id: p.id, o2: 1, gas: z === 2 ? 1 : 0 }); faint(w, p); p.st.chokes++; p.vx *= 0.3; }
