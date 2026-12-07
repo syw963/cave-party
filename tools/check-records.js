@@ -171,7 +171,7 @@ async function e2e() {
   const hubPort = await freePort(), port = await freePort(), dir = tmp('e2e');
   const hub = spawn(process.execPath, [path.join(__dirname, 'fakehub.js')], { env: Object.assign({}, process.env, { PORT: String(hubPort) }), stdio: 'ignore' });
   const env = { PORT: String(port), NO_OPEN: '1', BOTS: '3', HUB_URL: `http://127.0.0.1:${hubPort}`, HUB_PORT: String(hubPort), DATA_DIR: dir, REC_TEST_BOTS: 'botA,botB' };
-  let srv = startServer(env), host, phone;
+  let srv = startServer(env), host, phone, phone2;
   try {
     await srv.ready;
     host = client(port); await host.open; host.send({ t: 'host' });
@@ -206,7 +206,10 @@ async function e2e() {
     const hall = await host.wait((m) => m.t === 'hall', 3000, '명예의 전당 판');
     ok(hall.runs.length === 1 && hall.top.clears.some((x) => x[0] === 'botA') && hall.top.titles.length === 2, "큰 화면 { t: 'hall' } → 상위 판 + 계정 순위");
     // 조작감을 바꾼 판: 탐험대를 승강기에 옮겨 바로 끝냄 (G와 같음)
-    const L = S.parseCave(Floor1).lift, place = () => host.send({ t: 'place', id: you.id, x: (L.x0 + L.x1) / 2, y: L.y - 0.3 });
+    // (5단계부터 1층에 사람이 혼자면 봇 하나가 저절로 같이 들어옴. 봇은 옮길 수 없어서 손님 폰을 하나 더 넣어 사람 둘로)
+    phone2 = client(port); await phone2.open; phone2.send({ t: 'join', key: 'checkrecphone02', name: '손님폰' });
+    const you2 = await phone2.wait((m) => m.t === 'you' && m.id, 3000, '둘째 폰 참가');
+    const L = S.parseCave(Floor1).lift, place = () => { for (const id of [you.id, you2.id]) host.send({ t: 'place', id, x: (L.x0 + L.x1) / 2, y: L.y - 0.3 }); };
     phone.send({ t: 'in', x: 1, y: 0 }); await sleep(300); phone.send({ t: 'in', x: 0, y: 0 });
     host.send({ t: 'tune', k: 'WALK', v: 7 }); place();
     const r2 = await host.wait((m) => m.t === 'result' && m.r, 15000, '조작감 바꾼 판 결과');
@@ -225,7 +228,7 @@ async function e2e() {
     ok(false, '진짜 서버 시험', e.message);
     console.log(srv.out.join('').split('\n').slice(-15).join('\n'));
   } finally {
-    for (const c of [host, phone]) if (c) try { c.ws.close(); } catch { /* 무시 */ }
+    for (const c of [host, phone, phone2]) if (c) try { c.ws.close(); } catch { /* 무시 */ }
     await stop(srv); hub.kill();
   }
 }
