@@ -1,0 +1,141 @@
+// 무작위 동굴 자동 검사 (6단계). 동굴 번호(seed)를 차례로 만들어 보고, 만든 동굴마다 봇 2 · 3 · 4명이 승강기까지 가 봐요.
+//   node tools/cavecheck.js              → 동굴 1000개 × 봇 2·3·4명 (컴퓨터 코어 수만큼 나눠서, 1분쯤)
+//   node tools/cavecheck.js 5000         → 5000개
+//   node tools/cavecheck.js 200 --from 901 --bots 4   → 901번부터 200개, 봇 4명만
+//   node tools/cavecheck.js 5000 --static              → 만들기 · 길 찾기 검사만 (봇 없이, 몇 초)
+//   node tools/cavecheck.js 1 --from 37 --bots 3 --log → 37번 동굴 하나를 봇 3명으로, 일어난 일을 전부 출력
+// 만들 때 보는 것(cavegen.js): 출발 → 승강기 길이 있음, 밧줄 방 없이는 못 감, 열쇠 수정마다 그것 없이는 못 감, 산소 구역 자리.
+// 봇이 보는 것: 모두 승강기 도착(낙석 켬), 숨 막힘 0, 사망 0, 같은 번호는 늘 같은 동굴.
+// 문제가 있으면 마지막에 동굴 번호와 다시 보는 명령을 알려 줘요 (큰 화면에서 그 번호를 넣으면 같은 동굴).
+'use strict';
+const path = require('path');
+const os = require('os');
+const { fork } = require('child_process');
+const S = require('../sim.js');
+const Pilot = require('../pilot.js');
+const Gen = require('../cavegen.js');
+
+const argv = process.argv.slice(2);
+const opt = { count: 1000, from: 1, bots: '2,3,4', jobs: 0, static: false, log: false };
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (a === '--from' || a === '--bots' || a === '--jobs') opt[a.slice(2)] = argv[++i];
+  else if (a === '--static' || a === '--log') opt[a.slice(2)] = true;
+  else if (/^\d+$/.test(a)) opt.count = Number(a);
+}
+const COUNT = Math.max(1, Number(opt.count) | 0), FROM = Math.max(1, Number(opt.from) | 0);
+const BOTS = String(opt.bots).split(',').map(Number).filter((n) => n >= 1 && n <= 4);
+const STATIC = opt.static, LOG = opt.log;
+const JOBS = Math.max(1, Math.min(Number(opt.jobs) || os.cpus().length || 1, COUNT));
+const T_MAX = 400; // 한 판 최대 (초)
+// 방 조각: 기본 + 편집 화면에서 만든 조각(pieces/custom.json, 서버와 같은 규칙: '무작위 동굴에 쓰기'가 켜져 있고 검사를 통과한 것)
+const fs = require('fs');
+const BASE = require('../pieces/floor1.js').pieces;
+let CUSTOM = [];
+try { CUSTOM = (JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'pieces', 'custom.json'), 'utf8')).pieces || []).filter((pc) => pc && pc.use !== false && (() => { try { const r = Gen.checkPiece(pc); return r.length && r.every((x) => x.ok); } catch { return false; } })()); } catch { /* 없음 */ }
+const PIECES = CUSTOM.length ? [...BASE, ...CUSTOM] : BASE;
+
+// 봇 n명이 동굴을 처음부터 끝까지. 반환 { ok, why, t, cnt(일어난 일 수), minO2, cart }
+function botRun(src, route, n, seed) {
+  const w = S.createWorld(src, { seed });
+  const bots = [];
+  for (let i = 0; i < n; i++) bots.push({ p: S.addPlayer(w, i + 1), b: Pilot.createPilot(route) });
+  const cnt = {}; let minO2 = Infinity, lastI = bots.map(() => -1), lastChange = 0;
+  const end = (ok, why) => ({ ok, why, t: w.t, cnt, minO2: minO2 === Infinity ? 0 : minO2, cart: w.result ? w.result.cart : w.cart || 0 });
+  for (let f = 0; f < T_MAX / S.P.H; f++) {
+    for (const x of bots) Pilot.drive(w, x.p, x.b, S.P.H);
+    S.step(w);
+    for (const e of w.ev) { cnt[e.k] = (cnt[e.k] || 0) + 1; if (e.k === 'stun' && e.o2) cnt.choke = (cnt.choke || 0) + 1; if (LOG && /stun|tie|untie|die|door|lift|fail|key|wake/.test(e.k)) console.log(`    ${w.t.toFixed(1)} ${JSON.stringify(e)}`); }
+    w.ev.length = 0;
+    for (const x of bots) if (!x.p.dead && x.p.go) minO2 = Math.min(minO2, x.p.o2);
+    bots.forEach((x, k) => { if (x.b.i !== lastI[k]) { lastI[k] = x.b.i; lastChange = w.t; if (LOG) console.log(`    ${w.t.toFixed(1)} 봇${x.p.id} ${x.b.i} ${JSON.stringify(x.b.route[x.b.i] || '끝')} (${x.p.x.toFixed(1)}, ${x.p.y.toFixed(1)})`); } });
+    const bad = bots.find((x) => x.b.failed);
+    if (bad) return end(false, bad.b.failed);
+    if (w.phase === 'done') return end(true, '');
+    if (w.phase === 'fail') return end(false, '모두 쓰러짐');
+    if (w.t - lastChange > 60) return end(false, '60초 동안 진행 없음: ' + bots.map((x) => `봇${x.p.id} ${x.b.i}번째 ${JSON.stringify(x.b.route[x.b.i])} (${x.p.x.toFixed(1)}, ${x.p.y.toFixed(1)})${x.p.stun > 0 ? ' 기절' : ''}`).join(' · '));
+  }
+  return end(false, `${T_MAX}초 안에 못 끝냄`);
+}
+
+// 동굴 번호 하나 검사
+function checkSeed(seed) {
+  const t0 = process.hrtime.bigint();
+  const g = Gen.generate(seed, { pieces: PIECES });
+  const genMs = Number(process.hrtime.bigint() - t0) / 1e6;
+  const out = { seed, ok: g.ok, genMs, why: g.ok ? '' : g.why, runs: [] };
+  if (!g.ok) return out;
+  out.tries = g.info.tries; out.cost = g.info.cost; out.gems = g.src.rows.join('').split('').filter((ch) => ch === '*' || ch === '@').length;
+  // 같은 번호 → 같은 동굴
+  const again = Gen.generate(seed, { pieces: PIECES });
+  if (!again.ok || again.src.rows.join('\n') !== g.src.rows.join('\n')) { out.ok = false; out.why = '같은 번호인데 다른 동굴이 나옴'; return out; }
+  if (STATIC) return out;
+  for (const n of BOTS) {
+    if (LOG) console.log(`  동굴 ${seed} · 봇 ${n}명`);
+    const r = botRun(g.src, g.route, n, seed * 10 + n);
+    out.runs.push({ n, ok: r.ok && !r.cnt.die && !r.cnt.choke, why: r.ok ? (r.cnt.die ? '사망' : r.cnt.choke ? '숨 막힘' : '') : r.why, t: r.t, stun: r.cnt.stun || 0, choke: r.cnt.choke || 0, minO2: r.minO2, cart: r.cart });
+  }
+  return out;
+}
+
+// ---------- 나눠서 돌리기 ----------
+if (process.env.CAVECHECK_CHILD) {
+  process.on('message', (m) => {
+    if (m.seeds) { for (const s of m.seeds) process.send({ r: checkSeed(s) }); process.send({ end: 1 }); }
+  });
+} else main();
+
+function main() {
+  console.log(`\n무작위 동굴 검사: ${FROM}번부터 ${COUNT}개${STATIC ? ' (만들기 · 길 찾기만)' : ` · 봇 ${BOTS.join('·')}명 · 낙석 켬`} · ${JOBS}개로 나눠서${CUSTOM.length ? ` · 직접 만든 조각 ${CUSTOM.length}개 포함` : ''}`);
+  const seeds = []; for (let s = FROM; s < FROM + COUNT; s++) seeds.push(s);
+  const results = []; let doneJobs = 0; const t0 = Date.now(); let lastShow = 0;
+  const show = () => {
+    const now = Date.now(); if (now - lastShow < 2000 && results.length < COUNT) return; lastShow = now;
+    if (process.stdout.isTTY) process.stdout.write(`\r  ${results.length}/${COUNT} (${((now - t0) / 1000).toFixed(0)}초)   `);
+  };
+  const finish = () => { if (process.stdout.isTTY) process.stdout.write('\n'); report(results, (Date.now() - t0) / 1000); };
+  if (JOBS === 1 || LOG) { for (const s of seeds) { results.push(checkSeed(s)); show(); } return finish(); }
+  for (let j = 0; j < JOBS; j++) {
+    const part = seeds.filter((_, i) => i % JOBS === j);
+    const ch = fork(path.join(__dirname, 'cavecheck.js'), argv, { env: Object.assign({}, process.env, { CAVECHECK_CHILD: '1' }) });
+    ch.on('message', (m) => {
+      if (m.r) { results.push(m.r); show(); }
+      if (m.end) { ch.kill(); if (++doneJobs === JOBS) finish(); }
+    });
+    ch.on('exit', (code) => { if (code && doneJobs < JOBS) { console.log(`\n  ✗ 나눠 돌리던 것 하나가 멈춤 (코드 ${code})`); process.exitCode = 1; } });
+    ch.send({ seeds: part });
+  }
+}
+
+function report(results, sec) {
+  results.sort((a, b) => a.seed - b.seed);
+  const pct = (a, p) => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * (s.length - 1)))]; };
+  const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
+  const made = results.filter((r) => r.ok || r.runs.length);
+  const genFail = results.filter((r) => !r.ok && !r.runs.length);
+  let failed = 0;
+  const ok = (cond, name, detail) => { if (!cond) failed++; console.log(`  ${cond ? '✓' : '✗'} ${name}${detail ? '  (' + detail + ')' : ''}`); };
+  console.log('\n만들기');
+  ok(!genFail.length, `동굴 ${results.length}개 모두 만들어짐`, genFail.length ? `못 만든 번호 ${genFail.slice(0, 10).map((r) => r.seed).join(', ')}${genFail.length > 10 ? ' …' : ''}` : `시도 평균 ${avg(made.map((r) => r.tries)).toFixed(1)}번 · 한 개 ${avg(made.map((r) => r.genMs)).toFixed(0)}ms (가장 오래 ${pct(made.map((r) => r.genMs), 1).toFixed(0)}ms)`);
+  ok(made.every((r) => r.gems === 7), '보석은 동굴마다 7개', `보석 수 ${[...new Set(made.map((r) => r.gems))].join(', ')}`);
+  if (!STATIC) {
+    for (const n of BOTS) {
+      const runs = made.map((r) => r.runs.find((x) => x.n === n)).filter(Boolean);
+      const good = runs.filter((x) => x.ok), bad = runs.length - good.length;
+      const ts = good.map((x) => x.t), carts = good.map((x) => x.cart);
+      console.log(`\n봇 ${n}명`);
+      ok(!bad, `${runs.length}번 모두 승강기 도착`, `${bad ? `못 간 판 ${bad}번 · ` : ''}걸린 시간 ${pct(ts, 0).toFixed(0)}~${pct(ts, 1).toFixed(0)}초 (가운데 ${pct(ts, 0.5).toFixed(0)}초)`);
+      const stunned = runs.filter((x) => x.stun > 0).length;
+      console.log(`    기절이 있었던 판 ${stunned}번 (${(stunned / Math.max(1, runs.length) * 100).toFixed(1)}%) · 가장 적게 남은 산소 ${pct(runs.map((x) => x.minO2), 0).toFixed(0)}초 (가운데 ${pct(runs.map((x) => x.minO2), 0.5).toFixed(0)}초) · 캔 보석 평균 ${avg(carts).toFixed(1)}개`);
+    }
+  }
+  const probs = [];
+  for (const r of results) {
+    if (!r.ok && !r.runs.length) continue;
+    if (!r.ok) probs.push(`  동굴 ${r.seed}: ${r.why}`);
+    for (const x of r.runs) if (!x.ok) probs.push(`  동굴 ${r.seed} · 봇 ${x.n}명: ${x.why} (${x.t.toFixed(0)}초)  → node tools/cavecheck.js 1 --from ${r.seed} --bots ${x.n} --log`);
+  }
+  if (probs.length) { console.log('\n문제가 있었던 동굴'); console.log(probs.slice(0, 40).join('\n')); if (probs.length > 40) console.log(`  … 그 밖에 ${probs.length - 40}개`); }
+  console.log(`\n${failed ? `✗ ${failed}가지 문제` : '✓ 모두 통과'} (${sec.toFixed(0)}초)\n`);
+  process.exitCode = failed ? 1 : 0;
+}

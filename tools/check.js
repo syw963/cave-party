@@ -2,6 +2,7 @@
 // 아무렇게나 눌러도 바위에 끼거나 튀지 않는지를 봐요. 밧줄로 이었을 때도 같은 것을 봐요.
 // 4단계: 보석 · 낙석 · 승강기 · 결과, 1층을 봇으로 끝까지, 1층에서 마구 누르기 (보석 수가 안 맞는 일이 없는지)
 // 5단계: 밧줄 아이템 (상자 · 묶기 · 시간 · 풀기 · 한 줄), 1층 밧줄 방 넷 (혼자는 기절 · 둘이면 건넘), 둘이 누르는 문, 사람 + 봇 짝, 동료 곁으로
+// 6단계: 무작위 동굴 (방 조각 검사 · 같은 번호는 같은 동굴 · 밧줄 · 열쇠 없이는 못 감 · 봇이 끝까지). 수천 개는 tools/cavecheck.js
 //   node tools/check.js          → 전부 (40초쯤). 등불 기름 · 빛과 그림자 계산도 봐요
 //   node tools/check.js 1000     → 마구 누르기를 1000판으로 (기본 200판, 밧줄로 이은 마구 누르기는 그 1/3)
 // 밧줄 모양 계산만 따로 오래 돌려 보려면 node tools/ropegeo.js
@@ -821,6 +822,39 @@ function botFloor(n, seed, opt) {
   S.place(w, B, 24, 27); run(w, 0.2); const oil = w.oil; w.ev.length = 0;
   ok(S.rejoin(w, A) && Math.abs(A.y - 27) < 0.01 && Math.abs(A.x - B.x) < 1.5 && A.ground && near(oil - w.oil, S.P.REJOIN_OIL, 0.01) && evs(w, 'rejoin') === 1, `혼자 떨어져 있으면 동료 곁으로 옮기고 기름 ${S.P.REJOIN_OIL}초를 씀`);
   B.stun = 30; S.place(w, A, 6, 8); ok(!S.joinNear(w, A), '쓰러진 동료 곁으로는 안 옮김');
+}
+
+console.log('\n무작위 동굴 (6단계)');
+// 방 조각을 이어 붙여 만든 동굴: 번호가 같으면 같은 동굴, 승강기까지 길이 있고 밧줄 · 열쇠 없이는 못 감, 봇이 끝까지 감.
+// 수천 개는 tools/cavecheck.js (여기는 빨리 보는 것만)
+{
+  const Gen = require('../cavegen.js'), Plan = require('../caveplan.js'), PCS = require('../pieces/floor1.js').pieces;
+  const bad = PCS.filter((pc) => { const r = Gen.checkPiece(pc); return !r.length || r.some((x) => !x.ok); });
+  ok(!bad.length, `방 조각 ${PCS.length}개 모두 혼자 검사 통과 (출입구마다 짧은 굴을 붙여 길 찾기)`, bad.map((pc) => pc.id).join(', '));
+  let made = 0, same = 0, rope = 0, keys = 0, gems = 0; const N = 40;
+  for (let s = 1; s <= N; s++) {
+    const g = Gen.generate(s); if (!g.ok) continue; made++;
+    if (Gen.generate(s).src.rows.join('') === g.src.rows.join('')) same++;
+    const pl = Plan.plan(g.src);
+    if (pl.ok && pl.needRope) rope++;
+    if (pl.ok && pl.needKeys.length === 2 && pl.needKeys.every(Boolean)) keys++;
+    if (S.parseCave(g.src).gems.length === 7) gems++;
+  }
+  ok(made === N && same === N, `동굴 ${N}개 모두 만들어지고, 같은 번호는 같은 동굴`);
+  ok(rope === N && keys === N, '모두 밧줄 방 없이는 못 가고, 열쇠 수정 둘 다 없으면 못 감');
+  ok(gems === N, '보석은 동굴마다 7개 (덤)');
+  const a = Gen.generate(1).src.rows.join(''), b = Gen.generate(2).src.rows.join('');
+  ok(a !== b, '번호가 다르면 다른 동굴');
+  let fin = 0, worst = 0; const runs = [];
+  for (const [s, n] of [[1, 2], [2, 3], [3, 4], [4, 2], [5, 3]]) {
+    const g = Gen.generate(s), w = S.createWorld(g.src, { seed: s }), bots = [];
+    for (let i = 0; i < n; i++) bots.push({ p: S.addPlayer(w, i + 1), b: Pilot.createPilot(g.route) });
+    let t = 0;
+    for (; t < 300 && w.phase !== 'done' && w.phase !== 'fail' && !bots.some((x) => x.b.failed); t += H) { for (const x of bots) Pilot.drive(w, x.p, x.b, H); S.step(w); w.ev.length = 0; }
+    if (w.phase === 'done') fin++;
+    worst = Math.max(worst, t); runs.push(`${s}번 ${n}명 ${t.toFixed(0)}초`);
+  }
+  ok(fin === 5, '봇 2~4명이 무작위 동굴 다섯 개를 승강기까지 (낙석 켬)', runs.join(', '));
 }
 
 console.log('\n1층에서 마구 누르기 (보석 · 낙석 · 승강기 · 밧줄 아이템 포함)');
