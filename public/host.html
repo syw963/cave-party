@@ -35,6 +35,8 @@
   .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
   .btns button { padding: 8px 4px; font-size: 13px; font-weight: 700; background: rgba(255,255,255,.13); }
   .btns button.on { background: #3d7dff; }
+  .btns.b3 { grid-template-columns: auto auto auto; gap: 5px; } /* 조작감 · 소리 · 명예의 전당 한 줄 */
+  .btns.b3 button { padding: 8px 2px; font-size: 12.5px; letter-spacing: -.3px; white-space: nowrap; }
   #hint { margin: 6px 0 0; color: var(--dim); font-size: 12px; line-height: 1.45; }
   #hint b { color: #fff; }
   #sideBtn { position: fixed; right: 14px; top: 14px; padding: 7px 12px; font-size: 13px; background: var(--panel); color: var(--dim); display: none; }
@@ -100,6 +102,83 @@
   #rFoot { display: flex; align-items: center; justify-content: center; gap: 14px; }
   #againBtn { padding: 10px 26px; font-size: 17px; font-weight: 800; background: #3d7dff; }
   #rAgain { color: var(--dim); font-size: 14px; }
+  /* 모으는 칭호 (계정 기록): 등급 색 1 동 · 2 은 · 3 금 · 4 전설(무지개로 반짝임) */
+  .r1 { --rk: #d08a52; } .r2 { --rk: #c9d1dc; } .r3 { --rk: #ffd23a; } .r4 { --rk: #ff7ccb; }
+  .rb { background: linear-gradient(90deg, #ff7ccb, #ffd23a, #7cf0c4, #8fb8ff, #d79bff, #ff7ccb); background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shine 3s linear infinite; }
+  @keyframes shine { to { background-position: 300% 0; } }
+  .tt { display: inline-block; padding: 0 5px; border: 1.5px solid var(--rk); border-radius: 6px; color: var(--rk); font-size: 11px; font-weight: 800; line-height: 15px; white-space: nowrap; vertical-align: 1px; font-style: normal; }
+  #plist .tt { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #rTable .tt { margin-left: 6px; }
+  #rTitles .lab { align-self: center; color: var(--dim); font-size: 12.5px; font-weight: 700; margin-right: -2px; }
+  #rTable th { white-space: nowrap; }
+  #rTable td.nr { text-align: left; white-space: normal; line-height: 1.2; padding-top: 3px; padding-bottom: 3px; }
+  #rTable th.nr { text-align: left; color: var(--gold); }
+  /* 새로 얻은 칭호 (결과 표 오른쪽 칸): 네모난 메달 모양이라 둥근 '이번 판' 칭호와 달라 보임 */
+  .nt, .pb { display: inline-block; margin: 1px 4px 1px 0; padding: 1px 7px 2px; border-radius: 6px; font-size: 12.5px; font-weight: 800; white-space: nowrap; opacity: 0; transform: scale(.4); transition: opacity .2s, transform .35s cubic-bezier(.2,1.8,.4,1); }
+  .nt { border: 1.5px solid var(--rk); color: var(--rk); background: color-mix(in srgb, var(--rk) 16%, transparent); }
+  .pb { color: #ffe9a6; background: rgba(255,210,58,.12); border: 1.5px dashed rgba(255,210,58,.55); }
+  .pb small { color: var(--dim); font-weight: 700; margin-left: 3px; font-size: 11px; }
+  .nt.on, .pb.on { opacity: 1; transform: none; }
+  .nt.more { --rk: rgba(255,255,255,.45); color: var(--dim); background: none; border-style: dashed; }
+  #rNums .tm b { font-size: 19px; }
+  #rNums .sc { line-height: 1.35; } /* (통과 시간 줄이 붙어도 수레 높이 안에) */
+  #rHall { position: absolute; right: 18px; top: 16px; padding: 5px 13px 6px; border: 2px solid var(--gold); border-radius: 12px; color: var(--gold); background: rgba(255,210,58,.1); transform: rotate(7deg); text-align: center; line-height: 1.15; display: none; }
+  #rHall.on { display: block; animation: stamp .45s cubic-bezier(.2,1.6,.4,1); }
+  #rHall small { display: block; font-size: 11.5px; font-weight: 800; color: #ffe9a6; }
+  #rHall b { font-size: 26px; font-weight: 900; }
+  #rHall i { display: block; font-style: normal; font-size: 11px; color: var(--dim); font-weight: 700; }
+  #rHall.top { border-color: #ff7ccb; background: rgba(255,124,203,.12); }
+  @keyframes stamp { from { transform: rotate(7deg) scale(2.2); opacity: 0; } }
+  #rWhy { color: var(--dim); font-size: 12.5px; margin: -4px 0 8px; opacity: 0; transition: opacity .4s; }
+  #rWhy:empty { display: none; }
+  /* 기록까지 다 넣어 넘치면(1280×720에 4명이 칭호를 여럿 받은 판) 수레 · 별 · 여백을 줄임 */
+  #result.dense { padding-top: 14px; padding-bottom: 12px; }
+  #result.dense #rTitle { font-size: 34px; }
+  #result.dense #rMid { margin: 4px 0 2px; }
+  #result.dense #rCart { width: 240px; height: 120px; }
+  #result.dense #rNums { line-height: 1.5; }
+  #result.dense #rStars { margin: 0 0 6px; }
+  #result.dense #rStars svg { width: 44px; height: 44px; }
+  #result.dense #rTitles { min-height: 34px; margin-bottom: 4px; }
+  #result.dense #rTitles div { padding: 4px 12px 5px; font-size: 14px; }
+  #result.dense #rTable { margin-bottom: 6px; }
+  #result.dense #rTable td { padding-top: 3px; padding-bottom: 3px; }
+  #rWhy.on { opacity: .85; }
+  /* 명예의 전당 (K): 조작감 조절처럼 안내판 왼쪽에 */
+  #hall { position: fixed; right: 280px; top: 14px; width: 680px; max-width: calc(100vw - 300px); max-height: calc(100vh - 28px); overflow: auto; padding: 14px 18px 12px; display: none; font-size: 14px; }
+  #side.hide ~ #hall { right: 14px; max-width: calc(100vw - 28px); }
+  #hall.on { display: block; animation: in .2s; }
+  #hall h2 { margin: 0 0 8px; font-size: 19px; }
+  #hall h2 span { color: var(--gold); }
+  #hall h2 small { font-size: 12.5px; font-weight: 700; color: var(--dim); margin-left: 6px; }
+  #hall h3 { margin: 0 0 4px; font-size: 13px; color: var(--gold); }
+  #hall table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  #hall th { color: var(--dim); font-weight: 700; font-size: 12px; padding: 2px 6px; text-align: left; white-space: nowrap; }
+  #hall td { padding: 4px 6px; border-top: 1px solid rgba(255,255,255,.08); white-space: nowrap; }
+  #hall td.n { text-align: center; font-weight: 900; color: var(--dim); width: 30px; }
+  #hall tr.k1 td.n { color: #ffd23a; } #hall tr.k2 td.n { color: #c9d1dc; } #hall tr.k3 td.n { color: #d08a52; }
+  #hall tr.k1 td { background: rgba(255,210,58,.07); }
+  #hall td.sc { font-weight: 900; font-size: 16px; color: #fff; }
+  #hall td.who { white-space: normal; line-height: 1.3; font-weight: 700; }
+  #hall td small, #hall .who .bot, #hall .dim { color: var(--dim); font-weight: 600; }
+  .st { letter-spacing: -1px; color: rgba(255,255,255,.2); flex: none; } .st b { color: var(--gold); font-weight: 400; }
+  #hallTop { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+  #hallTop ol { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+  #hallTop li { display: flex; gap: 6px; padding: 2px 0; white-space: nowrap; min-width: 0; }
+  #hallTop li i { font-style: normal; color: var(--dim); width: 12px; text-align: right; flex: none; }
+  #hallTop li span { overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+  #hallTop li em { font-style: normal; margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums; flex: none; }
+  #hall .empty { color: var(--dim); text-align: center; padding: 26px 8px 22px; line-height: 1.6; margin: 0; }
+  #hall .f { margin: 10px 0 0; color: var(--dim); font-size: 12px; }
+  /* 아무도 안 할 때 제목 아래에 명예의 전당 위 3판 (누르면 K와 같음) */
+  #hallMini { position: fixed; left: 14px; top: 132px; width: 300px; padding: 9px 14px 9px; display: none; font-size: 13.5px; cursor: pointer; }
+  #hallMini.on { display: block; animation: in .3s; }
+  #hallMini h4 { margin: 0 0 4px; color: var(--gold); font-size: 13px; }
+  #hallMini h4 small { color: var(--dim); font-weight: 600; font-size: 11.5px; margin-left: 4px; }
+  #hallMini div { display: flex; gap: 7px; white-space: nowrap; min-width: 0; padding: 2px 0; }
+  #hallMini i { font-style: normal; color: var(--dim); flex: none; }
+  #hallMini em { font-style: normal; font-weight: 800; flex: none; font-variant-numeric: tabular-nums; }
+  #hallMini .nm { overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
 </style>
 </head>
 <body>
@@ -108,6 +187,7 @@
 <canvas id="ui"></canvas>
 
 <div class="panel" id="title">동굴 <span>탐험대</span><small id="stage">4단계</small></div>
+<div class="panel" id="hallMini" title="명예의 전당 (K)"></div>
 <div class="panel" id="side">
   <img id="qr" alt="QR" src="/qr.svg">
   <div id="url"></div>
@@ -115,8 +195,8 @@
   <div class="btns" id="caves"></div>
   <div class="row">시범 봇 <span class="sp"></span><button class="step" id="botm">−</button><b id="botn">0</b><button class="step" id="botp">+</button></div>
   <div class="btns"><button id="kbBtn">키보드로 참가</button><button id="resetBtn">모두 처음 자리로</button></div>
-  <div class="btns"><button id="tuneBtn">조작감 조절</button><button id="muteBtn">소리 끄기</button></div>
-  <p id="hint">폰으로 QR을 찍고 들어오세요 (<b>최대 4명</b>). 사람마다 큰 화면을 나눠 자기 화면을 보여 줘요. <b>키보드로 참가</b>를 누르면 이 화면에서 <b>방향키 + 스페이스</b>로도 해 볼 수 있어요. 소리는 화면을 한 번 누르면 켜져요. 이 안내판은 <b>H</b>로 접어요. <b>L</b>은 불을 다 켠 것처럼 동굴 전체를 보여 줘요 (시험용). <b>G</b>를 켜고 동굴을 누르면 키보드 탐험가가 그 자리로 가요 (밧줄 동굴 · 1층에서는 탐험대 전체가). 1층은 보석을 캐며 내려가 모두 승강기에 타면 끝나요.</p>
+  <div class="btns b3"><button id="tuneBtn">조작감 조절</button><button id="muteBtn">소리 끄기</button><button id="hallBtn">명예의 전당</button></div>
+  <p id="hint">폰으로 QR을 찍고 들어오세요 (<b>최대 4명</b>). 사람마다 큰 화면을 나눠 자기 화면을 보여 줘요. <b>키보드로 참가</b>를 누르면 이 화면에서 <b>방향키 + 스페이스</b>로도 해 볼 수 있어요. 소리는 화면을 한 번 누르면 켜져요. 이 안내판은 <b>H</b>로 접고, 명예의 전당은 <b>K</b>로 봐요. <b>L</b>은 불을 다 켠 것처럼 동굴 전체를 보여 줘요 (시험용). <b>G</b>를 켜고 동굴을 누르면 키보드 탐험가가 그 자리로 가요 (밧줄 동굴 · 1층에서는 탐험대 전체가). 1층은 보석을 캐며 내려가 모두 승강기에 타면 끝나요.</p>
 </div>
 <button id="sideBtn">안내판 펴기 (H)</button>
 <div class="panel" id="tune">
@@ -125,16 +205,23 @@
   <div id="tuneRows"></div>
   <div class="f"><span id="tuneInfo"></span><button id="tuneReset">기본값으로</button></div>
 </div>
+<div class="panel" id="hall">
+  <h2>명예의 <span>전당</span><small>점수가 높은 판 10개</small></h2>
+  <div id="hallBody"></div>
+  <p class="f">허브에서 로그인한 사람이 있는 판만 남아요. 조작감을 바꾸거나 G로 옮긴 판은 빠져요. <b>K</b>로 닫아요.</p>
+</div>
 <div id="feed"></div>
 <div class="panel" id="load">동굴을 그리는 중…</div>
 <div class="panel" id="join"><img alt="QR" src="/qr.svg"><div>폰으로 찍고 들어와요<small id="url2"></small></div></div>
 <div class="panel" id="wipe"><b>탐험대가 모두 쓰러졌어요</b><span>곧 모두 처음 자리로 돌아가요</span></div>
 <div class="panel" id="result">
+  <div id="rHall"></div>
   <div id="rFloor"></div><b id="rTitle"></b><div id="rSub"></div>
   <div id="rMid"><canvas id="rCart"></canvas><div id="rNums"></div></div>
   <div id="rStars"></div>
   <div id="rTitles"></div>
   <table id="rTable"></table>
+  <div id="rWhy"></div>
   <div id="rFoot"><button id="againBtn">다시 하기</button><span id="rAgain"></span></div>
 </div>
 
@@ -228,12 +315,18 @@ const jo = (name, withB, noB) => { const c = String(name).charCodeAt(String(name
 const tag = (id) => { const p = people.get(id); return p ? `<b style="color:${p.color}">${esc(p.name)}</b>` : '<b>?</b>'; };
 function feed(html) { const d = document.createElement('div'); d.innerHTML = html; $('feed').appendChild(d); setTimeout(() => d.remove(), 6000); while ($('feed').children.length > 5) $('feed').firstChild.remove(); }
 const secs = (t) => t.toFixed(1) + '초';
+const clock = (t) => { const d = Math.round(t * 10), mm = Math.floor(d / 600), ss = (d % 600) / 10; return mm ? `${mm}분 ${ss.toFixed(1)}초` : `${ss.toFixed(1)}초`; }; // 83.4 → 1분 23.4초
+// 모으는 칭호 (계정 기록): 등급 1 동 · 2 은 · 3 금 · 4 전설. 전설은 글자색이 무지개로 돌아감
+const RANK_COL = ['#ffffff', '#d08a52', '#c9d1dc', '#ffd23a', '#ff7ccb'];
+const rankCol = (rk, t) => (rk >= 4 ? `hsl(${(325 + t * 70) % 360}, 100%, 76%)` : RANK_COL[rk] || '#fff');
+const tiName = (ti) => (ti.rank >= 4 ? `<span class="rb">${esc(ti.name)}</span>` : esc(ti.name));
+const ttHtml = (ti) => (ti && ti.name ? `<span class="tt r${ti.rank | 0}">${tiName(ti)}</span>` : ''); // 이름 옆 작은 칭호 (달고 있는 것)
 function paintState() {
   const s = state; if (!s) return;
   $('url').textContent = $('url2').textContent = s.url.replace(/^http:\/\//, '').replace(/\/$/, '');
-  $('plist').innerHTML = s.players.length ? s.players.map((p) => `<li class="${p.up ? '' : 'off'}"><i style="background:${p.color}"></i><span>${esc(p.name)}</span>${p.best ? `<em>${secs(p.best)}</em>` : ''}<em class="${p.rtt > 80 ? 'slow' : ''}" ${p.best ? 'style="margin-left:6px"' : ''}>${p.bot ? '봇' : p.up ? (p.rtt ? p.rtt + 'ms' : '') : '끊김'}</em>${p.bot || p.up ? '' : `<button data-kick="${p.id}">빼기</button>`}</li>`).join('') : '<li class="empty">아직 아무도 없어요</li>';
+  $('plist').innerHTML = s.players.length ? s.players.map((p) => `<li class="${p.up ? '' : 'off'}"><i style="background:${p.color}"></i><span>${esc(p.name)}</span>${ttHtml(p.title)}${p.best ? `<em>${secs(p.best)}</em>` : ''}<em class="${p.rtt > 80 ? 'slow' : ''}" ${p.best ? 'style="margin-left:6px"' : ''}>${p.bot ? '봇' : p.up ? (p.rtt ? p.rtt + 'ms' : '') : '끊김'}</em>${p.bot || p.up ? '' : `<button data-kick="${p.id}">빼기</button>`}</li>`).join('') : '<li class="empty">아직 아무도 없어요</li>';
   $('botn').textContent = s.bots;
-  paintCaves(); paintTune();
+  paintCaves(); paintTune(); paintHallMini(); paintHall();
 }
 function paintCaves() {
   if (!caveList) return;
@@ -260,14 +353,57 @@ function paintTune() {
   }
   $('tuneInfo').innerHTML = `지금 점프: 높이 ${state.jump.height.toFixed(2)}m<br>거리 ${state.jump.dist.toFixed(1)}m · 공중에 ${state.jump.time.toFixed(2)}초`;
 }
-$('tuneBtn').onclick = () => { $('tune').classList.toggle('on'); $('tuneBtn').classList.toggle('on', $('tune').classList.contains('on')); };
+$('tuneBtn').onclick = () => { $('tune').classList.toggle('on'); $('tuneBtn').classList.toggle('on', $('tune').classList.contains('on')); if ($('tune').classList.contains('on')) toggleHall(false); };
 $('tuneReset').onclick = () => send({ t: 'tuneReset' });
 $('botm').onclick = () => state && send({ t: 'bots', n: Math.max(0, state.bots - 1) });
 $('botp').onclick = () => state && send({ t: 'bots', n: Math.min(state.max - 1, state.bots + 1) });
 $('resetBtn').onclick = () => send({ t: 'reset' });
 $('muteBtn').onclick = () => { sfx.mute(!sfx.muted); $('muteBtn').textContent = sfx.muted ? '소리 켜기' : '소리 끄기'; };
-function toggleSide() { const h = $('side').classList.toggle('hide'); $('sideBtn').classList.toggle('on', h); if (h) { $('tune').classList.remove('on'); $('tuneBtn').classList.remove('on'); } }
+function toggleSide() { const h = $('side').classList.toggle('hide'); $('sideBtn').classList.toggle('on', h); if (h) { $('tune').classList.remove('on'); $('tuneBtn').classList.remove('on'); toggleHall(false); } }
 $('sideBtn').onclick = toggleSide;
+
+// ---------- 명예의 전당 (계정 기록) ----------
+// 허브로 로그인한 사람이 있는 판의 점수 순위. 열 때마다 서버에 { t: 'hall' }을 보내 위 10판 · 많이 한 사람을 받음 (state.hall은 위 5판만)
+let hallData = null;
+const day = (at) => { const d = new Date(at); return `${d.getMonth() + 1}월 ${d.getDate()}일`; };
+const starsOf = (v) => (Array.isArray(v) ? v.filter(Boolean).length : v | 0);
+const starRow = (n) => `<span class="st">${'<b>★</b>'.repeat(n)}${'★'.repeat(Math.max(0, 3 - n))}</span>`;
+const botsOf = (h) => (h.bots != null ? h.bots : (h.who || []).filter((w) => w[2]).length);
+function acctNames() { // 계정 → 보여 줄 이름 (가장 최근 판에서 쓴 이름. 지금 들어와 있으면 그 이름)
+  const out = new Map(), runs = [...((hallData && hallData.runs) || []), ...((state && state.hall) || [])].sort((a, b) => (a.at || 0) - (b.at || 0));
+  for (const h of runs) for (const w of h.who || []) if (w[1]) out.set(w[1], w[0]);
+  if (state) for (const p of state.players) if (p.acct) out.set(p.acct, p.name);
+  return out;
+}
+const TOPS = [['clears', '가장 많이 통과', '번'], ['revives', '많이 일으킴', '번'], ['mined', '많이 캠', '개'], ['titles', '칭호 많이', '개']];
+function paintHall() {
+  if (!$('hall').classList.contains('on')) return;
+  const runs = (hallData && hallData.runs) || (state && state.hall) || [], top = (hallData && hallData.top) || {};
+  if (!runs.length) { $('hallBody').innerHTML = '<p class="empty">아직 기록이 없어요 · 허브에서 로그인하고 1층을 통과하면 남아요</p>'; return; }
+  const names = acctNames();
+  let h = '<table><tr><th></th><th>점수</th><th>별</th><th>인원</th><th>통과 시간</th><th>함께한 사람</th><th>날짜</th></tr>';
+  h += runs.slice(0, 10).map((r, i) => { const b = botsOf(r);
+    return `<tr class="${i < 3 ? 'k' + (i + 1) : ''}"><td class="n">${i + 1}</td><td class="sc">${r.score}</td><td>${starRow(starsOf(r.stars))}</td>`
+      + `<td>${r.n}명${b ? ` <small>봇 ${b}</small>` : ''}</td><td>${r.time ? clock(r.time) : '<span class="dim">못 통과</span>'}</td>`
+      + `<td class="who">${(r.who || []).map((w) => `<span class="${w[2] ? 'bot' : ''}">${esc(w[0])}</span>`).join(' · ')}</td><td>${r.at ? day(r.at) : ''}</td></tr>`; }).join('') + '</table>';
+  const cols = TOPS.filter(([k]) => top[k] && top[k].length);
+  if (cols.length) h += '<div id="hallTop">' + cols.map(([k, lab, unit]) => `<div><h3>${lab}</h3><ol>${top[k].slice(0, 5).map((e, i) => `<li><i>${i + 1}</i><span>${esc(e[2] || names.get(e[0]) || e[0])}</span><em>${Math.round(e[1] * 10) / 10}${unit}</em></li>`).join('')}</ol></div>`).join('') + '</div>';
+  $('hallBody').innerHTML = h;
+}
+function toggleHall(on) {
+  if (on == null) on = !$('hall').classList.contains('on');
+  $('hall').classList.toggle('on', on); $('hallBtn').classList.toggle('on', on);
+  if (on) { $('tune').classList.remove('on'); $('tuneBtn').classList.remove('on'); send({ t: 'hall' }); paintHall(); }
+  if (state) paintHallMini();
+}
+$('hallBtn').onclick = (e) => { toggleHall(); e.target.blur(); };
+$('hallMini').onclick = () => toggleHall(true);
+// 아무도 안 들어와 있을 때만 제목 아래에 위 3판 (하는 동안 · 결과 화면 · 명예의 전당을 연 동안은 안 보임)
+function paintHallMini() {
+  const list = (state && state.hall) || [], on = list.length > 0 && !state.players.some((p) => !p.bot) && !res && !$('hall').classList.contains('on');
+  $('hallMini').classList.toggle('on', on); if (!on) return;
+  $('hallMini').innerHTML = '<h4>명예의 전당<small>K로 더 보기</small></h4>' + list.slice(0, 3).map((r, i) => `<div><i>${i + 1}</i><em>${r.score}점</em>${starRow(starsOf(r.stars))}<span class="nm">${(r.who || []).filter((w) => !w[2]).map((w) => esc(w[0])).join(' · ')}</span></div>`).join('');
+}
 
 // ---------- 서버 ----------
 let ws = null, retry = 0;
@@ -280,6 +416,7 @@ function connect() {
     if (m.t === 'f') return onFrame(m);
     if (m.t === 'ev') return onEvents(m.e);
     if (m.t === 'result') return showResult(m);
+    if (m.t === 'hall') { hallData = m; return paintHall(); }
     if (m.t === 'cave') {
       cave = S.parseCave(m.cave); tuneRange = m.tuneRange; tuneDef = m.tuneDef; caveList = m.caves; caveName = m.cave.name || '';
       $('stage').textContent = `4단계 · ${caveName}`;
@@ -326,6 +463,7 @@ addEventListener('keydown', (e) => {
   if (e.target && e.target.tagName === 'INPUT') return;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (k === 'h' && !e.repeat) return toggleSide();
+  if (k === 'k' && !e.repeat) return toggleHall();
   if (k === 'g' && !e.repeat) { debug = !debug; return; }
   if (k === 'l' && !e.repeat) { lightOn = !lightOn; feed(lightOn ? '등불만 비추기 (원래대로)' : '불을 다 켠 것처럼 보기 (시험용 · L로 되돌림)'); miniMap = null; return; }
   if (!kb || kb.ws.readyState !== 1) return;
@@ -581,18 +719,30 @@ function drawAirs(t) {
     ctx.fillStyle = '#dff8ff'; ctx.font = '900 0.26px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('O₂', x, by + 0.01);
   }
 }
-function nameTag(a, p, view, tags) {
+const FONT = (wt, px) => `${wt} ${px}px system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
+// 작은 칭호 딱지 (이름표 · 위쪽 띠 안, 이름 왼쪽/오른쪽): 등급 색 테두리 + 글자
+function titleChip(ti, x, yc, w, h, tf, t) {
+  const col = rankCol(ti.rank, t);
+  ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.roundRect(x, yc - h / 2, w, h, h * 0.32); ctx.fill();
+  ctx.lineWidth = Math.max(1, tf * 0.12); ctx.strokeStyle = col; ctx.stroke();
+  ctx.font = FONT(800, tf); ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(ti.name, x + w / 2, yc + tf * 0.06);
+}
+function nameTag(a, p, view, tags, t) {
   const fs = Math.max(11 * DPR, Math.min(19 * DPR, view.s * 0.24));
-  ctx.font = `800 ${fs}px system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
+  ctx.font = FONT(800, fs);
   let text = p.name; if (a.fl & 256) text += ' · 사망'; else if (a.fl & 4) text += a.rev > 0 ? ' · 일으키는 중' : ' · ' + Math.ceil(a.stun) + '초 안에 일으켜 줘요'; else if (a.fl & 16) text += ' · 끊김';
   else if (a.fl & 128) text += ' · 끌려가요!'; else if (a.strain > 0) text += ' · 버티는 중';
-  const w = ctx.measureText(text).width + fs * 1.1, h = fs * 1.5;
+  const ti = p.title && p.title.name && text === p.name ? p.title : null; // 달고 있는 칭호 (손님 · 봇은 서버가 null로 보냄. 상태 글이 붙으면 잠깐 숨김)
+  const nw = ctx.measureText(text).width, tf = Math.max(9 * DPR, fs * 0.76);
+  let tw = 0; if (ti) { ctx.font = FONT(800, tf); tw = ctx.measureText(ti.name).width + tf * 0.9; ctx.font = FONT(800, fs); }
+  const padL = ti ? fs * 0.38 : fs * 0.55, w = padL + (ti ? tw + fs * 0.32 : 0) + nw + fs * 0.55, h = fs * 1.5;
   const x = (a.x - view.x) * view.s; let y = (a.y - (a.fl & 256 ? 1.45 : a.fl & 4 ? 0.95 : 1.12) - view.y) * view.s - h / 2;
   for (let again = true; again;) { again = false; for (const q of tags) if (Math.abs(q.x - x) < (q.w + w) / 2 && Math.abs(q.y - y) < h * 1.05) { y = q.y - h * 1.12; again = true; } }
   tags.push({ x, y, w });
   ctx.fillStyle = 'rgba(10,12,24,.66)'; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2); ctx.fill();
   ctx.lineWidth = Math.max(1.5, fs * 0.13); ctx.strokeStyle = a.fl & 256 ? '#7d8296' : p.color; ctx.stroke();
-  ctx.fillStyle = a.fl & 256 ? '#aab0c4' : (a.fl & 4) && a.stun < 15 && !(a.rev > 0) ? '#ff8a95' : '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x, y + fs * 0.04);
+  if (ti) titleChip(ti, x - w / 2 + padL, y, tw, h * 0.66, tf, t);
+  ctx.font = FONT(800, fs); ctx.fillStyle = a.fl & 256 ? '#aab0c4' : (a.fl & 4) && a.stun < 15 && !(a.rev > 0) ? '#ff8a95' : '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(text, x - w / 2 + padL + (ti ? tw + fs * 0.32 : 0), y + fs * 0.04);
   if (!(a.fl & 4) && (a.strain > 0 || (a.fl & 128))) { // 버티기: 차오르면 끌려감
     ctx.strokeStyle = a.fl & 128 ? '#ff4d5e' : '#ffb03a'; ctx.lineWidth = fs * 0.22; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(x - w / 2 + h / 2, y + h / 2 + fs * 0.35); ctx.lineTo(x - w / 2 + h / 2 + (w - h) * Math.min(1, a.fl & 128 ? 1 : a.strain), y + h / 2 + fs * 0.35); ctx.stroke();
@@ -626,11 +776,15 @@ function viewHud(view, t, split) {
   ctx.font = `800 ${fs}px system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`; ctx.textBaseline = 'middle';
   const name = p.name, o2t = dead ? '-' : Math.ceil(a.o2) + '초', depth = `깊이 ${Math.max(0, Math.round(a.y - cave.spawns[0].y))} m`;
   const wN = ctx.measureText(name).width, wO = ctx.measureText('산소 ').width, wT = ctx.measureText('000초').width, wD = ctx.measureText(depth).width, barW = fs * 5.5, gap = fs * 0.9;
-  const W = fs * 1.2 + wN + gap + wO + barW + fs * 0.5 + wT + gap + wD + fs * 1.1, H = fs * 1.9, x0 = (r.w - W) / 2, y0 = 10 * DPR;
+  const ti = p.title && p.title.name ? p.title : null, tf = fs * 0.72; // 이름 옆에 달고 있는 칭호
+  let wTi = 0; if (ti) { ctx.font = FONT(800, tf); wTi = ctx.measureText(ti.name).width + tf * 0.9; ctx.font = FONT(800, fs); }
+  const W = fs * 1.2 + wN + (ti ? fs * 0.4 + wTi : 0) + gap + wO + barW + fs * 0.5 + wT + gap + wD + fs * 1.1, H = fs * 1.9, x0 = (r.w - W) / 2, y0 = 10 * DPR;
   ctx.fillStyle = 'rgba(12,14,28,.9)'; ctx.beginPath(); ctx.roundRect(x0, y0, W, H, H / 2); ctx.fill();
   let x = x0 + fs * 0.75; const yc = y0 + H / 2;
   ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(x, yc, fs * 0.32, 0, 7); ctx.fill(); x += fs * 0.55;
-  ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(name, x, yc + fs * 0.04); x += wN + gap;
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(name, x, yc + fs * 0.04); x += wN;
+  if (ti) { x += fs * 0.4; titleChip(ti, x, yc, wTi, fs * 1.08, tf, t); x += wTi; ctx.font = FONT(800, fs); ctx.textAlign = 'left'; }
+  x += gap;
   ctx.fillStyle = 'rgba(255,255,255,.68)'; ctx.fillText('산소', x, yc + fs * 0.04); x += wO;
   ctx.fillStyle = 'rgba(255,255,255,.14)'; ctx.beginPath(); ctx.roundRect(x, yc - fs * 0.32, barW, fs * 0.64, fs * 0.32); ctx.fill();
   ctx.fillStyle = blink ? '#ff4d5e' : k < 0.34 ? '#ffb03a' : '#5fd3ff'; if (k > 0) { ctx.beginPath(); ctx.roundRect(x, yc - fs * 0.32, Math.max(fs * 0.64, barW * k), fs * 0.64, fs * 0.32); ctx.fill(); }
@@ -689,7 +843,7 @@ function drawView(view, order, t, split) {
   ctx.setTransform(1, 0, 0, 1, r.x, r.y);
   drawRockUi(view, t); drawGemUi(view, t); drawLiftUi(view, t);
   const tags = []; // 이름표가 겹치면 위로 쌓음
-  for (const a of order) { const p = people.get(a.id); if (p) { nameTag(a, p, view, tags); if (a.id !== view.id) edgeArrow(a, p, view); } }
+  for (const a of order) { const p = people.get(a.id); if (p) { nameTag(a, p, view, tags, t); if (a.id !== view.id) edgeArrow(a, p, view); } }
   drawFloats(view, t);
   viewHud(view, t, split);
   ctx.restore(); ctx = wctx;
@@ -1115,9 +1269,13 @@ function liftOverlay(t) {
 const TITLE_NAMES = { rescue: ['구조왕', (n) => `${n}번 일으킴`], miner: ['보석왕', (n) => `${n}개 캠`], faller: ['낙하왕', (n) => `${n}번 떨어짐`] };
 const starSvg = (on) => `<svg viewBox="-12 -12 24 24"><path d="${Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 4.6 : 10.5; return (i ? 'L' : 'M') + (Math.cos(a) * r).toFixed(2) + ' ' + (Math.sin(a) * r).toFixed(2); }).join('')}Z" fill="${on ? '#ffd23a' : 'rgba(255,255,255,.1)'}" stroke="${on ? '#11121d' : 'rgba(255,255,255,.25)'}" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
 let res = null;
+// 기록에 안 남은 이유 (rec.kept = 0)
+const WHY = { tuned: '조작감을 바꾼 판이라 기록에 안 남아요', moved: 'G로 옮긴 판이라 기록에 안 남아요', bots: '봇만 한 판이라 기록에 안 남아요', nohub: '허브로 켜야 기록이 남아요', nologin: '로그인한 사람이 없어서 기록에 안 남아요 · 폰에서 허브로 로그인해요' };
 function showResult(m) {
-  if (!m.r) { res = null; $('result').classList.remove('on'); return; }
+  $('rHall').classList.remove('on'); $('rWhy').classList.remove('on'); $('rWhy').textContent = '';
+  if (!m.r) { res = null; $('result').classList.remove('on'); if (state) paintHallMini(); return; }
   const r = m.r, now = performance.now() / 1000, who = m.who || {};
+  const rec = m.rec || null, rp = (rec && rec.kept && rec.p) || {}; // 계정 기록 (옛 서버면 없음)
   const nm = (id, el) => { const w = who[id] || [(people.get(id) || {}).name || '?', (people.get(id) || {}).color || '#888']; return `<${el || 'b'} style="color:${w[1]}">${esc(w[0])}</${el || 'b'}>`; };
   const per = Math.max(1, Math.ceil(r.cart / 54)); // 수레에 그릴 보석 하나가 몇 개인지 (많으면 묶어서)
   const pour = r.ok ? Math.min(2, 0.4 + r.cart * 0.05) : 0; // 보석이 다 쏟아지는 데 걸리는 시간
@@ -1127,23 +1285,61 @@ function showResult(m) {
   $('rTitle').textContent = r.ok ? `${r.floor}층 통과!` : `${r.floor}층 실패`;
   $('rSub').textContent = r.ok ? (r.deaths ? `사망한 ${r.deaths}명도 승강기에 실려 다음 층에서 다시 살아나요` : '모두 무사히 승강기를 탔어요') : r.lost + r.cartLost ? `탐험대가 모두 쓰러져 캔 보석 ${r.lost}개를 잃었어요${r.cartLost ? ` (수레에서도 ${r.cartLost}개)` : ''}` : '탐험대가 모두 쓰러졌어요';
   $('rNums').innerHTML = (r.ok ? `<div>수레 보석 <b id="rGems">0</b> <small>/ 이 층 ${r.total}</small></div><div id="rOil" class="hid">남긴 기름 <b>${r.oil}초</b> → <b>+${r.oilPts}</b>점</div>`
-    : `<div>잃은 보석 <b>${r.lost + r.cartLost}</b></div><div>수레 보석 <b id="rGems">${r.cart}</b></div>`) + `<div id="rScore" class="sc hid">점수 <b>${r.score}</b></div>`;
+    : `<div>잃은 보석 <b>${r.lost + r.cartLost}</b></div><div>수레 보석 <b id="rGems">${r.cart}</b></div>`) + `<div id="rScore" class="sc hid">점수 <b>${r.score}</b></div>`
+    + (rec && rec.time > 0 ? `<div id="rTime" class="tm hid">통과 시간 <b>${clock(rec.time)}</b></div>` : '');
   const starTxt = [`보석 ${r.goal}개 이상`, `기름 ${Math.round(S.P.OIL_LOW)}초 이상 남김`, `기절 ${r.n}번 이하 (${r.stuns}번)`];
   $('rStars').innerHTML = r.stars.map((on, i) => `<div class="${on ? 'got' : ''}">${starSvg(on)}<span>${starTxt[i]}</span></div>`).join('');
   $('rTitles').innerHTML = ''; $('rTable').classList.remove('on');
-  $('rTable').innerHTML = '<tr><th></th><th>캔 보석</th><th>일으킴</th><th>떨어짐</th><th>쓰러짐</th></tr>' + r.players.map((p) => `<tr><td>${nm(p.id, 'span')}${p.dead ? ' <small style="color:var(--dim)">사망</small>' : ''}</td><td>${p.mined}</td><td>${p.revives}</td><td>${p.falls}</td><td>${p.stuns}</td></tr>`).join('');
+  // 표: 이름 옆에 달고 있는 칭호, 오른쪽 칸에 이번에 새로 얻은 칭호 · 개인 최고 기록 (기록에 남은 사람만)
+  const worn = (id) => (rp[id] && rp[id].shown) || (people.get(id) || {}).title;
+  // 칭호는 등급 높은 것부터 셋까지 (다섯 개 넘게 얻으면 '외 n개', 다 보는 건 폰). 최고 기록은 전에 기록이 있었을 때만 (처음 판은 당연히 최고라)
+  const recOf = (id) => { const q = rp[id]; if (!q) return '';
+    const got = (q.got || []).slice().sort((a, b) => (b.rank | 0) - (a.rank | 0)), sh = got.length > 4 ? got.slice(0, 3) : got;
+    return sh.map((ti) => `<span class="nt r${ti.rank | 0}">${tiName(ti)}</span>`).join('') + (got.length > sh.length ? `<span class="nt more">외 ${got.length - sh.length}개</span>` : '')
+      + (q.best && q.prevBest != null ? `<span class="pb">최고 점수<small>전 ${q.prevBest}</small></span>` : '')
+      + (q.fast && q.prevFast != null ? `<span class="pb">가장 빠름<small>전 ${clock(q.prevFast)}</small></span>` : ''); };
+  const recCol = r.players.some((p) => recOf(p.id));
+  $('rTable').innerHTML = `<tr><th></th><th>캔 보석</th><th>일으킴</th><th>떨어짐</th><th>쓰러짐</th>${recCol ? '<th class="nr">새 칭호 · 최고 기록</th>' : ''}</tr>` + r.players.map((p) => `<tr data-id="${p.id}"><td>${nm(p.id, 'span')}${ttHtml(worn(p.id))}${p.dead ? ' <small style="color:var(--dim)">사망</small>' : ''}</td><td>${p.mined}</td><td>${p.revives}</td><td>${p.falls}</td><td>${p.stuns}</td>${recCol ? `<td class="nr">${recOf(p.id)}</td>` : ''}</tr>`).join('');
   const T = pour + 0.3, A = res.acts;
   A.push([T, () => { const o = $('rOil'); if (o) o.classList.remove('hid'); sfx.tick(0.4); }]);
   A.push([T + 0.4, () => { $('rScore').classList.remove('hid'); sfx.tick(1); }]);
+  if ($('rTime')) A.push([T + 0.65, () => { $('rTime').classList.remove('hid'); sfx.tick(0.7); }]);
   for (let i = 0; i < 3; i++) A.push([T + 0.9 + i * 0.45, () => { $('rStars').children[i].classList.add('on'); sfx.star(r.stars[i]); }]);
   const T2 = T + 0.9 + 3 * 0.45 + 0.25;
+  const kingHtml = (ti) => { const nmz = TITLE_NAMES[ti.k] || [ti.k, (n) => n]; return `<em>${nmz[0]}</em>${ti.ids.map((id) => nm(id)).join(' · ')}<small>${nmz[1](ti.n)}</small>`; };
+  const LAB = '<span class="lab">이번 판</span>'; // 모으는 칭호(새 칭호)와 헷갈리지 않게
   r.titles.forEach((ti, i) => A.push([T2 + i * 0.45, () => {
-    const d = document.createElement('div'), nmz = TITLE_NAMES[ti.k] || [ti.k, (n) => n];
-    d.innerHTML = `<em>${nmz[0]}</em>${ti.ids.map((id) => nm(id)).join(' · ')}<small>${nmz[1](ti.n)}</small>`; $('rTitles').appendChild(d); sfx.title();
+    const d = document.createElement('div'); d.innerHTML = kingHtml(ti);
+    if (!i) $('rTitles').innerHTML = LAB;
+    $('rTitles').appendChild(d); sfx.title();
   }]));
-  A.push([T2 + r.titles.length * 0.45 + 0.2, () => $('rTable').classList.add('on')]);
+  const T3 = T2 + r.titles.length * 0.45 + 0.2;
+  A.push([T3, () => $('rTable').classList.add('on')]);
+  // 계정 기록: 명예의 전당 순위 도장 → 사람마다 새 칭호 · 최고 기록이 톡톡 → (안 남았으면) 이유
+  if (rec) {
+    let k = T3 + 0.5;
+    const tm = rec.kept && rec.team && rec.team.rank ? rec.team : null;
+    if (tm) {
+      const one = tm.rank === 1;
+      $('rHall').className = one ? 'top' : '';
+      $('rHall').innerHTML = `<small>명예의 전당</small><b>${one ? '<span class="rb">1위</span>' : tm.rank + '위'}</b>${one ? (tm.prev ? `<i>전 1위 ${tm.prev}점</i>` : '<i>첫 기록</i>') : tm.prev ? `<i>1위 ${tm.prev}점</i>` : ''}`;
+      A.push([k, () => { $('rHall').classList.add('on'); if (one) sfx.flag(); else sfx.star(true); }]); k += 0.7;
+    }
+    for (const p of r.players) {
+      const row = $('rTable').querySelector(`tr[data-id="${p.id}"] td.nr`), els = row ? [...row.children] : [];
+      els.forEach((el, j) => A.push([k + j * 0.1, () => { el.classList.add('on'); if (!j) sfx.title(); }]));
+      if (els.length) k += 0.25 + els.length * 0.1;
+    }
+    if (!rec.kept && WHY[rec.why]) { $('rWhy').textContent = WHY[rec.why]; A.push([k, () => $('rWhy').classList.add('on')]); }
+  }
   const c = $('rCart'); c.width = 300 * DPR; c.height = 150 * DPR;
+  // 다 나온 뒤의 높이를 미리 재서 넘치면 줄임 (숨겨 둔 칩도 자리는 차지함. 이번 판 칭호만 잠깐 넣어 보고 뺌)
+  if (r.titles.length) $('rTitles').innerHTML = LAB + r.titles.map((ti) => `<div>${kingHtml(ti)}</div>`).join('');
+  el.classList.remove('dense'); if (el.scrollHeight > el.clientHeight + 1) el.classList.add('dense');
+  $('rTitles').innerHTML = '';
   $('wipe').classList.remove('on');
+  if (rec && rec.kept && $('hall').classList.contains('on')) send({ t: 'hall' }); // 명예의 전당을 열어 둔 채면 새로 받음
+  if (state) paintHallMini();
   if (r.ok) sfx.clear(); else sfx.fail();
 }
 $('againBtn').onclick = () => send({ t: 'again' });
