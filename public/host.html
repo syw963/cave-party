@@ -197,7 +197,7 @@
   <div class="btns"><button id="kbBtn">키보드로 참가</button><button id="resetBtn">모두 처음 자리로</button></div>
   <div class="btns b3"><button id="tuneBtn">조작감 조절</button><button id="sndBtn">소리 조절</button><button id="hallBtn">명예의 전당</button></div>
   <div id="sndBox"></div>
-  <p id="hint">폰으로 QR을 찍고 들어오세요 (<b>최대 4명</b>). 사람마다 큰 화면을 나눠 자기 화면을 보여 줘요. <b>키보드로 참가</b>를 누르면 이 화면에서 <b>방향키 + 스페이스</b>로도 해 볼 수 있어요. 소리는 화면을 한 번 누르면 켜져요. 이 안내판은 <b>H</b>로 접고, 명예의 전당은 <b>K</b>로 봐요. <b>L</b>은 불을 다 켠 것처럼 동굴 전체를 보여 줘요 (시험용). <b>G</b>를 켜고 동굴을 누르면 키보드 탐험가가 그 자리로 가요 (밧줄 동굴 · 1층에서는 탐험대 전체가). 1층은 보석을 캐며 내려가 모두 승강기에 타면 끝나요.</p>
+  <p id="hint">폰으로 QR을 찍고 들어오세요 (<b>최대 4명</b>). 사람마다 큰 화면을 나눠 자기 화면을 보여 줘요. <b>키보드로 참가</b>를 누르면 이 화면에서 <b>방향키 + 스페이스</b>로도 해 볼 수 있어요 (<b>E</b>는 밧줄: 눌렀다 떼면 묶기, 길게 누르면 풀기). 소리는 화면을 한 번 누르면 켜져요. 이 안내판은 <b>H</b>로 접고, 명예의 전당은 <b>K</b>로 봐요. <b>L</b>은 불을 다 켠 것처럼 동굴 전체를 보여 줘요 (시험용). <b>G</b>를 켜고 동굴을 누르면 키보드 탐험가가 그 자리로 가요 (밧줄 동굴에서는 탐험대 전체가). 1층은 흩어져 다니며 보석을 캐고, 밧줄 방에서는 입구 상자의 밧줄로 동료와 묶여(40초) 건너요. 모두 승강기에 타면 끝나요.</p>
 </div>
 <button id="sideBtn">안내판 펴기 (H)</button>
 <div class="panel" id="tune">
@@ -276,9 +276,17 @@ function onFrame(m) {
   if (frames.length && (m.T < frames[frames.length - 1].T || d - clockOff > 400)) { frames.length = 0; clockOff = d; } // 서버가 다시 켜졌거나 한참 멈췄다 옴
   clockOff = Math.min(clockOff + 0.02, d);
   const map = new Map(); for (const a of m.p) map.set(a[0], a);
-  frames.push({ T: m.T, p: map, r: m.r, k: m.k, j: m.j, o: m.o, w: m.w, g: m.g, gp: m.gp, lg: m.lg, rk: m.rk, ph: m.ph, bag: m.bag, cart: m.cart, li: m.li }); if (frames.length > 90) frames.shift();
+  frames.push({ T: m.T, p: map, r: m.r, k: m.k, j: m.j, o: m.o, w: m.w, g: m.g, gp: m.gp, lg: m.lg, rk: m.rk, ph: m.ph, bag: m.bag, cart: m.cart, li: m.li, rt: m.rt, bx: m.bx, dr: m.dr, pl: m.pl }); if (frames.length > 90) frames.shift();
 }
 let ropesNow = null, wipedNow = false; // 지금 그릴 밧줄 · 모두 쓰러짐 (sample이 고름)
+// 5단계 밧줄 아이템: 줄마다 남은 시간(ropesNow와 같은 순서, -1이면 늘 묶인 줄) · 상자마다 남은 밧줄 · 열린 문(비트) · 문마다 밟힌 발판 수
+let ropeTNow = null, boxNow = null, doorNow = 0, plateNow = null;
+const doorOpenAt = []; // 문 번호 → 열린 시각 (쇠창살이 올라가는 모습)
+function setDoors(mask, t) {
+  if (mask === doorNow || !cave) return;
+  for (let i = 0; i < cave.doors.length; i++) { const open = !!(mask & (1 << i)); if (open !== !!(doorNow & (1 << i))) { S.setDoor(cave, i, open); doorOpenAt[i] = open ? t : -1; } }
+  doorNow = mask;
+}
 function sample(now) {
   if (!frames.length) return null;
   const Tr = (now - clockOff) / 1000 - DELAY;
@@ -296,6 +304,7 @@ function sample(now) {
     out.push({ id, x, y, vx: n[3], vy: n[4], fl: n[5], stun: n[6], rev: n[7], strain: n[8] || 0, o2: n[9] || 0 });
   }
   const N = k > 0.5 ? B : A; ropesNow = N.r; jarsNow = N.j || 0; wipedNow = !!N.w;
+  ropeTNow = N.rt || null; boxNow = N.bx || null; plateNow = N.pl || null; setDoors(N.dr | 0, now / 1000);
   // 4단계: 보석 · 흘린 보석 · 낙석(높이는 사이를 메움) · 승강기
   gemsNow = N.g || []; gpNow = new Map(); if (N.gp) for (const e of N.gp) gpNow.set(e[0], e);
   looseNow = N.lg || []; phaseNow = N.ph || 0; bagNow = N.bag || 0; cartNow = N.cart || 0; liftNow = N.li || [0, 0, 0, 0];
@@ -421,8 +430,8 @@ function connect() {
     if (m.t === 'hall') { hallData = m; return paintHall(); }
     if (m.t === 'cave') {
       cave = S.parseCave(m.cave); tuneRange = m.tuneRange; tuneDef = m.tuneDef; caveList = m.caves; caveName = m.cave.name || '';
-      $('stage').textContent = `4단계 · ${caveName}`;
-      frames.length = 0; actors.clear(); parts.length = 0; ropesNow = null; floats.length = 0; looseFx.clear(); rockSeen.clear();
+      $('stage').textContent = `5단계 · ${caveName}`;
+      frames.length = 0; actors.clear(); parts.length = 0; ropesNow = null; ropeTNow = null; boxNow = null; plateNow = null; doorNow = 0; doorOpenAt.length = 0; floats.length = 0; looseFx.clear(); rockSeen.clear();
       art = createCaveArt(cave, S, artQ()); buildTune(); paintTune(); paintCaves();
       cams.clear(); miniMap = null; lightSetup(); liftSetup();
       $('wipe').querySelector('span').textContent = cave.lift ? '이 층은 실패예요. 곧 결과가 나와요' : '곧 모두 처음 자리로 돌아가요';
@@ -471,6 +480,10 @@ addEventListener('keydown', (e) => {
   if (!kb || kb.ws.readyState !== 1) return;
   if (k === ' ') { e.preventDefault(); if (!e.repeat) kb.ws.send(JSON.stringify({ t: 'j' })); return; }
   if (k === 'r' && !e.repeat) { kb.ws.send(JSON.stringify({ t: 're' })); return; }
+  if (k === 'e') { // 밧줄 (폰의 도구 버튼): 눌렀다 떼면 묶기, 0.6초 누르고 있으면 풀기
+    if (!e.repeat) { keys.e = true; kb.eLong = false; clearTimeout(kb.eT); kb.eT = setTimeout(() => { if (kb && keys.e && kb.ws.readyState === 1) { kb.eLong = true; kb.ws.send(JSON.stringify({ t: 'untie' })); } }, 600); }
+    return;
+  }
   keys[k] = true; kbStick();
   if (k.startsWith('Arrow')) e.preventDefault();
 });
@@ -480,7 +493,11 @@ cv.addEventListener('pointerdown', (e) => {
   const px = e.clientX * DPR, py = e.clientY * DPR, v = views.find((q) => px >= q.rect.x && px < q.rect.x + q.rect.w && py >= q.rect.y && py < q.rect.y + q.rect.h);
   if (v) send({ t: 'place', id: kb.id, x: v.x + (px - v.rect.x) / v.s, y: v.y + (py - v.rect.y) / v.s + 0.45 });
 });
-addEventListener('keyup', (e) => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; keys[k] = false; kbStick(); });
+addEventListener('keyup', (e) => {
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (k === 'e' && keys.e && kb && !kb.eLong && kb.ws.readyState === 1) kb.ws.send(JSON.stringify({ t: 'tool' }));
+  keys[k] = false; kbStick();
+});
 addEventListener('blur', () => { for (const k of Object.keys(keys)) keys[k] = false; kbStick(); });
 
 // ---------- 일어난 일: 먼지 · 별 · 소리 ----------
@@ -490,6 +507,8 @@ function puff(x, y, n, spread, up, col) {
 function sparks(x, y, n, col, pow) {
   for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = (0.5 + Math.random()) * (pow || 3); parts.push({ k: 'star', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1.5, g: 7, life: 0, max: 0.5 + Math.random() * 0.5, r0: 0.06 + Math.random() * 0.05, col: col || '#ffe066', rot: Math.random() * 6 }); }
 }
+const noHumans = () => !state || !state.players.some((q) => !q.bot);
+const told = (...ids) => noHumans() || ids.some((id) => { const q = people.get(id); return q && !q.bot; }); // 사람이 낀 일 (사람이 없으면 봇 일도)
 function onEvents(list) {
   for (const e of list) {
     const a = actors.get(e.id), p = people.get(e.id);
@@ -531,7 +550,33 @@ function onEvents(list) {
     else if (e.k === 'catch') { if (a) { puff(a.x, a.y - 0.45, 3, 1.2, 0.2); a.squash = -0.5; } sfx.creak(Math.min(1, e.v / 14)); if (e.v >= 9) feed(`${tag(e.id)} 떨어지다 줄에 걸림`); }
     else if (e.k === 'slip') { sfx.slip(); feed(`${tag(e.id)}가 끌려가요! 뒤에서 같이 잡아 주세요`); }
     else if (e.k === 'hold') { sfx.creak(0.3); }
-    else if (e.k === 'spawn') { if (a) a.fresh = true; }
+    else if (e.k === 'spawn') { if (a) a.fresh = true; if (e.near != null && told(e.id) && !noHumans()) feed(`${tag(e.id)} ${tag(e.near)} 곁에서 이어서 가요`); }
+    else if (e.k === 'rejoin') { feed(`${tag(e.id)} 혼자 갇혀서 ${tag(e.near)} 곁으로 옮겼어요 (기름 -${e.oil}초)`); }
+    // 5단계: 밧줄 아이템 · 둘이 누르는 문 (소리는 sfx.js EV 표에서). 봇끼리 한 일은 사람이 없을 때만 알림에 적음
+    else if (e.k === 'coil') {
+      const b = cave.boxes[e.box], T = performance.now() / 1000;
+      if (b) puff(b.x, b.y - 0.55, 5, 1.2, 0.5, '210,170,120');
+      if (a) floats.push({ x: a.x, y: a.y - 1.9, txt: '밧줄 +1', col: '#e8b877', t0: T });
+      if (told(e.id)) feed(`${tag(e.id)} 밧줄을 집었어요 · 방 안에서 동료 옆에서 묶어요`);
+    }
+    else if (e.k === 'tie') {
+      const b = actors.get(e.to), T = performance.now() / 1000;
+      if (a && b) { const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2 - 0.5; sparks(mx, my, 10, '#e8b877', 2.5); floats.push({ x: mx, y: my - 1.2, txt: `묶음 ${Math.round(e.t)}초`, col: '#e8b877', t0: T }); }
+      if (told(e.id, e.to)) feed(`${tag(e.id)} · ${tag(e.to)} 밧줄로 묶였어요 (${Math.round(e.t)}초)`);
+    }
+    else if (e.k === 'untie') {
+      if (e.why !== 'time' && e.why !== 'exit' && e.why !== 'self') continue; // 사망 · 처음 자리로 · 나감 · 다시 시작은 조용히
+      puff(e.x, e.y, 6, 1.5, 0.5, '210,170,120');
+      floats.push({ x: e.x, y: e.y - 0.8, txt: e.why === 'time' ? '시간 끝!' : '풀림', col: e.why === 'time' ? '#ff8a95' : '#e8b877', t0: performance.now() / 1000 });
+      if (told(e.a, e.b)) feed(`${tag(e.a)} · ${tag(e.b)} ${e.why === 'time' ? '밧줄 시간이 끝나 풀렸어요' : e.why === 'exit' ? '방을 나와서 밧줄이 풀렸어요 (상자로 돌아감)' : '밧줄을 풀었어요'}`);
+    }
+    else if (e.k === 'ropeWarn') { if (told(e.a, e.b)) feed(`${tag(e.a)} · ${tag(e.b)} 밧줄이 ${Math.round(S.P.ROPE_WARN)}초 남았어요!`); }
+    else if (e.k === 'coilBack') { if (e.why === 'out' && told(e.id) && !noHumans()) feed(`${tag(e.id)} 방을 나가서 밧줄이 상자로 돌아갔어요`); }
+    else if (e.k === 'plate') { const d = cave.doors[e.door]; if (d && e.n > 0 && e.n < e.need) floats.push({ x: (d.x0 + d.x1) / 2, y: d.y0 - 0.3, txt: `발판 ${e.n}/${e.need}`, col: '#ffd23a', t0: performance.now() / 1000 }); }
+    else if (e.k === 'door') {
+      shake = Math.max(shake, 0.18); puff(e.x, e.y - 1.5, 14, 3, 1, '170,170,190'); sparks(e.x, e.y - 2.6, 16, '#ffd23a', 4);
+      feed('발판을 같이 밟아서 문이 열렸어요! 안쪽 보물방으로');
+    }
     if (p && e.k === 'flag') p.best = p.best ? Math.min(p.best, e.t) : e.t;
   }
 }
@@ -609,6 +654,9 @@ function drawMini(rect, order) {
   for (const k of cave.airs) if (seenTile(Math.floor(k.x), Math.floor(k.y - 0.5))) { ctx.fillStyle = 'rgba(143,227,255,.8)'; ctx.fillRect(k.x - S.P.AIR_W / 2, k.y - S.P.AIR_H, S.P.AIR_W, S.P.AIR_H); }
   for (let i = 0; i < cave.gems.length; i++) { const gm = cave.gems[i]; if (gemTaken(i) || !seenNear(Math.floor(gm.x), Math.floor(gm.y))) continue; ctx.fillStyle = gm.big ? '#ffe46b' : GEM_PAL[i % 4][0]; const r = gm.big ? 0.55 : 0.35; ctx.beginPath(); ctx.moveTo(gm.x, gm.y - r); ctx.lineTo(gm.x + r, gm.y); ctx.lineTo(gm.x, gm.y + r); ctx.lineTo(gm.x - r, gm.y); ctx.fill(); }
   if (cave.lift) { const L = cave.lift; ctx.strokeStyle = '#5dff8a'; ctx.lineWidth = 0.3; ctx.strokeRect(L.x0, L.y - 2.5, L.x1 - L.x0, 2.5); } // 승강기 (안 가 봤어도 목표로 보여 줌)
+  for (let i = 0; i < cave.boxes.length; i++) { const b = cave.boxes[i]; if (!seenTile(Math.floor(b.x), Math.floor(b.y - 0.5))) continue; ctx.fillStyle = '#d9a35f'; ctx.fillRect(b.x - 0.45, b.y - 0.8, 0.9, 0.8); } // 밧줄 상자
+  for (let i = 0; i < cave.doors.length; i++) { const d = cave.doors[i]; if (doorNow & (1 << i) || !seenNear(d.x0, d.y0 + 1)) continue; ctx.fillStyle = '#9aa3c0'; ctx.fillRect(d.x0, d.y0, d.x1 - d.x0, d.y1 - d.y0); } // 닫힌 문
+  for (const pl of cave.plates) { if (!seenTile(Math.floor(pl.x), Math.floor(pl.y - 0.5))) continue; ctx.fillStyle = '#ffd23a'; ctx.fillRect(pl.x - 0.5, pl.y - 0.3, 1, 0.3); } // 발판
   if (ropesNow) for (const r of ropesNow) {
     const A = actors.get(r[0]), B = actors.get(r[1]); if (!A || !B) continue;
     ctx.strokeStyle = '#d9a35f'; ctx.lineWidth = 0.18; ctx.beginPath(); ctx.moveTo(A.x, A.y - 0.45); for (let i = 4; i + 1 < r.length; i += 2) ctx.lineTo(r[i], r[i + 1]); ctx.lineTo(B.x, B.y - 0.45); ctx.stroke();
@@ -756,14 +804,26 @@ function nameTag(a, p, view, tags, t) {
   }
 }
 // 화면 밖에 있는 사람: 가장자리에 화살표
-function edgeArrow(a, p, view) {
-  const x = (a.x - view.x) * view.s, y = (a.y - 0.45 - view.y) * view.s, m = 34 * DPR;
+// 5단계: 흩어져 다니니까 거리(m)를 같이 적고, 쓰러진 동료는 모든 칸에 크게 깜빡이며 '쓰러짐 · 거리 · 남은 초'를 보여 줌
+function edgeArrow(a, p, view, t) {
+  if (a.fl & 256) return; // 죽은 사람(유령)은 화살표 없음
+  const x = (a.x - view.x) * view.s, y = (a.y - 0.45 - view.y) * view.s, down = !!(a.fl & 4), m = (down ? 44 : 34) * DPR;
   if (x >= 0 && x <= view.w && y >= 0 && y <= view.h) return;
   const ex = Math.max(m, Math.min(view.w - m, x)), ey = Math.max(m, Math.min(view.h - m, y)), ang = Math.atan2(y - ey, x - ex);
-  ctx.save(); ctx.translate(ex, ey); ctx.rotate(ang);
-  ctx.fillStyle = p.color; ctx.strokeStyle = '#11121d'; ctx.lineWidth = 3 * DPR;
+  const me = actors.get(view.id), dist = me ? Math.round(Math.hypot(a.x - me.x, a.y - me.y)) : -1;
+  const pulse = down ? 1 + 0.18 * Math.max(0, Math.sin(t * 8)) : 1, sc = (down ? 1.35 : 1) * pulse;
+  ctx.save(); ctx.translate(ex, ey); ctx.rotate(ang); ctx.scale(sc, sc);
+  ctx.fillStyle = p.color; ctx.strokeStyle = down ? (Math.sin(t * 8) > 0 ? '#ff4d5e' : '#ffffff') : '#11121d'; ctx.lineWidth = (down ? 4 : 3) * DPR / sc;
   ctx.beginPath(); ctx.moveTo(18 * DPR, 0); ctx.lineTo(-8 * DPR, -13 * DPR); ctx.lineTo(-8 * DPR, 13 * DPR); ctx.closePath(); ctx.fill(); ctx.stroke();
   ctx.restore();
+  if (dist < 0 && !down) return;
+  const fs = Math.round((down ? 14 : 11) * DPR), txt = down ? `${p.name} ${a.rev > 0 ? '일으키는 중' : '쓰러짐 ' + Math.ceil(a.stun) + '초'}${dist >= 0 ? ' · ' + dist + 'm' : ''}` : `${dist}m`;
+  ctx.font = FONT(800, fs); const tw = ctx.measureText(txt).width, w = tw + fs * 0.9, h = fs * 1.5;
+  let lx = ex - Math.cos(ang) * (down ? 40 : 30) * DPR, ly = ey - Math.sin(ang) * (down ? 40 : 30) * DPR; // 화살표 안쪽
+  lx = Math.max(w / 2 + 4 * DPR, Math.min(view.w - w / 2 - 4 * DPR, lx)); ly = Math.max(h / 2 + 4 * DPR, Math.min(view.h - h / 2 - 4 * DPR, ly));
+  ctx.fillStyle = down ? 'rgba(70,10,14,.88)' : 'rgba(10,12,24,.66)'; ctx.beginPath(); ctx.roundRect(lx - w / 2, ly - h / 2, w, h, h / 2); ctx.fill();
+  if (down) { ctx.lineWidth = 2 * DPR; ctx.strokeStyle = a.rev > 0 ? '#bff6ff' : '#ff4d5e'; ctx.stroke(); }
+  ctx.fillStyle = down ? (a.rev > 0 ? '#bff6ff' : '#ffd0d5') : 'rgba(255,255,255,.85)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, lx, ly + fs * 0.05);
 }
 
 // 칸 위쪽 가운데: 내 이름 · 산소 · 깊이. 쓰러졌거나 죽었으면 칸 아래쪽에 크게 알림
@@ -826,12 +886,15 @@ function drawView(view, order, t, split) {
   drawDrips(view, t); drawGlints(view, t);
   for (const f of cave.flags) drawFlag(f, t);
   drawAirs(t); drawJars(t); drawLift(t); drawGems(t); drawLoose(t);
+  if (cave.doors.length) drawDoors(t);
+  if (cave.boxes.length) drawBoxes(t);
   drawRopes(t);
   for (const a of order) {
     const p = people.get(a.id) || { color: '#888888', name: '?' };
     ctx.save(); ctx.translate(a.x, a.y);
     ctx.fillStyle = 'rgba(0,0,0,.28)'; if (a.fl & 1) { ctx.beginPath(); ctx.ellipse(0, 0.01, 0.3, 0.06, 0, 0, 7); ctx.fill(); } // 발밑 그림자
     drawExplorer(ctx, { color: p.color, face: a.face, mode: a.mode, phase: a.phase, vx: a.vx, vy: a.vy, squash: a.squash, blink: a.blink, t: t + a.id * 1.7, away: !!(a.fl & 16), strain: a.strain, pull: a.pull });
+    if ((a.fl & 8192) && a.mode !== 'stun' && a.mode !== 'dead') ropeCoil(-a.face * 0.24, -0.4, 0.15, a.face * 0.5); // 밧줄을 들고 있음 (등에 멘 묶음)
     ctx.restore();
   }
   drawRocks(t);
@@ -844,9 +907,9 @@ function drawView(view, order, t, split) {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
   if (debug) { ctx.setTransform(s, 0, 0, s, r.x - view.x * s, r.y - view.y * s); ctx.lineJoin = 'round'; drawDebug(view); }
   ctx.setTransform(1, 0, 0, 1, r.x, r.y);
-  drawRockUi(view, t); drawGemUi(view, t); drawLiftUi(view, t);
+  drawRockUi(view, t); drawGemUi(view, t); drawLiftUi(view, t); drawRopeUi(view, t);
   const tags = []; // 이름표가 겹치면 위로 쌓음
-  for (const a of order) { const p = people.get(a.id); if (p) { nameTag(a, p, view, tags, t); if (a.id !== view.id) edgeArrow(a, p, view); } }
+  for (const a of order) { const p = people.get(a.id); if (p) { nameTag(a, p, view, tags, t); if (a.id !== view.id) edgeArrow(a, p, view, t); } }
   drawFloats(view, t);
   viewHud(view, t, split);
   ctx.restore(); ctx = wctx;
@@ -937,6 +1000,9 @@ function lightSetup() {
   for (const f of cave.flags) glowsStatic.push({ x: f.x + 0.3, y: f.y - 1.3, r: 1.7, a: 0.55 });                      // 깃발: 멀리서도 보이는 목표
   for (const c of art.crystals) glowsStatic.push({ x: c.x + c.nx * 0.2, y: c.y + c.ny * 0.2, r: 0.55 + c.big * 0.45, a: 0.3 }); // 수정: 스스로 조금 빛남
   airSetup(); // 산소 구역: 빛줄기가 멀리서도 보임
+  for (const b of cave.boxes) glowsStatic.push({ x: b.x, y: b.y - 0.55, r: 1.3, a: 0.4 });               // 밧줄 상자: 어두워도 찾을 수 있게
+  for (const d of cave.doors) glowsStatic.push({ x: (d.x0 + d.x1) / 2, y: d.y0 + 0.2, r: 1.1, a: 0.45 }); // 문 위 발판 등
+  for (const pl of cave.plates) glowsStatic.push({ x: pl.x, y: pl.y - 0.2, r: 0.9, a: 0.35 });             // 발판
 }
 const polyPath = (pts) => { const p = new Path2D(); p.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) p.lineTo(pts[i], pts[i + 1]); p.closePath(); return p; };
 // 장면마다 한 번: 등불마다 빛이 닿는 곳을 구함 (칸이 여럿이어도 같이 씀)
@@ -1072,6 +1138,70 @@ function drawJars(t) {
     ctx.fillStyle = '#ffd36b'; ctx.strokeStyle = '#11121d'; ctx.lineWidth = 0.02; // 기름 방울 표시
     ctx.beginPath(); ctx.moveTo(x, y - 0.24); ctx.quadraticCurveTo(x + 0.08, y - 0.13, x, y - 0.09); ctx.quadraticCurveTo(x - 0.08, y - 0.13, x, y - 0.24); ctx.fill(); ctx.stroke();
   }
+}
+
+// ---------- 밧줄 상자 · 둘이 누르는 문 (5단계) ----------
+// 밧줄 상자: 밧줄 방 입구의 나무 상자. 위에 남은 밧줄 묶음(최대 2)이 얹혀 있고, 다가가면 하나를 집음. 묶었던 밧줄이 풀리면 돌아옴
+function ropeCoil(x, y, r, k) { // 둘둘 만 밧줄 한 묶음 (m 단위). k: 기울기
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#2a1a10'; ctx.lineWidth = r * 0.62; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.62, k || 0, 0, 7); ctx.stroke();
+  ctx.strokeStyle = '#c99256'; ctx.lineWidth = r * 0.4; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.62, k || 0, 0, 7); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,226,170,.55)'; ctx.lineWidth = r * 0.12; ctx.beginPath(); ctx.ellipse(x, y, r * 1.05, r * 0.66, k || 0, Math.PI * 1.05, Math.PI * 1.7); ctx.stroke();
+  ctx.strokeStyle = 'rgba(90,50,22,.7)'; ctx.lineWidth = r * 0.1; ctx.setLineDash([r * 0.22, r * 0.22]); ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.62, k || 0, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+}
+function drawBoxes(t) {
+  for (let i = 0; i < cave.boxes.length; i++) {
+    const b = cave.boxes[i], x = b.x, y = b.y, n = boxNow ? boxNow[i] : S.P.BOX_N, W = 0.86, H = 0.5;
+    ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(x, y, W * 0.58, 0.06, 0, 0, 7); ctx.fill();
+    const wood = ctx.createLinearGradient(0, y - H, 0, y); wood.addColorStop(0, '#9a6a3c'); wood.addColorStop(1, '#6b4426');
+    ctx.fillStyle = wood; ctx.strokeStyle = '#11121d'; ctx.lineWidth = 0.035;
+    ctx.beginPath(); ctx.roundRect(x - W / 2, y - H, W, H, 0.04); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(40,24,12,.7)'; ctx.lineWidth = 0.02; // 널빤지 틈
+    for (const yy of [y - H * 0.66, y - H * 0.33]) { ctx.beginPath(); ctx.moveTo(x - W / 2 + 0.03, yy); ctx.lineTo(x + W / 2 - 0.03, yy); ctx.stroke(); }
+    ctx.strokeStyle = '#4e321c'; ctx.lineWidth = 0.06; ctx.beginPath(); ctx.moveTo(x - W / 2 + 0.06, y - 0.05); ctx.lineTo(x + W / 2 - 0.06, y - H + 0.05); ctx.stroke(); // 엇댄 나무
+    ctx.fillStyle = '#b8bfd2'; for (const dx of [-1, 1]) for (const dy of [0.08, H - 0.08]) { ctx.beginPath(); ctx.arc(x + dx * (W / 2 - 0.07), y - dy, 0.025, 0, 7); ctx.fill(); } // 못
+    for (let k = 0; k < n; k++) ropeCoil(x + (n === 1 ? 0 : k ? 0.19 : -0.19), y - H - 0.09, 0.17, k ? 0.12 : -0.12); // 남은 밧줄
+    if (n === 0) { ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fillRect(x - W / 2 + 0.08, y - H - 0.02, W - 0.16, 0.03); }
+  }
+}
+// 문: 쇠창살. 발판을 모두 같이 밟으면 천장으로 올라가 열림 (그 층 동안). 문 위쪽 등이 발판 수만큼 켜짐
+function plateOn(pl) { for (const a of actors.values()) if (!(a.fl & 256) && (a.fl & 1) && Math.abs(a.y - pl.y) < 0.08 && Math.abs(a.x - pl.x) < 0.65) return true; return false; }
+function drawDoors(t) {
+  for (let i = 0; i < cave.doors.length; i++) {
+    const d = cave.doors[i], open = !!(doorNow & (1 << i)), H = d.y1 - d.y0;
+    const k = open ? (doorOpenAt[i] >= 0 ? Math.min(1, (t - doorOpenAt[i]) / 0.9) : 1) : 0, lift = H * (1 - Math.pow(1 - k, 3)); // 올라간 만큼
+    ctx.fillStyle = '#2b2f40'; ctx.strokeStyle = '#11121d'; ctx.lineWidth = 0.03; // 위 쇠틀
+    ctx.beginPath(); ctx.rect(d.x0 - 0.08, d.y0, d.x1 - d.x0 + 0.16, 0.14); ctx.fill(); ctx.stroke();
+    if (k < 1) {
+      ctx.save(); ctx.beginPath(); ctx.rect(d.x0 - 0.2, d.y0 + 0.14, d.x1 - d.x0 + 0.4, H); ctx.clip(); ctx.translate(0, -lift);
+      const n = Math.max(3, Math.round((d.x1 - d.x0) / 0.24));
+      for (let j = 0; j <= n; j++) { const x = d.x0 + 0.06 + (d.x1 - d.x0 - 0.12) * j / n; capsuleBar(x, d.y0 + 0.1, x, d.y1 - 0.02, 0.07); }
+      for (const yy of [d.y0 + 0.55, d.y1 - 0.55]) { ctx.fillStyle = '#5a6178'; ctx.strokeStyle = '#11121d'; ctx.lineWidth = 0.025; ctx.beginPath(); ctx.rect(d.x0 + 0.02, yy - 0.05, d.x1 - d.x0 - 0.04, 0.1); ctx.fill(); ctx.stroke(); }
+      for (let j = 0; j <= n; j++) { const x = d.x0 + 0.06 + (d.x1 - d.x0 - 0.12) * j / n; ctx.fillStyle = '#8b93ab'; ctx.beginPath(); ctx.moveTo(x - 0.05, d.y1 - 0.02); ctx.lineTo(x, d.y1 + 0.06); ctx.lineTo(x + 0.05, d.y1 - 0.02); ctx.fill(); } // 창살 끝
+      ctx.restore();
+    }
+    // 발판 등: 밟힌 만큼 노랗게, 열리면 모두 초록
+    const need = d.plates.length, got = open ? need : plateNow ? plateNow[i] || 0 : 0, cx = (d.x0 + d.x1) / 2;
+    for (let j = 0; j < need; j++) {
+      const x = cx + (j - (need - 1) / 2) * 0.24, y = d.y0 + 0.07, on = j < got;
+      ctx.fillStyle = open ? '#5dff8a' : on ? '#ffd23a' : '#4a4f63'; ctx.strokeStyle = '#11121d'; ctx.lineWidth = 0.02;
+      ctx.beginPath(); ctx.arc(x, y, 0.075, 0, 7); ctx.fill(); ctx.stroke();
+      if (on || open) { ctx.fillStyle = open ? 'rgba(93,255,138,.25)' : 'rgba(255,210,58,.3)'; ctx.beginPath(); ctx.arc(x, y, 0.2, 0, 7); ctx.fill(); }
+    }
+  }
+  for (const pl of cave.plates) { // 발판: 바닥에 박힌 돌판. 밟으면 눌려 빛남
+    const d = cave.doors[pl.door], open = d && !!(doorNow & (1 << pl.door)), on = !open && plateOn(pl), x = pl.x, y = pl.y + (on ? 0.03 : 0);
+    ctx.fillStyle = open ? 'rgba(93,255,138,.22)' : on ? 'rgba(255,210,58,.35)' : `rgba(255,210,58,${0.08 + 0.06 * Math.sin(t * 2.4)})`;
+    ctx.beginPath(); ctx.ellipse(x, pl.y - 0.05, 0.7, 0.22, 0, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = '#585d70'; ctx.strokeStyle = '#11121d'; ctx.lineWidth = 0.03; ctx.beginPath(); ctx.roundRect(x - 0.48, y - 0.1, 0.96, 0.1, 0.03); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = open ? '#5dff8a' : on ? '#ffd23a' : '#8a8063'; ctx.beginPath(); ctx.roundRect(x - 0.3, y - 0.075, 0.6, 0.04, 0.02); ctx.fill(); // 가운데 줄
+  }
+}
+function capsuleBar(x0, y0, x1, y1, w) {
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#11121d'; ctx.lineWidth = w + 0.04; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.strokeStyle = '#6d7590'; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.strokeStyle = 'rgba(220,228,255,.35)'; ctx.lineWidth = w * 0.3; ctx.beginPath(); ctx.moveTo(x0 - w * 0.2, y0); ctx.lineTo(x1 - w * 0.2, y1); ctx.stroke();
 }
 
 // ---------- 보석 · 낙석 · 승강기 · 결과 (4단계) ----------
@@ -1386,11 +1516,15 @@ function drawCart(t) {
 // ---------- 밧줄 ----------
 // 줄 하나 = 앞사람 허리 → 걸린 모서리들 → 뒷사람 허리. 남는 길이만큼 아래로 처지고, 무게가 걸리면 밝아지며 살짝 떨림
 const waistY = (a) => a.y - (a.mode === 'stun' ? 0.22 : 0.45);
+const ropeMarks = []; // 밧줄 아이템: 줄 가운데 자리와 남은 시간 (어둠 위 판에 시계를 그림)
 function drawRopes(t) {
+  ropeMarks.length = 0;
   if (!ropesNow) return;
   for (const a of actors.values()) a.pull = 0;
-  for (const r of ropesNow) {
-    const A = actors.get(r[0]), B = actors.get(r[1]); if (!A || !B) continue;
+  for (let ri = 0; ri < ropesNow.length; ri++) {
+    const r = ropesNow[ri], A = actors.get(r[0]), B = actors.get(r[1]); if (!A || !B) continue;
+    const left = ropeTNow && ropeTNow[ri] != null ? ropeTNow[ri] : -1, warn = left >= 0 && left <= S.P.ROPE_WARN;
+    const flash = warn && Math.sin(t * (left < 4 ? 22 : 12)) > 0; // 10초 아래: 줄이 빨갛게 깜빡 (끝날수록 빠르게)
     const pts = [{ x: A.x, y: waistY(A) }]; for (let i = 4; i + 1 < r.length; i += 2) pts.push({ x: r[i], y: r[i + 1] }); pts.push({ x: B.x, y: waistY(B) });
     const seg = []; let L = 0; for (let i = 0; i + 1 < pts.length; i++) { const d = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y); seg.push(d); L += d; }
     const slack = r[2], heavy = r[3];
@@ -1407,9 +1541,31 @@ function drawRopes(t) {
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     ctx.strokeStyle = 'rgba(0,0,0,.3)'; ctx.lineWidth = 0.13; ctx.save(); ctx.translate(0.03, 0.05); ctx.stroke(path); ctx.restore(); // 그림자
     ctx.strokeStyle = '#2a1a10'; ctx.lineWidth = 0.11; ctx.stroke(path);
-    ctx.strokeStyle = heavy ? '#ecc27f' : '#bf8a4c'; ctx.lineWidth = 0.065; ctx.stroke(path);
+    ctx.strokeStyle = flash ? '#ff5e57' : heavy ? '#ecc27f' : '#bf8a4c'; ctx.lineWidth = 0.065; ctx.stroke(path);
     ctx.setLineDash([0.08, 0.08]); ctx.lineDashOffset = -(A.x + B.x) * 0.5; ctx.strokeStyle = 'rgba(90,50,22,.6)'; ctx.lineWidth = 0.034; ctx.stroke(path); ctx.setLineDash([]); // 꼰 무늬
     for (const p of [pts[0], pts[pts.length - 1]]) { ctx.fillStyle = '#5a3a22'; ctx.beginPath(); ctx.arc(p.x, p.y, 0.06, 0, 7); ctx.fill(); } // 허리 매듭
+    if (left >= 0) { // 줄 길이의 가운데
+      let h = L / 2, mx = pts[0].x, my = pts[0].y;
+      for (let i = 0; i < seg.length; i++) { if (h <= seg[i] || i === seg.length - 1) { const u = seg[i] > 0 ? Math.min(1, h / seg[i]) : 0; mx = pts[i].x + (pts[i + 1].x - pts[i].x) * u; my = pts[i].y + (pts[i + 1].y - pts[i].y) * u; break; } h -= seg[i]; }
+      ropeMarks.push({ x: mx, y: my, left, warn });
+    }
+  }
+}
+// 밧줄 남은 시간: 줄 가운데 위에 작은 시계 (줄어드는 고리 + 초). 10초 아래면 빨갛게 깜빡
+function drawRopeUi(view, t) {
+  if (!ropeMarks.length) return;
+  const fs = Math.max(11 * DPR, Math.min(17 * DPR, view.s * 0.22)), R = fs * 0.62, full = S.P.ROPE_TIME || 40;
+  for (const m of ropeMarks) {
+    const x = (m.x - view.x) * view.s, y = (m.y - view.y) * view.s - fs * 1.3;
+    if (x < -40 * DPR || y < -40 * DPR || x > view.rect.w + 40 * DPR || y > view.rect.h + 40 * DPR) continue;
+    const txt = Math.ceil(m.left) + '초'; ctx.font = FONT(900, fs); const tw = ctx.measureText(txt).width, w = R * 2 + fs * 0.45 + tw + fs * 0.6, h = fs * 1.55;
+    const blink = m.warn && Math.sin(t * (m.left < 4 ? 22 : 12)) > 0, col = m.warn ? (blink ? '#ffffff' : '#ff5e57') : '#e8b877';
+    ctx.fillStyle = m.warn ? 'rgba(70,10,14,.88)' : 'rgba(12,14,28,.8)'; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2); ctx.fill();
+    ctx.lineWidth = Math.max(1.5, fs * 0.12); ctx.strokeStyle = m.warn ? '#ff5e57' : 'rgba(232,184,119,.7)'; ctx.stroke();
+    const cx = x - w / 2 + fs * 0.3 + R;
+    ctx.strokeStyle = 'rgba(255,255,255,.16)'; ctx.lineWidth = R * 0.42; ctx.beginPath(); ctx.arc(cx, y, R * 0.72, 0, 7); ctx.stroke();
+    ctx.strokeStyle = col; ctx.beginPath(); ctx.arc(cx, y, R * 0.72, -Math.PI / 2, -Math.PI / 2 + 6.283 * Math.max(0, Math.min(1, m.left / full))); ctx.stroke();
+    ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, cx + R + fs * 0.3, y + fs * 0.05);
   }
 }
 // 판정이 어떻게 생겼는지 (G 키): 칸, 몸 상자

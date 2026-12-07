@@ -34,23 +34,25 @@ const ROPE_ROUTE = [
   ['walk', 27.5], ['climb', 6], ['walk', 30.6], ['hop', 1, 5], ['walk', 33.5], ['walk', 43.5], ['climb', 13], ['walk', 23.5],
 ];
 
-// 1층 수정 동굴(floor1.js): 다섯 구간을 지그재그로 내려가며 보석을 모두 캐고 승강기까지.
-//   ['mine']  손이 닿는 보석을 다 캘 때까지 기다림 (큰 보석은 뒤따라온 동료와 같이. 혼자면 8초 뒤 포기)
+// 1층 수정 동굴(floor1.js, 5단계에서 다시 그림): 보석을 캐며 내려가다 밧줄 방에서 짝을 지어 건너고, 둘이 누르는 문을 열고, 승강기까지.
+//   ['mine']           손이 닿는 보석을 다 캘 때까지 기다림 (큰 보석은 동료와 같이. 혼자면 8초 뒤 포기)
+//   ['room', 방 번호]  밧줄 방 (아래 '밧줄 방' 설명). 구덩이 보물은 옆에 봇이 없으면 건너뜀
+//   ['door', 문, n]    둘이 누르는 문의 발판에 섬. 같이 밟아 줄 동료가 없으면 뒤의 n개 동작(문 안의 보석)을 건너뜀
 const FLOOR1_ROUTE = [
-  // 1구간: 입구 → 오른쪽 (움푹한 곳 · 턱 위 · 구덩이 바닥 보석)
-  ['walk', 1.6], ['mine'], ['walk', 10.4], ['mine'], ['walk', 20.3], ['mine'],
-  ['walk', 24.9], ['mine'], ['walk', 27.1], ['climb', 6], ['walk', 37.5], ['climb', 17],
-  // 2구간: ← (낮은 굴, 5m 구덩이 밑 큰 보석)
-  ['walk', 36.6], ['mine'], ['walk', 26.5], ['mine'], ['walk', 18.5], ['mine'],
-  ['walk', 12.5], ['climb', 22], ['walk', 10.6], ['mine'], ['walk', 12.4], ['climb', 17], ['walk', 3.5], ['walk', 2.5], ['climb', 27],
-  // 3구간: → (발판 다리 밑 큰 보석)
-  ['walk', 7.5], ['mine'], ['walk', 20.5], ['mine'], ['walk', 28.5], ['climb', 28], ['walk', 26.6], ['mine'], ['walk', 24.4], ['mine'], ['walk', 22.6], ['mine'],
-  ['walk', 28.3], ['climb', 26], ['walk', 33.5], ['mine'], ['walk', 37.5], ['climb', 37],
-  // 4구간: ← (언덕 위 보석, 2m 턱 위 큰 보석)
-  ['walk', 27.5], ['climb', 34], ['walk', 30.0], ['mine'], ['walk', 27.5], ['climb', 37], ['walk', 19.5], ['mine'],
-  ['walk', 16.5], ['climb', 35], ['walk', 14.0], ['mine'], ['walk', 9.5], ['walk', 2.5], ['climb', 47],
-  // 5구간: → 승강기
-  ['walk', 7.6], ['mine'], ['walk', 21.5], ['mine'], ['walk', 37.0],
+  // 1구간 (바닥 8): 턱 넘어 다락(사다리) 보석 · 항아리 → 밧줄 상자 옆 큰 보석 → 밧줄 방 1 (내려가기)
+  ['walk', 8.2], ['mine'], ['walk', 12.5], ['mine'], ['walk', 14.5], ['climb', 4], ['walk', 17.5], ['mine'], ['walk', 19.5], ['mine'], ['walk', 21.5],
+  ['walk', 14.5], ['climb', 8], ['walk', 25.5], ['mine'], ['room', 0],
+  // 2구간 (바닥 14): 산소 구역 → 구덩이 보물 (짝이 있으면) → 구덩이를 뛰어 건너 왼쪽 → 사다리
+  ['walk', 24.5], ['walk', 22.5], ['mine'], ['walk', 18.5], ['room', 1], ['walk', 8.5], ['mine'], ['walk', 3.5], ['climb', 24],
+  // 3구간 (바닥 24): 보석 → 밧줄 방 2 (틈 건너기) → 건너편 (바닥 27) 산소 구역 → 둘이 누르는 문 → 보물방 → 사다리
+  ['walk', 6.5], ['mine'], ['walk', 10.5], ['mine'], ['room', 2],
+  ['walk', 25.5], ['door', 0, 6], ['walk', 34.5], ['mine'], ['walk', 36.5], ['mine'], ['walk', 38.2], ['mine'], ['walk', 30.5], ['climb', 38],
+  // 4구간 (바닥 38): 오른쪽 막다른 곳 보석 · 항아리 → 2m 턱(사다리) 위 보석 → 낮은 굴 → 밧줄 방 3 (내려가기, 왼쪽으로)
+  ['walk', 34.5], ['walk', 36.5], ['mine'], ['walk', 38.2], ['mine'], ['walk', 23.5], ['climb', 36], ['walk', 20.5], ['mine'],
+  ['walk', 12.5], ['mine'], ['room', 3],
+  // 5구간 (바닥 44) · 6구간 (바닥 48, 사다리 밑 막다른 굴) → 승강기
+  ['walk', 11.5], ['mine'], ['walk', 15.5], ['climb', 48], ['walk', 8.5], ['mine'], ['walk', 5.5], ['mine'], ['walk', 18.5], ['walk', 15.5], ['climb', 44],
+  ['walk', 19.5], ['mine'], ['walk', 24.5], ['mine'], ['walk', 33.0],
 ];
 
 const OP_LIMIT = 12; // 동작 하나가 이만큼 걸리면 막힌 것으로 봄
@@ -58,7 +60,7 @@ const OP_LIMIT = 12; // 동작 하나가 이만큼 걸리면 막힌 것으로 �
 function createPilot(route, opts) {
   return { route: route || TEST_ROUTE, i: 0, t: 0, phase: 0, done: false, failed: null, loop: !!(opts && opts.loop), rest: 0, runs: 0 };
 }
-function next(b) { b.i++; b.t = 0; b.phase = 0; if (b.i >= b.route.length) b.done = true; }
+function next(b) { b.i++; b.t = 0; b.phase = 0; b.rm = null; b.dm = null; if (b.p) b.p.want = -1; if (b.i >= b.route.length) b.done = true; }
 function fail(b, p, why) { b.failed = `${b.i + 1}번째 동작 ${JSON.stringify(b.route[b.i])}에서 ${why} (x ${p.x.toFixed(2)}, y ${p.y.toFixed(2)})`; }
 
 // 한 번 계산할 때마다 부름. 스틱을 정하고 필요하면 점프를 누름
@@ -77,6 +79,11 @@ function drive(w, p, b, h) {
     S.setInput(p, tx != null && Math.abs(tx - p.x) > 0.3 ? toward(tx - p.x) : 0, 0); return;
   }
   const op = b.route[b.i];
+  p.isBot = true; b.p = p;
+  // (밧줄 아이템) 지나가다 누가 묶었는데 그 사람이 매달렸거나 떨어지는 중이면 버텨 줌
+  if (op[0] !== 'room' && holdFor(p)) { S.setInput(p, 0, 0); return; }
+  if (op[0] === 'room') return roomStep(w, p, b, h);
+  if (op[0] === 'door') return doorStep(w, p, b, h);
   // 걷거나 기다리는 중이면: 떨어지는 돌을 피하고, 가까이 쓰러진 동료가 있으면 가서 일으켜 줌 (그 시간은 세지 않음)
   if (p.ground && (op[0] === 'walk' || op[0] === 'mine' || op[0] === 'wait')) {
     const esc = dodge(w, p); if (esc) { S.setInput(p, esc, 0); return; }
@@ -160,6 +167,202 @@ function drive(w, p, b, h) {
   S.setInput(p, ix, iy);
 }
 
+// ---------- 밧줄 방 · 둘이 누르는 문 (5단계) ----------
+// 밧줄 방: 위에서 둘이 짝을 지어 묶고, 끝에 더 가까운 사람이 먼저 내려감 (먼저 온 봇은 버티는 자리, 다음 사람은 끝 바로 앞에 섬).
+//   먼저 내려간 사람이 아래 바닥(선반 · 건너편)에 서서 받쳐 주면, 위에 남은 사람은 그 사람과 묶여 멀리 뛰어내리고 줄을 타고 올라섬.
+//   다 건넌 봇 하나는 뒤에 올 동료(그 방 위 높이에 아직 있는 사람)가 있으면 아래 바닥에서 기다렸다가 받쳐 줌. 사람과 짝이어도 같은 규칙.
+//   묶인 채 건너는 짝이 있으면 다른 사람은 끝에서 5.6m 뒤(묶이는 거리 밖)에서 기다림
+// 구덩이 보물: 옆에 다른 봇이 있으면 끝에 가까운 쪽이 내려가 보석을 캐고 줄을 타고 올라옴. 짝이 없으면 건너뜀
+// 둘이 누르는 문: 비어 있는 발판에 가서 섬. 같이 밟아 줄 동료가 없으면 문 안의 보석은 건너뜀
+const able = (q) => !q.dead && !(q.stun > 0) && !q.away;
+const partnerOf = (p) => (p.rp ? p.rp.a : p.rn ? p.rn.b : null);
+const isTied = (p) => !!(p.rp || p.rn);
+function roomInfo(w, i) { const r = w.cave.rooms && w.cave.rooms[i]; return r && r.bot ? Object.assign({ i, kind: r.kind, x0: r.x0, x1: r.x1, y0: r.y0, y1: r.y1 }, r.bot) : null; }
+const inRect = (R, q) => q.x >= R.x0 && q.x <= R.x1 && q.y - 0.45 >= R.y0 && q.y - 0.45 <= R.y1;
+const onTop = (R, q) => q.ground && Math.abs(q.y - R.top) < 0.05 && inRect(R, q) && (q.x - R.edge) * R.dir < 0.35;
+const onLow = (R, q) => q.ground && Math.abs(q.y - R.low) < 0.05 && inRect(R, q);
+const airborne = (q) => !q.ground && !q.climb;
+// 아직 이 방을 안 건넌 동료가 있음 (그 방 위 바닥 높이 이상에 있는 사람)
+const behind = (w, R, me) => w.players.some((q) => q !== me && !q.dead && !q.away && q.y <= R.top + 0.5);
+// 지나가다 묶인 봇: 묶인 동료가 매달렸거나 공중에 있으면 버텨 줌
+function holdFor(p) { const m = partnerOf(p); return !!m && (p.ground || p.climb) && (m.hang || (airborne(m) && m.y > p.y - 0.5)); }
+// 봇끼리 나눠 맡은 자리 (버티는 자리 · 뛰어내리는 차례 · 발판). 나간 사람이 맡았던 것은 지움
+function claimsOf(w) {
+  const cl = w.botClaims || (w.botClaims = new Map());
+  for (const [k, id] of cl) if (!w.players.some((q) => q.id === id)) cl.delete(k);
+  return cl;
+}
+function roomStep(w, p, b, h) {
+  const R = roomInfo(w, b.route[b.i][1]);
+  claimsOf(w);
+  if (!R) { b.rm = null; return next(b); }
+  const s = b.rm || (b.rm = { st: 'enter', t: 0, wait: 0 });
+  const c = w.cave, d = R.dir, mate = partnerOf(p);
+  const anchorX = R.edge - d * 0.6, goX = R.edge - d * 0.25, queueX = Math.max(R.x0 + 0.6, Math.min(R.x1 - 0.6, R.edge - d * 6));
+  const bi = c.boxes ? c.boxes.findIndex((x) => x.room === R.i) : -1, box = bi >= 0 ? c.boxes[bi] : null;
+  const boxLeft = box && w.boxes ? S.P.BOX_N - w.boxes[bi].out : 0;
+  const go = (st) => { s.st = st; s.t = 0; };
+  const stand = () => S.setInput(p, 0, 0);
+  const walk = (x, k) => { const dx = x - p.x; S.setInput(p, Math.abs(dx) < 0.12 ? 0 : Math.sign(dx) * (Math.abs(dx) < 0.6 ? 0.4 : (k || 1)), 0); return Math.abs(dx) < 0.15; };
+  const leave = () => { b.rm = null; if (isTied(p)) S.untieAll(w, p, 'self'); const cl = w.botClaims; if (cl && cl.get('room' + R.i) === p.id) cl.delete('room' + R.i); next(b); };
+  s.t += h;
+  if (p.stun > 0 || p.dead) { stand(); return; }
+  // 줄에 안 묶였고 땅에 섰으면: 떨어지는 돌 피하기, 가까이 쓰러진 동료 일으키기
+  if (p.ground && !mate) {
+    const esc = dodge(w, p); if (esc) { S.setInput(p, esc, 0); return; }
+    const tx = rescueX(w, p); if (tx != null) { S.setInput(p, toward(tx - p.x), 0); return; }
+  }
+  const pit = R.kind === 'pit';
+  // 묶인 채 건너는 중인 짝 (나 말고): 그 방 안에서 묶인 사람이 위에 있거나 공중에 있음
+  const crossing = w.players.some((q) => q !== p && q !== mate && isTied(q) && inRect(R, q) && !(onLow(R, q) && onLow(R, partnerOf(q))));
+  const catcher = () => w.players.find((q) => q !== p && able(q) && onLow(R, q) && !(isTied(q) && partnerOf(q) !== p && !onLow(R, partnerOf(q))));
+  switch (s.st) {
+    case 'enter': { // 상자에서 밧줄을 집고, 받쳐 줄 사람이 아래에 있으면 뛰어내릴 준비, 아니면 짝 짓기
+      if (mate) return go('paired');
+      if (p.coil < 0 && boxLeft > 0 && !onLow(R, p) && Math.abs(box.y - p.y) < 0.5) { walk(box.x); return; }
+      if (!pit && catcher() && !crossing) return go('jump');
+      if (crossing) { walk(queueX); return; }
+      // 첫 짝: 버티는 자리가 비었으면 거기, 누가 섰으면 끝 바로 앞
+      const claims = w.botClaims || (w.botClaims = new Map()), key = 'room' + R.i;
+      const owner = claims.get(key), ownerP = owner != null && w.players.find((q) => q.id === owner);
+      if (owner != null && (!ownerP || !able(ownerP) || ownerP.y > R.top + 0.5 || (ownerP.want !== R.i && !isTied(ownerP)))) claims.delete(key); // (버티는 자리를 맡은 봇이 떠났거나 쓰러짐)
+      const taken = (claims.has(key) && claims.get(key) !== p.id) || w.players.some((q) => q !== p && !q.isBot && able(q) && onTop(R, q) && Math.abs(q.x - anchorX) < 0.45);
+      if (!taken) claims.set(key, p.id);
+      const spot = taken ? goX : anchorX;
+      if (!walk(spot, 0.8)) return;
+      s.wait += h;
+      p.want = R.i; // (다른 봇이 짝으로 고를 수 있게: 이 방을 건너려고 기다리는 중)
+      const cand = w.players.find((q) => q !== p && able(q) && onTop(R, q) && !isTied(q) && Math.abs(q.x - p.x) < 2.6 && (q.isBot ? q.want === R.i : !pit));
+      if (cand && p.coil >= 0 && (cand.coil < 0 || w.players.indexOf(p) < w.players.indexOf(cand))) S.useRope(w, p);
+      if (pit && !cand && s.wait > 4) { b.rm = null; return next(b); } // 구덩이 보물: 짝이 없으면 건너뜀
+      // 같이 건널 동료가 올 수 없음 (모두 이 방보다 아래로 내려갔거나 나감. 내려간 길은 되돌아올 수 없음): 막힘 → 서버가 동료 곁으로 옮김
+      s.lone = w.players.some((q) => q !== p && able(q) && (inRect(R, q) || q.y <= R.top + 0.5)) ? 0 : (s.lone || 0) + h;
+      if (s.lone > 6) { b.rm = null; return fail(b, p, '같이 건널 동료가 없음'); }
+      return;
+    }
+    case 'paired': { // 묶임. 끝에 더 가까운 사람이 먼저 내려감
+      if (!mate) return go('enter');
+      if (!pit && onLow(R, mate) && able(mate)) return go('jump');
+      if (airborne(mate) || mate.hang || mate.y > p.y + 0.5) return go('hold');
+      const mine = (R.edge - p.x) * d, his = (R.edge - mate.x) * d;
+      if (mine < his - 0.05 || (Math.abs(mine - his) <= 0.05 && w.players.indexOf(p) > w.players.indexOf(mate))) return go('go');
+      // 짝이 사람이고 8초 동안 안 내려가면 내가 끝 앞으로 가서 먼저 내려감
+      if (!mate.isBot && s.t > 8) { walk(R.edge - d * 0.2, 0.5); return; }
+      if (Math.abs(p.x - anchorX) > 0.3 && (mate.x - anchorX) * d > -0.1) { walk(anchorX, 0.5); return; } // 버티는 자리로
+      stand(); return;
+    }
+    case 'hold': { // 버티기. 줄이 다 풀렸는데 짝이 아직 매달려 있으면 끝 쪽으로 조금씩 내려 줌
+      if (!mate) return go('enter');
+      if (mate.stun > 0 && mate.y > p.y + 1) { // 짝이 아래에서 쓰러짐: 줄로 끌어올림
+        if (s.t < 8) { S.setInput(p, -d * 0.6, 0); return; }
+        stand(); return;
+      }
+      if (onLow(R, mate) && able(mate) && !mate.hang) return pit ? stand() : go('jump');
+      if (pit && onTop(R, mate) && able(mate) && s.t > 0.5) return leave();
+      if (onTop(R, mate) && !mate.hang && s.t > 0.5) return go('paired');
+      const r = p.rp || p.rn, L = r ? Rope.length(r.g) : 0;
+      if ((mate.hang || mate.y > p.y + 1) && r && L >= S.limitOf(r) - 0.05 && (p.x - R.edge) * d < -0.38 && s.t > 0.8) { S.setInput(p, d * 0.3, 0); return; } // 줄이 다 풀렸는데 더 내려가야 함: 끝 쪽으로 조금씩
+      stand(); return;
+    }
+    case 'go': { // 먼저 내려가기: 짝이 버티고 서 있으면 끝으로 걸어 나감
+      if (!mate) return go('enter');
+      if (!p.ground && !p.climb) return go('go2');
+      if (mate.ground && able(mate) && Math.abs(mate.vx) < 0.6 && (!mate.isBot || Math.abs(mate.x - anchorX) < 0.4)) { S.setInput(p, d * 0.5, 0); return; }
+      stand(); return;
+    }
+    case 'go2': { // 매달려 내려가기 (틈은 흔들어 건너편으로)
+      if (p.ground) {
+        if (onLow(R, p)) return go(pit ? 'mine' : 'catch');
+        if (onTop(R, p)) return go('paired');
+        return go('done'); // 다른 데 내려섬 (굴 바닥 등)
+      }
+      if (s.t > 20) { S.setInput(p, 0, -1); return; } // 너무 오래 걸림: 줄을 타고 다시 올라감
+      if (R.kind === 'gap') { S.setInput(p, Math.abs(p.vx) < 0.3 ? d : Math.sign(p.vx), p.y < R.low + 0.3 ? 1 : 0); return; }
+      S.setInput(p, 0, 1); return;
+    }
+    case 'mine': { // 구덩이 바닥: 보석 자리를 차례로 → 줄 아래로 가서 타고 올라감
+      const spots = R.mine || [];
+      s.k = s.k || 0;
+      if (s.k < spots.length) {
+        if (!walk(spots[s.k], 0.6)) return;
+        if (!w.gems.some((g) => !g.taken && S.reach(p, g)) || s.t > 5) { s.k++; s.t = 0; }
+        return;
+      }
+      if (onTop(R, p)) return leave();
+      if (p.ground && !p.hang && Math.abs(p.x - R.lowX) > 0.15 && s.t < 6) { walk(R.lowX, 0.6); return; }
+      S.setInput(p, 0, -1); return;
+    }
+    case 'catch': { // 아래 바닥에서 받쳐 주기
+      if (p.ground && Math.abs(p.x - R.lowX) > 0.35 && !(mate && (mate.hang || airborne(mate)))) { walk(R.lowX, 0.4); return; }
+      if (!mate) return go(behind(w, R, p) ? 'done' : 'done');
+      if (onLow(R, mate) && able(mate) && !mate.hang) return go('done');
+      stand(); return;
+    }
+    case 'jump': { // 아래에서 받쳐 주는 사람과 묶여 멀리 뛰어내리기 (한 번에 한 사람. 나머지는 묶이는 거리 밖에서 기다림)
+      const k = mate && onLow(R, mate) && able(mate) ? mate : catcher();
+      if (!k) { if (mate && !onLow(R, mate)) S.untieAll(w, p, 'self'); return go('enter'); }
+      const claims = w.botClaims || (w.botClaims = new Map()), key = 'jump' + R.i, who = claims.get(key), whoP = who != null && w.players.find((q) => q.id === who);
+      if (whoP && whoP !== p && (!able(whoP) || !onTop(R, whoP) && whoP.ground)) claims.delete(key);
+      if (claims.has(key) && claims.get(key) !== p.id) { if (mate) S.untieAll(w, p, 'self'); walk(queueX); return; }
+      claims.set(key, p.id);
+      if (mate !== k) {
+        if (mate) { S.untieAll(w, p, 'self'); return; }
+        if (p.coil < 0) { if (boxLeft > 0) walk(box.x); else stand(); return; }
+        if (!walk(goX, 0.6)) return;
+        S.useRope(w, p); return;
+      }
+      if (!p.ground && !p.climb) return go('jump2');
+      if (k.ground && able(k)) { S.setInput(p, d, 0); return; }
+      stand(); return;
+    }
+    case 'jump2': { // 떨어지다 줄이 받치면 타고 올라섬
+      if (p.ground) {
+        if (onTop(R, p)) return go('jump');
+        const cl = w.botClaims; if (cl && cl.get('jump' + R.i) === p.id) cl.delete('jump' + R.i);
+        return go('done');
+      }
+      if (p.hang) { S.setInput(p, d * 0.3, -1); return; }
+      S.setInput(p, d, 0); return;
+    }
+    case 'done': { // 다 건넘: 줄을 풀고, 뒤에 올 동료가 있으면 (봇 하나만) 아래 바닥에서 받쳐 주려고 기다림. 아니면 나가는 자리로
+      if (mate && (onLow(R, mate) || !inRect(R, mate)) && !mate.hang) S.untieAll(w, p, 'self');
+      if (mate && (mate.hang || airborne(mate))) { stand(); return; } // 누가 나와 묶여 뛰어내리는 중
+      const keeper = w.players.find((q) => q.isBot && able(q) && onLow(R, q) && !(q.rp && q.rn));
+      if (!pit && onLow(R, p) && behind(w, R, p) && keeper === p) {
+        if (Math.abs(p.x - R.lowX) > 0.35) walk(R.lowX, 0.4); else stand();
+        return;
+      }
+      if (!R.out) return leave();
+      const [ox, oy] = R.out;
+      if (Math.abs(p.x - ox) < 0.3 && Math.abs(p.y - oy) < 0.6 && p.ground) return leave();
+      if (p.ground && !mate) { const esc = dodge(w, p); if (esc) { S.setInput(p, esc, 0); return; } }
+      walk(ox); return;
+    }
+  }
+}
+function doorStep(w, p, b, h) {
+  const op = b.route[b.i], di = op[1], c = w.cave, D = c.doors && c.doors[di];
+  const claims = claimsOf(w);
+  const done = (skip) => { for (const [k, id] of claims) if (id === p.id) claims.delete(k); b.dm = null; if (skip) b.i += op[2] || 0; next(b); };
+  if (!D || !w.doors[di] || w.doors[di].open) return done(false);
+  const s = b.dm || (b.dm = { plate: -1, wait: 0 });
+  if (p.stun > 0) { S.setInput(p, 0, 0); return; }
+  if (p.ground) { const esc = dodge(w, p); if (esc) { S.setInput(p, esc, 0); return; } const tx = rescueX(w, p); if (tx != null) { S.setInput(p, toward(tx - p.x), 0); return; } }
+  const busy = (k) => w.players.some((q) => q !== p && !q.isBot && !q.dead && q.ground && Math.abs(q.x - c.plates[k].x) < 0.65 && Math.abs(q.y - c.plates[k].y) < 0.05); // (사람이 서 있는 발판. 봇끼리는 claims로 나눔)
+  if (s.plate < 0 || busy(s.plate)) {
+    const free = D.plates.filter((k) => (!claims.has(k) || claims.get(k) === p.id) && !busy(k)).sort((a, z) => Math.abs(c.plates[a].x - p.x) - Math.abs(c.plates[z].x - p.x));
+    if (!free.length) return done(true);
+    if (s.plate >= 0 && claims.get(s.plate) === p.id) claims.delete(s.plate);
+    s.plate = free[0]; claims.set(s.plate, p.id);
+  }
+  const pl = c.plates[s.plate], dx = pl.x - p.x;
+  if (Math.abs(dx) > 0.2) { S.setInput(p, toward(dx) || Math.sign(dx) * 0.4, 0); return; }
+  S.setInput(p, 0, 0);
+  s.wait += h;
+  const others = w.players.some((q) => q !== p && able(q) && Math.abs(q.y - p.y) < 4 && Math.abs(q.x - p.x) < 14);
+  if (s.wait > (others ? 12 : 2.5)) done(true); // 같이 밟을 사람이 안 옴: 문 안은 건너뜀
+}
+
 // ---------- 두 봇이 같이 쓰는 것 (4단계) ----------
 // 떨어지려는 돌(예고 중이거나 떨어지는 중) 밑에 서 있으면 피할 쪽 (-1 | 1). 아니면 0
 function dodge(w, p) {
@@ -202,8 +405,9 @@ function resume(b, w, p) {
     const op = b.route[i];
     if (op[0] === 'walk') { const d = Math.abs(op[1] - p.x) + Math.abs(y - p.y) * 3; if (d < bd) { bd = d; best = i; } x = op[1]; }
     else if (op[0] === 'climb') y = op[1]; else if (op[0] === 'hop' || op[0] === 'off') y = op[2];
+    else if (op[0] === 'room') { const R = roomInfo(w, op[1]); if (R && R.kind !== 'pit') y = R.bottom || (R.out ? R.out[1] : R.low); } // 밧줄 방을 건너면 아래층
   }
-  b.i = best; b.t = 0; b.phase = 0; b.done = false; b.failed = null;
+  b.i = best; b.t = 0; b.phase = 0; b.done = false; b.failed = null; b.rm = null; b.dm = null;
 }
 
 // ---------- 따라오는 봇 ----------

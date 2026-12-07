@@ -1,6 +1,7 @@
 // 화면 없이 계산만으로 하는 자동 시험. 숫자가 기획대로인지, 조작 보정이 먹는지, 시험 동굴을 끝까지 갈 수 있는지,
 // 아무렇게나 눌러도 바위에 끼거나 튀지 않는지를 봐요. 밧줄로 이었을 때도 같은 것을 봐요.
 // 4단계: 보석 · 낙석 · 승강기 · 결과, 1층을 봇으로 끝까지, 1층에서 마구 누르기 (보석 수가 안 맞는 일이 없는지)
+// 5단계: 밧줄 아이템 (상자 · 묶기 · 시간 · 풀기 · 한 줄), 1층 밧줄 방 넷 (혼자는 기절 · 둘이면 건넘), 둘이 누르는 문, 사람 + 봇 짝, 동료 곁으로
 //   node tools/check.js          → 전부 (40초쯤). 등불 기름 · 빛과 그림자 계산도 봐요
 //   node tools/check.js 1000     → 마구 누르기를 1000판으로 (기본 200판, 밧줄로 이은 마구 누르기는 그 1/3)
 // 밧줄 모양 계산만 따로 오래 돌려 보려면 node tools/ropegeo.js
@@ -513,12 +514,13 @@ function rockCave() {
 console.log('\n1층 · 승강기 · 결과 (4단계)');
 {
   const c = S.parseCave(Floor1), big = c.gems.filter((g) => g.big).length;
-  const w = S.createWorld(Floor1, { rope: true });
-  ok(c.lift && c.gems.length === 23 && big === 3 && S.gemTotal(w) === 35 && c.rockSpots.length >= 15, '1층: 작은 보석 20 · 큰 보석 3 (모두 35), 낙석 자리, 승강기', `낙석 자리 ${c.rockSpots.length}곳, 승강기 x ${c.lift.x0}~${c.lift.x1}`);
+  const w = S.createWorld(Floor1);
+  ok(c.lift && c.gems.length === 24 && big === 3 && S.gemTotal(w) === 36 && c.rockSpots.length >= 12, '1층: 작은 보석 21 · 큰 보석 3 (모두 36), 낙석 자리, 승강기', `낙석 자리 ${c.rockSpots.length}곳, 승강기 x ${c.lift.x0}~${c.lift.x1}`);
+  ok(!w.rope && c.rooms.length === 4 && c.boxes.length === 4 && c.boxes.every((b, i) => b.room === i) && c.doors.length === 1 && c.plates.length === 2, '1층: 밧줄 방 넷(입구마다 상자) · 둘이 누르는 문 하나 · 평소엔 줄 없음');
   ok(!c.rockSpots.some((s) => s.land === c.lift.y && s.x > c.lift.x0 - 1 && s.x < c.lift.x1 + 1), '승강기 위에는 낙석 자리가 없음');
 }
 function liftTeam(n) {
-  const w = S.createWorld(Floor1, { rope: true }), ps = []; for (let i = 0; i < n; i++) ps.push(S.addPlayer(w, i + 1));
+  const w = S.createWorld(Floor1), ps = []; for (let i = 0; i < n; i++) ps.push(S.addPlayer(w, i + 1));
   const L = w.cave.lift; ps.forEach((p, i) => S.place(w, p, L.x0 + 1 + i * 1.2, L.y)); w.ev.length = 0; return { w, ps, L };
 }
 {
@@ -535,7 +537,7 @@ function liftTeam(n) {
 {
   const { w, ps, L } = liftTeam(3);
   ps[1].stun = 0.01; ps[1].go = true; run(w, 0.1); // 사망
-  S.place(w, ps[1], L.x0 - 5, L.y);
+  S.moveTo(w, ps[1], L.x0 - 5, L.y); // (몸만 승강기 밖으로)
   let t = 0; run(w, 3, () => { if (w.phase !== 'play') return false; t += H; });
   ok(ps[1].dead && w.phase === 'lift' && w.liftNeed === 2, '죽은 사람은 기다리지 않음 (같이 실려 가 다음 층에서 살아남)', `${w.liftIn}/${w.liftNeed}명`);
   run(w, S.P.LIFT_T + 0.1);
@@ -553,64 +555,249 @@ function liftTeam(n) {
 {
   // 별 · 칭호
   const { w, ps } = liftTeam(2);
-  w.oil = 40; w.carried = 21; w.cart = 21; ps[0].st = { mined: 12, revives: 2, falls: 1, stuns: 1 }; ps[1].st = { mined: 9, revives: 2, falls: 0, stuns: 1 };
+  w.oil = 40; w.carried = 22; w.cart = 22; ps[0].st = { mined: 12, revives: 2, falls: 1, stuns: 1 }; ps[1].st = { mined: 9, revives: 2, falls: 0, stuns: 1 };
   w.phase = 'lift'; w.liftT = S.P.LIFT_T; run(w, 0.02);
   const r = w.result;
-  ok(r.goal === 21 && r.stars.join() === 'true,true,true' && r.score === 21 + 4, '별 셋: 보석 60% 이상 · 기름 30초 이상 · 기절이 인원 수 이하. 점수 = 수레 + 기름 10초마다 1', `목표 ${r.goal}개, 점수 ${r.score}`);
+  ok(r.goal === 22 && r.stars.join() === 'true,true,true' && r.score === 22 + 4, '별 셋: 보석 60% 이상 · 기름 30초 이상 · 기절이 인원 수 이하. 점수 = 수레 + 기름 10초마다 1', `목표 ${r.goal}개, 점수 ${r.score}`);
   const rescue = r.titles.find((x) => x.k === 'rescue'), miner = r.titles.find((x) => x.k === 'miner');
   ok(rescue && rescue.ids.length === 2 && miner && miner.ids.join() === '1' && r.titles.find((x) => x.k === 'faller').ids.join() === '1', '칭호: 구조왕 · 보석왕 · 낙하왕 (같으면 같이 받음)');
-  const s1 = liftTeam(1); s1.w.carried = 12; s1.w.cart = 12; s1.w.oil = 10; s1.ps[0].st.stuns = 2; s1.w.phase = 'lift'; s1.w.liftT = S.P.LIFT_T; run(s1.w, 0.02);
-  ok(s1.w.result.goal === 12 && s1.w.result.stars.join() === 'true,false,false', '혼자면 큰 보석을 못 캐니 작은 보석만으로 목표를 셈', `목표 ${s1.w.result.goal}개`);
+  const s1 = liftTeam(1); s1.w.carried = 13; s1.w.cart = 13; s1.w.oil = 10; s1.ps[0].st.stuns = 2; s1.w.phase = 'lift'; s1.w.liftT = S.P.LIFT_T; run(s1.w, 0.02);
+  ok(s1.w.result.goal === 13 && s1.w.result.stars.join() === 'true,false,false', '혼자면 큰 보석을 못 캐니 작은 보석만으로 목표를 셈', `목표 ${s1.w.result.goal}개`);
+}
+
+console.log('\n밧줄 아이템 (5단계)');
+// 시험 방: 30m 평지, 왼쪽 20m가 밧줄 방, x 4.5에 밧줄 상자
+function itemWorld(n) {
+  const rows = flat(30); rows[7] = '#S  R' + ' '.repeat(24) + '#';
+  const w = S.createWorld({ rows, rooms: [{ x0: 0, y0: 0, x1: 20, y1: 9, kind: 'test', name: '시험 방' }] }), ps = [];
+  for (let i = 0; i < n; i++) ps.push(S.addPlayer(w, i + 1));
+  return { w, ps };
+}
+const ropeOk = (w) => w.ropes.every((r) => r.a.rn === r && r.b.rp === r && !Rope.check(w.cave, r.g));
+const holding = (w, i) => w.players.filter((p) => p.coil === i).length + w.ropes.filter((r) => r.box === i).length; // 상자 밖에 나가 있는 밧줄
+{
+  const { w, ps } = itemWorld(3), [A, B, C] = ps;
+  ok(!w.rope && w.ropes.length === 0 && w.cave.boxes.length === 1 && w.cave.boxes[0].room === 0, '평소에는 줄 없이 흩어져 다님 (밧줄 상자 · 밧줄 방을 지도에서 읽음)');
+  S.place(w, A, 2, 8); S.place(w, B, 2.5, 8); S.place(w, C, 1.5, 8); w.ev.length = 0;
+  S.setInput(A, 1, 0); run(w, 0.6); S.setInput(A, 0, 0);
+  ok(A.coil === 0 && w.boxes[0].out === 1 && evs(w, 'coil') === 1, '상자 가까이 가면 밧줄을 하나 집음');
+  S.setInput(B, 1, 0); S.setInput(C, 1, 0); run(w, 0.6); S.setInput(B, 0, 0); S.setInput(C, 0, 0);
+  ok(B.coil === 0 && C.coil === -1 && w.boxes[0].out === 2, `상자 하나에 ${S.P.BOX_N}묶음, 다 가져가면 더 못 집음`);
+  S.place(w, A, 6, 8); S.place(w, B, 12, 8); S.place(w, C, 17, 8); run(w, 0.1); w.ev.length = 0;
+  ok(!S.useRope(w, A) && !w.ropes.length, `${S.P.TIE_R}m 안에 동료가 없으면 못 묶음`);
+  S.place(w, B, 9, 8); run(w, 0.1); w.ev.length = 0;
+  ok(S.useRope(w, A) && w.ropes.length === 1 && A.coil === -1 && w.boxes[0].out === 2 && w.ropes[0].t === S.P.ROPE_TIME && evs(w, 'tie') === 1 && ropeOk(w), `도구 버튼: ${S.P.TIE_R}m 안의 가장 가까운 동료와 묶임 (${S.P.ROPE_TIME}초)`);
+  let warnAt = 0, t = 0; run(w, S.P.ROPE_TIME + 0.1, () => { t += H; if (!warnAt && w.ev.some((e) => e.k === 'ropeWarn')) warnAt = t; });
+  const un = w.ev.find((e) => e.k === 'untie');
+  ok(near(warnAt, S.P.ROPE_TIME - S.P.ROPE_WARN, 0.02) && un && un.why === 'time' && !w.ropes.length && !A.rn && !B.rp && w.boxes[0].out === 1, `${S.P.ROPE_WARN}초 남으면 알리고, 시간이 끝나면 풀려 밧줄이 상자로 돌아감`, `알림 ${warnAt.toFixed(2)}초`);
+  w.ev.length = 0; S.useRope(w, B); ok(w.ropes.length === 1 && w.boxes[0].out === 1, '들고 있던 사람이 또 묶을 수 있음');
+  S.untieAll(w, A, 'self'); ok(!w.ropes.length && w.ev.some((e) => e.k === 'untie' && e.why === 'self') && w.boxes[0].out === 0, '길게 눌러 풀면 밧줄이 상자로 돌아감');
+}
+{
+  const { w, ps } = itemWorld(2), [A, B] = ps;
+  S.place(w, A, 17, 8); S.place(w, B, 18.5, 8); A.coil = 0; w.boxes[0].out = 1; run(w, 0.1); S.useRope(w, A); w.ev.length = 0;
+  S.setInput(A, 1, 0); run(w, 0.9); S.setInput(A, 0, 0); run(w, 0.3);
+  ok(w.ropes.length === 1 && S.roomAt(w.cave, A.x, A.y - 0.45) < 0, '한 사람만 방 밖이면 안 풀림');
+  S.setInput(B, 1, 0); run(w, 0.9); S.setInput(B, 0, 0); run(w, 0.1);
+  ok(!w.ropes.length && w.ev.some((e) => e.k === 'untie' && e.why === 'exit') && w.boxes[0].out === 0, '묶인 둘이 모두 방 밖에서 땅을 디디면 풀리고 밧줄은 상자로');
+  S.place(w, A, 18, 8); A.coil = 0; w.boxes[0].out = 1; run(w, 0.05); w.ev.length = 0;
+  S.setInput(A, 1, 0); run(w, 0.6); S.setInput(A, 0, 0);
+  ok(A.coil === -1 && w.boxes[0].out === 0 && w.ev.some((e) => e.k === 'coilBack' && e.why === 'out'), '밧줄을 든 채 방을 나가면 상자로 돌아감');
+  S.place(w, B, 25, 8); A.coil = 0; w.boxes[0].out = 1; ok(!S.useRope(w, A), '방 밖에서는 못 묶음'); A.coil = -1; w.boxes[0].out = 0;
+}
+{
+  // 세 사람 · 네 사람이 한 줄: 빈 쪽끼리 잇도록 동료 쪽 줄을 뒤집음. 줄 가운데 사람은 더 못 묶음
+  const { w, ps } = itemWorld(4), [A, B, C, D] = ps;
+  S.place(w, A, 6, 8); S.place(w, B, 8, 8); S.place(w, D, 10, 8); S.place(w, C, 12.5, 8); run(w, 0.1);
+  A.coil = 0; C.coil = 0; B.coil = 0; w.boxes[0].out = 3;
+  S.useRope(w, A); S.useRope(w, C); // A-B, C-D
+  const fl = S.useRope(w, B); // B는 앞이 비었고, 가장 가까운 D는 뒤가 비어 있음 → C-D 줄을 뒤집어 B-D로 이음
+  const ch = S.chains(w);
+  ok(fl && ch.length === 1 && ch[0].ps.map((p) => p.id).join() === '1,2,4,3' && ropeOk(w), '이미 묶인 사람끼리 또 묶으면 한 줄이 됨 (필요하면 동료 쪽 줄을 뒤집음)', ch.map((c) => c.ps.map((p) => p.id).join('→')).join(' / '));
+  B.coil = 0; ok(!S.tieTarget(w, B), '줄 가운데 사람은 더 못 묶음'); B.coil = -1;
+  S.setInput(A, -1, 0); S.setInput(C, 1, 0); run(w, 1.5); S.setInput(A, 0, 0); S.setInput(C, 0, 0); run(w, 0.5);
+  ok(ropeOk(w) && w.ropes.every((r) => Rope.length(r.g) <= S.limitOf(r) + 0.05), '네 사람이 양쪽으로 끌어도 줄 모양이 맞음');
+  D.stun = 0.01; D.go = true; run(w, 0.1);
+  ok(D.dead && !D.rp && !D.rn && w.ropes.length === 1 && S.chains(w).length === 1 && w.ev.some((e) => e.k === 'untie' && e.why === 'die') && holding(w, 0) === w.boxes[0].out, '사망하면 그 사람 줄이 풀림 (밧줄은 상자로)');
+  S.respawn(w, A); ok(!w.ropes.length && w.boxes[0].out === 0, '처음 자리로 가면 줄이 풀림');
+}
+console.log('\n밧줄 방 (1층): 혼자는 못 건너고, 둘이 묶이면 건넘');
+// 두 사람을 대본대로 움직임: [[이름, 끝났나(w,p,o), 입력(w,p,o) → [ix, iy, 점프]], ...]
+function script(w, ps, scripts, T) {
+  const at = ps.map(() => 0);
+  for (let f = 0; f < T * 120; f++) {
+    ps.forEach((p, k) => {
+      const sc = scripts[k]; let i = at[k];
+      while (i < sc.length && sc[i][1](w, p, ps[1 - k])) i++;
+      at[k] = i;
+      if (i >= sc.length) { S.setInput(p, 0, 0); return; }
+      const [ix, iy, j] = sc[i][2](w, p, ps[1 - k]); S.setInput(p, ix, iy); if (j) S.pressJump(p);
+    });
+    S.step(w); w.ev.length = 0;
+    if (at.every((i, k) => i >= scripts[k].length)) return { ok: true, t: w.t };
+  }
+  return { ok: false, at };
+}
+function roomPair(ri, coil) {
+  const w = S.createWorld(Floor1, { seed: 7 }), R = w.cave.rooms[ri], b = R.bot, d = b.dir;
+  const A = S.addPlayer(w, 1), B = S.addPlayer(w, 2);
+  S.place(w, A, b.edge - d * 0.8, b.top); S.place(w, B, b.edge - d * 0.35, b.top); run(w, 0.25);
+  w.rocks = []; w.rockT = 1e9; // (낙석은 빼고)
+  if (coil) { A.coil = w.cave.boxes.findIndex((x) => x.room === ri); w.boxes[A.coil].out = 1; S.useRope(w, A); }
+  w.ev.length = 0; return { w, R, b, d, A, B };
+}
+for (const ri of [0, 2, 3]) {
+  const { w, R, b, d, A, B } = roomPair(ri, true), isLow = (p) => p.ground && Math.abs(p.y - b.low) < 0.01;
+  // B: 끝으로 걸어 나가 매달림 → 내려감 (틈은 흔들어 건넘) → 버티는 자리. A: B가 서면 멀리 뛰어내려 줄에 매달렸다 올라섬
+  const scB = [
+    ['떨어지기', (w, p) => !p.ground, () => [d * 0.5, 0, 0]],
+    ['붙잡기', (w, p) => p.hang || p.ground, () => [0, 0, 0]],
+    R.kind === 'gap' ? ['건너기', (w, p) => p.ground, (w, p) => [p.vx >= 0 ? 1 : -1, p.y < b.low + 0.3 ? 1 : 0, 0]] : ['내려가기', (w, p) => p.ground, () => [0, 1, 0]],
+    ['자리로', (w, p) => Math.abs(p.x - b.lowX) < 0.35, (w, p) => [Math.sign(b.lowX - p.x) * 0.4, 0, 0]],
+    ['기다리기', (w, p, o) => isLow(o), () => [0, 0, 0]],
+  ];
+  const scA = [
+    ['B가 설 때까지', (w, p, o) => isLow(o) && Math.abs(o.x - b.lowX) < 0.35, () => [0, 0, 0]],
+    ['달려 뛰어내리기', (w, p) => p.hang || (p.ground && p.y > b.top + 0.5), () => [d, 0, 0]],
+    ['줄 타고 오르기', (w, p) => p.ground, () => [d * 0.3, -1, 0]],
+  ];
+  const r = script(w, [A, B], [scA, scB], 25);
+  ok(r.ok && isLow(A) && isLow(B) && !(A.stun > 0) && !(B.stun > 0) && w.ropes.length === 1, `${R.name} (${ri === 2 ? '틈' : d > 0 ? '오른쪽' : '왼쪽'}): 한 사람이 먼저 내려가 버티고, 남은 사람은 달려 뛰어내려 줄에 매달렸다 올라섬`, r.ok ? `${(r.t - 0.25).toFixed(1)}초` : `대본 ${r.at}에서 멈춤, A (${A.x.toFixed(1)}, ${A.y.toFixed(1)}) B (${B.x.toFixed(1)}, ${B.y.toFixed(1)})`);
+  // 혼자 (줄 없이) 같은 곳을 달려 뛰어내리면 기절
+  const s = roomPair(ri, false); S.setInput(s.A, d, 0); run(s.w, 3);
+  ok(s.A.stun > 0, `${R.name}: 줄 없이 뛰어내리면 기절`, `${(s.A.y - b.top).toFixed(0)}m 떨어짐`);
+}
+{
+  // 구덩이 보물: 줄로 내려가 보석 셋을 캐고, 줄을 잡고(위) 올라옴
+  const { w, b, d, A, B } = roomPair(1, true), g0 = w.bag;
+  const scB = [
+    ['떨어지기', (w, p) => !p.ground, () => [d * 0.5, 0, 0]],
+    ['붙잡기', (w, p) => p.hang || p.ground, () => [0, 0, 0]],
+    ['내려가기', (w, p) => p.ground, () => [0, 1, 0]],
+    ...b.mine.map((x) => ['캐러 가기', (w, p) => Math.abs(p.x - x) < 0.12, (w, p) => [Math.sign(x - p.x) * 0.4, 0, 0]]).flatMap((st) => [st, ['캐기', (w, p) => !w.gems.some((g) => !g.taken && S.reach(p, g)), () => [0, 0, 0]]]),
+    ['줄 아래로', (w, p) => Math.abs(p.x - b.lowX) < 0.15, (w, p) => [Math.sign(b.lowX - p.x) * 0.4, 0, 0]],
+    ['줄 잡고 오르기', (w, p) => p.ground && Math.abs(p.y - b.top) < 0.01, () => [0, -1, 0]],
+  ];
+  const r = script(w, [A, B], [[['버티기', (w, p, o) => o.ground && Math.abs(o.y - b.top) < 0.01 && w.bag > g0, () => [0, 0, 0]]], scB], 30);
+  ok(r.ok && w.bag - g0 === 3 && !(B.stun > 0), '구덩이 보물: 줄로 내려가 보석 셋을 캐고 줄을 타고 올라옴', r.ok ? `${(r.t - 0.25).toFixed(1)}초, 보석 ${w.bag - g0}개` : `대본 ${r.at}, B (${B.x.toFixed(1)}, ${B.y.toFixed(1)}) 보석 ${w.bag - g0}`);
+  const s = roomPair(1, false); S.setInput(s.A, d * 0.5, 0); run(s.w, 2);
+  ok(s.A.stun > 0, '구덩이 보물: 줄 없이 뛰어들면 기절');
+}
+{
+  // 매달려 있는데 시간이 끝나면 떨어짐
+  const { w, b, d, A, B } = roomPair(0, true);
+  S.setInput(B, d * 0.5, 0); run(w, 1.2); S.setInput(B, 0, 0);
+  const hung = B.hang; w.ropes[0].t = 0.05; run(w, 0.1);
+  const fell = !B.hang && !w.ropes.length; run(w, 2);
+  ok(hung && fell && B.ground && B.y > b.top + 1, '매달려 있을 때 밧줄 시간이 끝나면 그대로 떨어짐', `${(B.y - b.top).toFixed(1)}m 아래`);
+}
+console.log('\n둘이 누르는 문 (1층)');
+{
+  const w = S.createWorld(Floor1, { seed: 3 }), c = w.cave, d = c.doors[0], [p0, p1] = d.plates.map((k) => c.plates[k]);
+  const A = S.addPlayer(w, 1), B = S.addPlayer(w, 2); w.rockT = 1e9;
+  ok(c.doors.length === 1 && d.plates.length === 2 && S.solid(c, d.x0, d.y0 + 1), '문 하나에 발판 둘, 처음엔 닫혀 있음');
+  S.place(w, A, d.x0 - 1.2, d.y1); S.setInput(A, 1, 0); run(w, 1); S.setInput(A, 0, 0);
+  ok(A.x < d.x0 - S.D.HW + 0.01, '닫힌 문은 못 지나감 (쇠창살)', `x ${A.x.toFixed(2)}`);
+  const L = Light.build(c), poly = Light.visible(L, d.x0 - 1, d.y1 - 1, 6, 40, 0.22); let far = 0; for (let i = 0; i < poly.length; i += 2) far = Math.max(far, poly[i]);
+  ok(far > d.x1 + 1, '빛은 쇠창살 사이로 지나감', `빛이 닿는 가장 먼 x ${far.toFixed(1)}`);
+  S.place(w, A, p0.x, p0.y); run(w, 1.5);
+  ok(!w.doors[0].open && w.doors[0].n === 1, '발판 하나만 밟으면 안 열림');
+  S.place(w, B, p1.x, p1.y); w.ev.length = 0; let t = 0; run(w, 1, () => { if (w.doors[0].open) return false; t += H; });
+  ok(w.doors[0].open && near(t, S.P.PLATE_T, 0.05) && !S.solid(c, d.x0, d.y0 + 1) && evs(w, 'door') === 1, `둘이 같이 ${S.P.PLATE_T}초 밟으면 열림`, `${t.toFixed(2)}초`);
+  S.place(w, A, d.x0 - 1.2, d.y1); S.place(w, B, 10, 24); S.setInput(A, 1, 0); run(w, 1); S.setInput(A, 0, 0);
+  ok(w.doors[0].open && A.x > d.x1, '한 번 열리면 그 층 동안 열려 있음');
+  S.resetRun(w); ok(!w.doors[0].open && S.solid(c, d.x0, d.y0 + 1), '다시 하기면 다시 닫힘');
 }
 
 console.log('\n1층 끝까지 가기 (봇, 낙석 켬)');
-{
-  let all = true; const times = [], gems = [];
-  for (const n of [2, 3, 4]) for (const seed of [1, 5, 9]) {
-    const w = S.createWorld(Floor1, { rope: true, seed }), ps = []; for (let i = 0; i < n; i++) ps.push(S.addPlayer(w, i + 1));
-    const lead = Pilot.createPilot(Pilot.FLOOR1_ROUTE), fol = ps.map(() => Pilot.createFollower());
-    let t = 0, rocks = 0;
-    for (; t < 200 && w.phase !== 'done' && w.phase !== 'fail' && !lead.failed; t += H) {
-      const L = w.players.find((q) => !q.dead);
-      for (let i = 0; i < n; i++) { if (ps[i] === L) Pilot.drive(w, ps[i], lead, H); else Pilot.follow(w, ps[i], fol[i], H); }
-      S.step(w); for (const e of w.ev) if (e.k === 'rockWarn') rocks++; w.ev.length = 0;
+// 봇마다 자기 길(FLOOR1_ROUTE)을 감. 밧줄 방에서는 거기 온 동료와 짝을 짓고, 문에서는 발판을 나눠 밟음.
+// 막히면(같이 건널 동료가 다 앞서 감 등) 서버처럼 동료 곁으로 옮겨 가장 가까운 데부터 이어서
+function botFloor(n, seed, opt) {
+  opt = opt || {};
+  const w = S.createWorld(Floor1, { seed }), bots = [];
+  for (let i = 0; i < n; i++) bots.push({ p: S.addPlayer(w, i + 1), b: Pilot.createPilot(Pilot.FLOOR1_ROUTE) });
+  let t = 0, rocks = 0, stuns = 0, moved = 0, ties = 0;
+  for (; t < 300 && w.phase !== 'done' && w.phase !== 'fail'; t += H) {
+    if (opt.leaveAt && Math.abs(t - opt.leaveAt) < H / 2) { S.removePlayer(w, 1); bots.shift(); }
+    for (const x of bots) {
+      if (x.b.failed) { const q = S.joinNear(w, x.p); if (!q) S.respawn(w, x.p); x.b = Pilot.createPilot(Pilot.FLOOR1_ROUTE); if (q) Pilot.resume(x.b, w, x.p); moved++; }
+      Pilot.drive(w, x.p, x.b, H);
     }
-    if (w.phase !== 'done' || w.cart < 30) { all = false; console.log(`    ${n}명 씨앗 ${seed}: ${lead.failed || w.phase}, 보석 ${w.cart}`); }
-    times.push(t); gems.push(w.cart);
-    if (n === 4 && seed === 1) console.log(`    (4명 씨앗 1: 낙석 ${rocks}번, ${t.toFixed(1)}초, 보석 ${w.cart}, 별 ${w.result ? w.result.starN : 0}개)`);
+    S.step(w);
+    for (const e of w.ev) { if (e.k === 'rockWarn') rocks++; else if (e.k === 'stun') stuns++; else if (e.k === 'tie') ties++; }
+    w.ev.length = 0;
   }
-  ok(all, '봇 2~4명이 보석을 캐며 승강기까지 감 (모두 30개 이상)', `${Math.min(...times).toFixed(0)}~${Math.max(...times).toFixed(0)}초, 보석 ${Math.min(...gems)}~${Math.max(...gems)}개`);
+  return { w, t, rocks, stuns, moved, ties };
 }
 {
-  // 가는 도중에 맨 앞사람이 나가면 다음 봇이 가장 가까운 데부터 이어서 길잡이
-  const n = 3, w = S.createWorld(Floor1, { rope: true, seed: 3 }), ps = []; for (let i = 0; i < n; i++) ps.push(S.addPlayer(w, i + 1));
-  const brains = ps.map(() => ({ pilot: Pilot.createPilot(Pilot.FLOOR1_ROUTE), fol: Pilot.createFollower(), lead: false }));
-  let t = 0;
-  for (; t < 220 && w.phase !== 'done' && w.phase !== 'fail'; t += H) {
-    if (Math.abs(t - 45) < H / 2) S.removePlayer(w, 1);
-    const L = w.players.find((q) => !q.dead);
-    for (let i = 0; i < n; i++) {
-      const p = ps[i]; if (!w.players.includes(p)) continue; const b = brains[i];
-      if (p === L) { if (!b.lead) { b.lead = true; if (p.go) Pilot.resume(b.pilot, w, p); } Pilot.drive(w, p, b.pilot, H); }
-      else { b.lead = false; Pilot.follow(w, p, b.fol, H); }
-    }
-    S.step(w); w.ev.length = 0;
+  let all = true; const times = [], gems = []; let stuns = 0, moved = 0;
+  for (const n of [2, 3, 4]) for (const seed of [1, 5, 9]) {
+    const r = botFloor(n, seed), w = r.w;
+    if (w.phase !== 'done' || w.cart < 30) { all = false; console.log(`    ${n}명 씨앗 ${seed}: ${w.phase}, 보석 ${w.cart}`); }
+    times.push(r.t); gems.push(w.cart); stuns += r.stuns; moved += r.moved;
+    if (n === 4 && seed === 1) console.log(`    (4명 씨앗 1: 낙석 ${r.rocks}번, 묶기 ${r.ties}번, ${r.t.toFixed(1)}초, 보석 ${w.cart}, 별 ${w.result ? w.result.starN : 0}개)`);
   }
-  ok(w.phase === 'done' && w.cart >= 20, '가는 도중에 맨 앞사람이 나가도 다음 봇이 이어서 승강기까지', `${t.toFixed(0)}초, 보석 ${w.cart}`);
+  ok(all && !moved, '봇 2~4명이 밧줄 방에서 짝지어 건너고 문을 같이 열며 보석을 캐고 승강기까지 감 (모두 30개 이상)', `${Math.min(...times).toFixed(0)}~${Math.max(...times).toFixed(0)}초, 보석 ${Math.min(...gems)}~${Math.max(...gems)}개, 기절 ${stuns}번`);
+}
+{
+  // 가는 도중에 봇 하나가 나감 (사람이 봇 자리를 차지할 때처럼): 남은 봇들이 이어서. 같이 건널 동료가 다 앞서 갔으면 동료 곁으로
+  let all = true, moved = 0; const res = [];
+  for (const at of [20, 45, 75]) for (const n of [3, 4]) {
+    const r = botFloor(n, 3, { leaveAt: at }); moved += r.moved;
+    if (r.w.phase !== 'done') { all = false; console.log(`    ${at}초에 나감, ${n}명: ${r.w.phase}`); }
+    res.push(r.t);
+  }
+  ok(all, '가는 도중에 봇 하나가 나가도 남은 봇들이 승강기까지 (혼자 남으면 동료 곁으로)', `${Math.min(...res).toFixed(0)}~${Math.max(...res).toFixed(0)}초, 동료 곁으로 ${moved}번`);
+}
+{
+  // 사람 + 봇: 사람이 먼저 내려가거나, 버티고 있다가 나중에 뛰어내리거나
+  const hb = (first) => {
+    const w = S.createWorld(Floor1, { seed: 11 }), R = w.cave.rooms[0], b = R.bot, d = b.dir;
+    const P = S.addPlayer(w, 1), Q = S.addPlayer(w, 2); // P 사람(대본), Q 봇
+    S.place(w, P, first ? b.edge - d * 0.3 : b.edge - d * 0.8, b.top); S.place(w, Q, R.x0 + 2, b.top); run(w, 0.25);
+    w.rocks = []; w.rockT = 1e9;
+    const bi = w.cave.boxes.findIndex((x) => x.room === 0); P.coil = bi; w.boxes[bi].out++;
+    const pilot = Pilot.createPilot([['room', 0]]), isLow = (p) => p.ground && Math.abs(p.y - b.low) < 0.01;
+    let st = 0, t = 0;
+    for (; t < 40 && !(pilot.done && P.ground && P.y >= b.low - 0.01 && st >= 3); t += H) {
+      Pilot.drive(w, Q, pilot, H);
+      if (st === 0) { S.setInput(P, 0, 0); if (Q.want === 0 && Math.abs(Q.x - P.x) < 3 && Q.ground && S.useRope(w, P)) st = 1; } // 봇이 오면 묶음
+      else if (st === 1 && first) { S.setInput(P, d * 0.5, 0); if (!P.ground) st = 2; }                                         // 끝으로 걸어 나가
+      else if (st === 1) { S.setInput(P, 0, 0); if (isLow(Q) && Math.abs(Q.x - b.lowX) < 0.4) st = 5; }                          // (버팀) 봇이 아래에 서면
+      else if (st === 2) { S.setInput(P, 0, P.hang ? 1 : 0); if (P.ground) st = 3; }                                              // 매달려 내려감
+      else if (st === 3) { const dx = b.lowX - P.x; S.setInput(P, Math.abs(dx) < 0.3 ? 0 : Math.sign(dx) * 0.4, 0); }               // 버티는 자리
+      else if (st === 5) { S.setInput(P, d, 0); if (P.hang) st = 6; }                                                             // 달려 뛰어내림
+      else if (st === 6) { S.setInput(P, d * 0.3, -1); if (P.ground) st = 3; }                                                     // 줄 타고 올라섬
+      S.step(w); w.ev.length = 0;
+    }
+    return { ok: pilot.done && P.ground && P.y >= b.low - 0.01 && !(P.stun > 0) && !(Q.stun > 0) && !w.ropes.length, t };
+  };
+  const a = hb(true), b2 = hb(false);
+  ok(a.ok, '사람이 봇과 묶어 먼저 내려가면, 봇이 버티다가 뛰어내려 따라옴', `${a.t.toFixed(1)}초`);
+  ok(b2.ok, '사람이 버티고 있으면 봇이 먼저 내려가 받쳐 주고, 사람이 뛰어내리면 줄이 받침', `${b2.t.toFixed(1)}초`);
+}
+{
+  // 동료 곁으로: 혼자 떨어져 있을 때만, 기름을 씀. 늦게 들어온 사람도 같은 곳
+  const w = S.createWorld(Floor1, { seed: 2 }), A = S.addPlayer(w, 1), B = S.addPlayer(w, 2);
+  S.place(w, A, 6, 8); S.place(w, B, 8, 8); run(w, 0.2);
+  ok(!S.rejoin(w, A), `${S.P.REJOIN_R}m 안에 동료가 있으면 '동료 곁으로'를 못 씀`);
+  S.place(w, B, 24, 27); run(w, 0.2); const oil = w.oil; w.ev.length = 0;
+  ok(S.rejoin(w, A) && Math.abs(A.y - 27) < 0.01 && Math.abs(A.x - B.x) < 1.5 && A.ground && near(oil - w.oil, S.P.REJOIN_OIL, 0.01) && evs(w, 'rejoin') === 1, `혼자 떨어져 있으면 동료 곁으로 옮기고 기름 ${S.P.REJOIN_OIL}초를 씀`);
+  B.stun = 30; S.place(w, A, 6, 8); ok(!S.joinNear(w, A), '쓰러진 동료 곁으로는 안 옮김');
 }
 
-console.log('\n1층에서 마구 누르기 (보석 · 낙석 · 승강기 포함)');
+console.log('\n1층에서 마구 누르기 (보석 · 낙석 · 승강기 · 밧줄 아이템 포함)');
 {
   const games = Math.ceil((Number(process.argv[2]) || 200) / 10), SEC = 60;
-  let bad = null, steps = 0; const count = { gem: 0, gemDrop: 0, pick: 0, rockWarn: 0, rockLand: 0, stun: 0, lift: 0, fail: 0 };
+  let bad = null, steps = 0; const count = { gem: 0, gemDrop: 0, pick: 0, rockWarn: 0, rockLand: 0, stun: 0, lift: 0, fail: 0, coil: 0, tie: 0, untie: 0, door: 0 };
   const keep = { DIE_T: S.P.DIE_T, O2_MAX: S.P.O2_MAX, ROCK_EVERY: S.P.ROCK_EVERY, ROCK_START: S.P.ROCK_START }; S.P.DIE_T = 8; S.P.O2_MAX = 25; S.P.ROCK_EVERY = 2; S.P.ROCK_START = 0;
   const val = (w) => { let s = 0; w.gems.forEach((g, i) => { if (g.taken) s += w.cave.gems[i].big ? S.P.GEM_BIG : 1; }); return s; };
   for (let g = 0; g < games && !bad; g++) {
     let seed = 4242 + g * 7919; const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-    const w = S.createWorld(Floor1, { rope: true, seed: g + 1 }), c = w.cave, ps = [], nextAt = [], n = 2 + (g % 3);
+    const w = S.createWorld(Floor1, { seed: g + 1 }), c = w.cave, ps = [], nextAt = [], n = 2 + (g % 3);
     for (let i = 0; i < n; i++) { ps.push(S.addPlayer(w, i + 1)); nextAt.push(0); }
-    // 판마다 탐험대를 1층 여기저기(보석 · 낙석 · 승강기 근처)에 놓고 시작
-    const spots = [[3, 7], [20, 6], [30, 17], [11, 22], [25, 28], [30, 35], [15, 35], [33, 48]], at = spots[g % spots.length];
+    // 판마다 탐험대를 1층 여기저기(밧줄 방 · 문 · 보석 · 낙석 · 승강기 근처)에 놓고 시작
+    const spots = [[3, 8], [26, 8], [17, 14], [12, 24], [28, 27], [26, 38], [14, 38], [33, 44]], at = spots[g % spots.length];
     for (const p of ps) S.place(w, p, at[0], at[1]);
     let lost = 0;
     for (let i = 0; i < SEC * 120 && !bad; i++) {
@@ -621,6 +808,7 @@ console.log('\n1층에서 마구 누르기 (보석 · 낙석 · 승강기 포함
         const r = rnd(); let ix = 0, iy = 0;
         if (r < 0.35) ix = rnd() < 0.5 ? -1 : 1; else if (r < 0.5) iy = rnd() < 0.5 ? -1 : 1; else if (r < 0.9) { ix = rnd() * 2 - 1; iy = rnd() * 2 - 1; }
         S.setInput(ps[k], ix, iy); if (rnd() < 0.4) S.pressJump(ps[k]);
+        if (rnd() < 0.2) S.useRope(w, ps[k]); else if (rnd() < 0.03) S.untieAll(w, ps[k], 'self'); // 밧줄 버튼 · 길게 눌러 풀기
       }
       S.step(w); steps++;
       for (const e of w.ev) if (count[e.k] != null) count[e.k]++;
@@ -633,12 +821,15 @@ console.log('\n1층에서 마구 누르기 (보석 · 낙석 · 승강기 포함
         else if (!S.fits(c, p.x, p.y)) bad = `바위에 낌 (x ${p.x.toFixed(3)}, y ${p.y.toFixed(3)})`;
       }
       for (const l of w.loose) if ((S.solid(c, Math.floor(l.x), Math.floor(l.y - 0.15)) || !S.stand(c, Math.floor(l.x), Math.round(l.y), -1)) && !bad) bad = `흘린 보석이 바위 속이거나 떠 있음 (x ${l.x.toFixed(2)}, y ${l.y.toFixed(2)})`;
+      // 밧줄: 줄 모양 · 앞뒤 잇기가 맞고, 죽은 사람은 안 묶여 있고, 상자 밖에 나간 밧줄 수가 맞음
+      for (const r of w.ropes) { const e = Rope.check(c, r.g); if (!bad && (e || r.a.rn !== r || r.b.rp !== r || r.a.dead || r.b.dead)) bad = `밧줄이 이상함 (${e || '잇기'})`; }
+      for (let i = 0; i < c.boxes.length && !bad; i++) if (holding(w, i) !== w.boxes[i].out || w.boxes[i].out > S.P.BOX_N) bad = `${i}번 상자 밧줄 수가 안 맞음 (나간 ${w.boxes[i].out}, 든 사람 + 줄 ${holding(w, i)})`;
       if (bad) bad += ` [${g}번째 판 ${t.toFixed(2)}초]`;
       if (w.phase === 'done' || w.phase === 'fail') { S.resetRun(w); lost = 0; for (const p of ps) S.respawn(w, p); for (const p of ps) S.place(w, p, at[0], at[1]); }
     }
   }
   Object.assign(S.P, keep);
-  ok(!bad, `2~4명이 1층에서 ${SEC}초씩 ${games}판 아무렇게나 눌러도 끼거나 보석 수가 틀리지 않음 (낙석 2초마다)`, bad || `${(steps / 1e6).toFixed(2)}백만 번 계산`);
+  ok(!bad, `2~4명이 1층에서 ${SEC}초씩 ${games}판 아무렇게나 눌러도 (밧줄 버튼까지) 끼거나 보석 · 밧줄 수가 틀리지 않음 (낙석 2초마다)`, bad || `${(steps / 1e6).toFixed(2)}백만 번 계산`);
   console.log('    일어난 일: ' + Object.entries(count).map(([k, v]) => `${k} ${v}`).join(', '));
 }
 
