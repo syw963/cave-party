@@ -3,6 +3,7 @@
 // 4단계: 보석 · 낙석 · 승강기 · 결과, 1층을 봇으로 끝까지, 1층에서 마구 누르기 (보석 수가 안 맞는 일이 없는지)
 // 5단계: 밧줄 아이템 (상자 · 묶기 · 시간 · 풀기 · 한 줄), 1층 밧줄 방 넷 (혼자는 기절 · 둘이면 건넘), 둘이 누르는 문, 사람 + 봇 짝, 동료 곁으로
 // 6단계: 무작위 동굴 (방 조각 검사 · 같은 번호는 같은 동굴 · 밧줄 · 열쇠 없이는 못 감 · 봇이 끝까지). 수천 개는 tools/cavecheck.js
+//        봇이 쓰러진 동료 구하기 ('동료 곁으로' · 혼자 남아 더 못 가면 실패). 수천 번은 tools/rescuecheck.js
 //   node tools/check.js          → 전부 (40초쯤). 등불 기름 · 빛과 그림자 계산도 봐요
 //   node tools/check.js 1000     → 마구 누르기를 1000판으로 (기본 200판, 밧줄로 이은 마구 누르기는 그 1/3)
 // 밧줄 모양 계산만 따로 오래 돌려 보려면 node tools/ropegeo.js
@@ -855,6 +856,43 @@ console.log('\n무작위 동굴 (6단계)');
     worst = Math.max(worst, t); runs.push(`${s}번 ${n}명 ${t.toFixed(0)}초`);
   }
   ok(fin === 5, '봇 2~4명이 무작위 동굴 다섯 개를 승강기까지 (낙석 켬)', runs.join(', '));
+}
+
+console.log('\n봇이 쓰러진 동료 구하기 (6단계 고침)');
+// 사람 하나(봇 길을 따라 걷지만 봇이 아님, 늦게 출발)를 아무 때나 쓰러뜨려 봇이 사망 전에 와서 일으키는지. 수천 번은 tools/rescuecheck.js
+{
+  const Gen = require('../cavegen.js'), { scene } = require('./rescuecheck.js');
+  let n = 0, woke = 0, fin = 0, jumps = 0; const slow = [];
+  for (const [s, bots, at, lag] of [[4, 1, 5.72, 14.7], [14, 1, 41.74, 2.28], [26, 1, 13.44, 13.28], [61, 3, 8.47, 0.07], [205, 1, 30.69, 18.26], [252, 2, 36.77, 5.56], [329, 1, 13.78, 12.9], [7, 1, 62.78, 12.58], [90, 1, 32.49, 9.36], [57, 1, 24.05, 13.38]]) {
+    const g = Gen.generate(s), o = scene(g.src, g.route, bots, at, lag, s * 10 + bots);
+    if (!o.stunned) continue;
+    n++; if (o.woke && !o.died) woke++; if (o.end === 'done') fin++; else slow.push(`${s}번 ${o.end}`);
+  }
+  ok(n >= 9 && woke === n && fin === n, `예전에 봇이 안 와서 사망하던 장면 ${n}개: 모두 사망 전에 일으키고 승강기까지`, slow.join(', '));
+  // '동료 곁으로' 구하기: 걸어서는 못 가는 곳에 쓰러진 동료 곁으로 옮기고 기름 15초를 씀
+  const g = Gen.generate(4), w = S.createWorld(g.src, { seed: 1 }), A = S.addPlayer(w, 1), B = S.addPlayer(w, 2);
+  const sp = w.cave.spawns[0], oil0 = w.oil;
+  S.place(w, A, sp.x, sp.y); S.place(w, B, (w.cave.lift.x0 + w.cave.lift.x1) / 2, w.cave.lift.y);
+  for (let i = 0; i < 30; i++) S.step(w);
+  A.stun = S.P.DIE_T; w.ev.length = 0;
+  const moved = S.rescueTo(w, B, A);
+  ok(moved && Math.abs(B.x - A.x) <= S.P.REVIVE_R && Math.abs(B.y - A.y) < 0.05 && Math.abs(w.oil - (oil0 - S.P.REJOIN_OIL)) < 0.01 && w.ev.some((e) => e.k === 'saveJump' && e.id === 2 && e.near === 1), "봇이 걸어서 못 가면 '동료 곁으로'처럼 쓰러진 동료 곁으로 옮김 (기름 15초)");
+  for (let i = 0; i < 2.2 / H; i++) S.step(w);
+  ok(!(A.stun > 0), '옮겨 간 곁에 2초 서 있으면 일어남');
+  // 혼자 남아 더 갈 수 없음: 나머지는 사망, 밧줄 방 없이는 승강기까지 못 감 → 실패 (판이 멈추지 않게)
+  const w2 = S.createWorld(g.src, { seed: 1 }), H1 = S.addPlayer(w2, 1), B2 = S.addPlayer(w2, 2);
+  S.place(w2, B2, (w2.cave.lift.x0 + w2.cave.lift.x1) / 2, w2.cave.lift.y); // (곁에 있으면 일으켜 주니 멀리)
+  for (let i = 0; i < 30; i++) S.step(w2);
+  ok(!Pilot.stranded(w2), '둘 다 멀쩡하면 더 갈 수 있음');
+  B2.stun = S.P.DIE_T; ok(!Pilot.stranded(w2), '동료가 쓰러져 있기만 하면 (일으킬 수 있음) 아직 아님');
+  B2.stun = 0.01; for (let i = 0; i < 3; i++) S.step(w2);
+  ok(B2.dead && Pilot.stranded(w2), '동료가 사망하고 혼자 남아 밧줄 방을 건널 수 없으면 더 갈 수 없음');
+  ok(S.failFloor(w2, 'alone') && w2.phase === 'fail' && w2.result && w2.result.why === 'alone' && !w2.result.ok, '그러면 그 층은 실패 (결과에 까닭)');
+  const w3 = S.createWorld(g.src, { seed: 1 }), H3 = S.addPlayer(w3, 1), B3 = S.addPlayer(w3, 2);
+  S.place(w3, H3, (w3.cave.lift.x0 + w3.cave.lift.x1) / 2 - 3, w3.cave.lift.y);
+  for (let i = 0; i < 30; i++) S.step(w3);
+  B3.stun = 0.01; for (let i = 0; i < 3; i++) S.step(w3);
+  ok(B3.dead && !Pilot.stranded(w3), '혼자 남아도 밧줄 방 없이 승강기까지 갈 수 있으면 계속');
 }
 
 console.log('\n1층에서 마구 누르기 (보석 · 낙석 · 승강기 · 밧줄 아이템 포함)');

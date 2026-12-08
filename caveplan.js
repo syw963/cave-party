@@ -143,25 +143,25 @@
   const atLift = (B) => (x, y, cl) => !cl && B.c.lift && y === B.c.lift.y && x >= B.c.lift.x0 && x < B.c.lift.x1;
 
   // ---------- 봇 길 만들기 ----------
-  // 칸 길을 pilot.js의 동작으로: 같은 쪽으로 이어 걷는 것은 ['walk', x] 하나, 사다리는 ['walk', 사다리] + ['climb', y],
+  // 칸 길을 pilot.js의 동작으로: 같은 쪽으로 이어 걷는 것은 ['walk', x, 도착 높이] 하나 (높이는 봇이 길로 돌아갈 자리를 찾을 때 씀), 사다리는 ['walk', 사다리] + ['climb', y],
   // 밧줄 방은 ['room', i], 열쇠 수정을 가지러 갔다 오는 곁길은 ['need', 열쇠, n] (누가 이미 가져갔으면 n개 건너뜀)
   // 칸 길 → 동작 목록. cut: 이 칸에서 걷기를 끊고 그 자리(동작 번호)를 marks에 적음
   function core(path, B, cut) {
     const ops = [], marks = [];
-    let walk = null; // { d, x }
-    const flush = () => { if (walk) { ops.push(['walk', walk.x]); walk = null; } };
+    let walk = null; // { d, x, y }
+    const flush = () => { if (walk) { ops.push(['walk', walk.x, walk.y]); walk = null; } };
     const curX = () => { for (let k = ops.length - 1; k >= 0; k--) if (ops[k][0] === 'walk') return ops[k][1]; return null; };
     for (let k = 1; k < path.length; k++) {
       const a = path[k - 1], b = path[k], h = b.how || {};
       if (cut.has(k - 1)) { flush(); marks.push({ k: k - 1, at: ops.length }); }
       if (h.kind === 'walk' || h.kind === 'step' || h.kind === 'gap' || h.kind === 'side' || h.kind === 'drop') {
         if (walk && walk.d !== h.d) flush();
-        if (!walk) walk = { d: h.d, x: 0 };
-        walk.x = b.x + 0.5;
+        if (!walk) walk = { d: h.d, x: 0, y: 0 };
+        walk.x = b.x + 0.5; walk.y = b.y;
         if (h.kind === 'drop') flush();       // 내려선 데서 끊음 (그 너머 같은 높이로 뛰어 버리지 않게)
       } else if (h.kind === 'grab' || h.kind === 'climb' || h.kind === 'top' || h.kind === 'bottom') {
         flush();
-        if (h.kind === 'grab' && curX() !== a.x + 0.5) ops.push(['walk', a.x + 0.5]);
+        if (h.kind === 'grab' && curX() !== a.x + 0.5) ops.push(['walk', a.x + 0.5, a.y]);
         // 사다리를 떠날 때까지 모아서 climb 하나로
         let e = k; while (e + 1 < path.length && path[e + 1].cl && !cut.has(e)) e++;
         const nxt = path[e + 1]; let yEnd = path[e].y;
@@ -174,7 +174,7 @@
         if (!h.pit && R.bot) { // 끝에서 1.6m 앞까지만 걸어가고 나머지는 밧줄 방 동작이 함
           const bx = R.bot.edge - R.bot.dir * 1.6, last = ops[ops.length - 1];
           if (last && last[0] === 'walk' && marks.every((q) => q.at !== ops.length)) last[1] = bx;
-          else if (Math.abs((curX() == null ? bx : curX()) - bx) > 0.3) ops.push(['walk', bx]);
+          else if (Math.abs((curX() == null ? bx : curX()) - bx) > 0.3) ops.push(['walk', bx, a.y]);
         }
         ops.push(['room', h.room]);
       }

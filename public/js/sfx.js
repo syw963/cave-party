@@ -19,6 +19,7 @@
 //   2층       crumbleWarn(바닥에 금이 감) · crumble(바닥이 꺼짐) · bats(박쥐 떼 날갯짓, e.k2 세기 0~1) · batSteal(보석을 채 감) · batScatter(빛에 흩어짐) · bubble · splash(e.v)
 //   3층       lavaWarn(틈이 붉어짐) · lava(불기둥) · lavaHit(용암에 닿음) · lavaBubble
 //   5단계     coil · tie · untie(e.why) · ropeWarn · plate(e.n · e.need) · door(e.lock) · key · gas · thin (아래 EV 표에 이미 있음)
+//   봇 구하기 saveJump(봇이 쓰러진 동료 곁으로 달려감, e.id 봇 · e.near 쓰러진 사람. 아래 EV 표에 있음)
 //   붕괴      collapse(붕괴 시작, 자리 없음) · debris(붕괴 구역 끝에서 돌무더기, 0.3초쯤마다)
 //   층 · 투표 voteOpen · voteTick(e.left 남은 초) · vote(누가 누름, e.down 1/0) · voteEnd(e.down 1/0) · floor(새 층 도착, e.n) · tool(대기실에서 도구 고름, e.tool 'pick'|'lamp'|'hook'|'shield') · count(e.n 3·2·1·0)
 // 붕괴 음악은 frame({ collapse: true })로 켜요.
@@ -63,6 +64,7 @@ const EV = {
   rockFall: (p, e) => call(fx, 'rockFall', rockAt.get(e.rid) || p),
   drop: (p) => call(fx, 'drop', p),
   spawn: (p) => call(fx, 'spawn', p),
+  saveJump: (p) => call(fx, 'spawn', p),                                           // 봇이 쓰러진 동료 곁으로 달려감 ('동료 곁으로'와 같음)
   jarBack: (p) => call(fx, 'jarBack', p),
   floorDone: () => call(fx, 'liftArrive', null),
   // 5단계 밧줄 아이템 · 둘이 누르는 문 (갈고리 도구가 밧줄로 합쳐져서 갈고리 소리를 씀)

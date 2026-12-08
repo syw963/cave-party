@@ -134,13 +134,12 @@ function botBrain(n) { const r = settings.cave === 'random' ? rnd.route : ROUTES
 function resetBots() { let n = 0; for (const p of players.values()) if (p.bot) Object.assign(p, botBrain(n++)); world.botClaims = null; for (const sp of world.players) sp.want = -1; }
 // 사람은 줄에서 마지막 사람 뒤(봇 앞)에 섬
 const humanSlot = () => world.players.filter((sp) => { const p = byId(sp.id); return p && !p.bot; }).length;
-// 밧줄 아이템 동굴(밧줄 방이 있음)에 사람이 혼자면 봇 동료 하나는 꼭 (밧줄 방은 둘이어야 건넘)
-const needBots = () => (!world.rope && world.cave.rooms.length && humans() === 1 ? 1 : 0);
+// (봇은 큰 화면의 시범 봇 +로 넣을 때만. 2026-12-08 정우: 혼자 들어와도 저절로 봇이 붙지 않게. 혼자면 밧줄 방에서 폰이 안내함)
 // 판이 벌어진 뒤(누가 움직임)에 들어온 사람 · 봇은 처음 자리가 아니라 동료 곁에서 시작 (내려간 길은 되돌아올 수 없어서)
 const midGame = () => !world.rope && world.cave.rooms.length && world.phase === 'play' && world.players.some((q) => q.go);
 function syncBots() {
   const bots = [...players.values()].filter((p) => p.bot);
-  const want = Math.max(0, needBots(), Math.min(settings.bots, MAX_PLAYERS - humans()));
+  const want = Math.max(0, Math.min(settings.bots, MAX_PLAYERS - humans()));
   while (bots.length > want) { const b = bots.pop(); players.delete(b.key); S.removePlayer(world, b.id); }
   while (bots.length < want) {
     const id = nextId++; botSeq++;
@@ -163,7 +162,7 @@ function setCave(id, seed) {
   settings.cave = id; world = newWorld();
   for (const pid of order) S.addPlayer(world, pid);
   for (const sp of world.players) S.respawn(world, sp); // 각자 출발 자리로
-  resetBots(); syncBots(); world.ev.length = 0; // (밧줄 방이 있는 동굴에 사람이 혼자면 봇 동료가 생김)
+  resetBots(); syncBots(); world.ev.length = 0;
   frameSeq++;
   const s = JSON.stringify(caveMsg()); for (const ws of hosts) send(ws, s);
   for (const p of players.values()) if (p.ws) { p.lastSent = ''; phoneState(p); }
@@ -178,7 +177,7 @@ function again() {
 // 이번 판에서 센 것 (기록용): 탐험가 id → 같이 캔 큰 보석 · 산소 구역에서 산소를 채운 횟수 · 주운 기름 항아리 · 사망했는지,
 // 승강기가 출발한 시각(동굴 시계), 조작감을 바꿨는지 · G로 옮겼는지, 기록한 결과와 그 결과 메시지에 붙일 rec
 let run = newRun();
-function newRun() { return { by: new Map(), liftAt: -1, tuned: !tuneDefault(), moved: false, result: null, rec: null }; }
+function newRun() { return { by: new Map(), liftAt: -1, tuned: !tuneDefault(), moved: false, result: null, rec: null, people: humans() > 0 }; } // (people: 이 판에 사람이 있었음)
 function tally(id) { let t = run.by.get(id); if (!t) run.by.set(id, (t = { big: 0, airs: 0, jars: 0, died: 0 })); return t; }
 function tuneDefault() { for (const k of Object.keys(S.TUNE)) if (S.P[k] !== S.DEFAULTS[k]) return false; return true; }
 let wipeAt = 0;   // (연습 동굴) 모두 쓰러진 뒤 처음 자리로 돌아갈 시각
@@ -201,6 +200,7 @@ function dropPlayer(p) {
 
 // ---------- 진행 ----------
 let lastReal = performance.now(), acc = 0;
+let strandT = 0;
 function tick() {
   const now = performance.now();
   acc += Math.min(0.1, (now - lastReal) / 1000); lastReal = now;
@@ -209,6 +209,8 @@ function tick() {
     acc -= S.P.H; n++;
     driveBots();
     S.step(world);
+    // 혼자 남아 더 갈 수 없음 (나머지는 사망, 밧줄 방은 둘이 건넘): 판이 멈추지 않게 그 층을 실패로 끝냄 (1초마다 봄)
+    if ((strandT += S.P.H) >= 1) { strandT = 0; if (Pilot.stranded(world)) { S.failFloor(world, 'alone'); console.log('  혼자 남아 밧줄 방을 건널 수 없음: 1층 실패'); } }
   }
   if (!n) return;
   if (world.ev.length) { events(world.ev); world.ev.length = 0; }
@@ -219,6 +221,13 @@ function tick() {
   for (const p of players.values()) if (p.ws) phoneState(p);
 }
 setInterval(tick, LOOP_MS);
+// 사람이 들어와 있는데 아직 아무도 움직이지 않음: 봇은 출발 자리에서 기다림 (봇이 먼저 멀리 가 버려 사람이 혼자 남지 않게).
+// 사람이 없으면(봇만) 그냥 감
+function waitPeople() {
+  let any = false;
+  for (const p of players.values()) { if (p.bot) continue; any = true; const sp = S.getPlayer(world, p.id); if (sp && sp.go) return false; }
+  return any;
+}
 function driveBots() {
   const h = S.P.H;
   for (const p of players.values()) {
@@ -226,7 +235,7 @@ function driveBots() {
     const sp = S.getPlayer(world, p.id); if (!sp) continue;
     if (!world.rope) { // 1층 (밧줄 아이템) · 시험 동굴: 봇마다 자기 길
       if (world.cave.lift) {
-        if (world.phase !== 'play') { S.setInput(sp, 0, 0); continue; }
+        if (world.phase !== 'play' || waitPeople()) { S.setInput(sp, 0, 0); continue; } // (사람이 있으면 사람이 움직이기 시작할 때까지 출발 자리에서 기다림)
         if (p.pilot.failed) { // 막힘: 동료 곁으로 옮겨 가장 가까운 데부터 이어서 (같이 건널 동료가 다 앞서 갔을 때 등). 곁에 설 동료가 없으면 처음 자리에서
           const q = world.cave.rooms.length ? S.joinNear(world, sp) : null;
           console.log(`  ${p.name}: ${p.pilot.failed} → ${q ? '동료 곁으로' : '처음 자리에서 다시'}`);
@@ -270,7 +279,8 @@ function events(list) {
     else if (e.k === 'wake') { if (p && p.ws) send(p.ws, { t: 'fx', k: 'wake' }); const q = byId(e.by); if (e.o2 && q && q.ws) send(q.ws, { t: 'fx', k: 'share', o2: e.o2 }); }
     else if (e.k === 'die') { if (p && p.ws) send(p.ws, { t: 'fx', k: 'die' }); if (p) console.log(`  ${p.name} 사망`); }
     else if (e.k === 'wipe') { if (!world.cave.lift) wipeAt = performance.now() + WIPE_MS; for (const q of players.values()) if (q.ws) send(q.ws, { t: 'fx', k: 'wipe' }); }
-    else if (e.k === 'fail') { resultAt = performance.now() + FAIL_MS; console.log(`  탐험대가 모두 쓰러짐: 1층 실패 (캔 보석 ${world.result.lost}개를 잃음)`); }
+    else if (e.k === 'fail') { resultAt = performance.now() + FAIL_MS; if (!e.why) console.log(`  탐험대가 모두 쓰러짐: 1층 실패 (캔 보석 ${world.result.lost}개를 잃음)`); }
+    else if (e.k === 'saveJump') { const q = byId(e.near); if (q && q.ws) send(q.ws, { t: 'fx', k: 'saved' }); if (p) console.log(`  ${p.name}: 쓰러진 ${q ? q.name : '?'} 곁으로 (기름 -${e.oil}초)`); }
     else if (e.k === 'floorDone') showResult();
     else if (e.k === 'gem') { for (const id of e.ids) { const q = byId(id); if (q && q.ws) send(q.ws, { t: 'fx', k: e.big ? 'gemBig' : 'gem' }); } }
     else if (e.k === 'lift') { for (const q of players.values()) if (q.ws) send(q.ws, { t: 'fx', k: 'lift' }); console.log(`  승강기 출발: 보석 ${e.gems}개`); }
@@ -389,6 +399,8 @@ function phoneState(p) {
     m.to = p.tieTo || '';
     const r = sp.rp || sp.rn;
     if (r) { const q = byId((r.a === sp ? r.b : r.a).id); m.tied = Math.ceil(r.t); m.tw = q ? q.name : ''; m.tn = (sp.rp ? 1 : 0) + (sp.rn ? 1 : 0); }
+    // 혼자 밧줄 방에 옴 (같이 건널 동료가 아무도 없음): 봇을 넣거나 친구를 부르라고
+    if (S.roomAt(world.cave, sp.x, sp.y - 0.5) >= 0 && !sp.dead && !world.players.some((q) => q !== sp && !q.dead && !q.away)) m.solo = 1;
   }
   { // 쓰러진 동료 가운데 가장 가까운 사람: 이름 · 거리(m) · 사망까지 남은 초
     let best = null, bd = Infinity;
@@ -461,7 +473,9 @@ function onPhone(ws, m) {
       syncBots();                 // (자리가 모자라면 봇이 빠짐)
       p.color = freeColor();
       const sp = S.addPlayer(world, p.id, humanSlot()); // 밧줄 동굴: 마지막 사람 뒤에 이어 섬 (그 사람 자리에서 시작)
-      if (midGame()) S.joinNear(world, sp);               // 1층: 판이 벌어졌으면 동료 곁에서
+      if (midGame() && !run.people) { console.log('  봇만 하던 판에 사람이 들어옴 → 처음부터 같이'); resetAll(); } // (봇이 먼저 멀리 가 있지 않게)
+      else if (midGame()) S.joinNear(world, sp);          // 1층: 판이 벌어졌으면 동료 곁에서
+      run.people = true;
       console.log(`  + ${name}`);
     } else p.name = name;
     attach(ws, p); return;
