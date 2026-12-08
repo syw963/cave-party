@@ -906,6 +906,32 @@
     }
     return null;
   }
+  // 쓰러진 동료 곁으로 (봇이 구하러 갈 때. 걸어서는 사망 전에 못 가는 곳: 이미 아래로 내려왔거나, 밧줄 방 위 등)
+  // '동료 곁으로'와 같이 탐험대 기름 REJOIN_OIL초를 씀. 옮겼으면 true
+  function rescueTo(w, p, q) {
+    if (w.rope || w.phase !== 'play' || !q || q === p || q.dead || !(q.stun > 0) || !q.ground || p.dead || p.stun > 0) return false;
+    const c = w.cave;
+    for (const dx of [-0.6, 0.6, -0.9, 0.9, 0]) {
+      const x = q.x + dx;
+      if (!fits(c, x, q.y) || !stand(c, Math.floor(x), Math.round(q.y), -1)) continue;
+      untieAll(w, p, 'spawn'); dropCoil(w, p);
+      loose(p); p.dropT = 0; p.coyote = p.buf = 0;
+      moveTo(w, p, x, q.y); p.face = dx > 0 ? -1 : 1;
+      w.oil = Math.max(0, w.oil - P.REJOIN_OIL);
+      w.ev.push({ k: 'saveJump', id: p.id, near: q.id, oil: P.REJOIN_OIL });
+      return true;
+    }
+    return false;
+  }
+  // 이 층을 더 갈 수 없어서 실패 (모두 쓰러짐과 같은 처리. why: 결과 화면에 보일 까닭)
+  function failFloor(w, why) {
+    if (!w.cave.lift || w.phase !== 'play') return false;
+    const lost = w.bag + w.loose.length, cartLost = Math.ceil(w.cart / 2);
+    w.bag = 0; w.cart -= cartLost; w.loose = []; w.rocks = []; w.phase = 'fail';
+    w.result = makeResult(w, false, lost, cartLost); w.result.why = why || '';
+    w.ev.push({ k: 'fail', why: why || '' });
+    return true;
+  }
   // 폰의 '동료 곁으로' (1층): 멀쩡한데 REJOIN_R 안에 멀쩡한 동료가 없을 때만. 탐험대 기름 REJOIN_OIL초를 씀
   const canRejoin = (w, p) => !w.rope && w.cave.rooms.length > 0 && w.phase === 'play' && !p.dead && !(p.stun > 0) && !p.inLift &&
     !w.players.some((q) => q !== p && !q.dead && !(q.stun > 0) && Math.hypot(q.x - p.x, q.y - p.y) < P.REJOIN_R);
@@ -1342,5 +1368,5 @@
 
   return { P, D, DEFAULTS, TUNE, T, tune, tuneReset, jumpInfo, parseCave, tileAt, solid, thin, stand, fits, support, createWorld, addPlayer, removePlayer, getPlayer, respawn, place, moveTo, setInput, pressJump, step, snapshot, ropeSnap, jarMask, keyMask, resetFloor, resetRun, lampR, limitOf, supportRope, waist,
     gemMask, gemProg, looseSnap, rockSnap, gemTotal, mult, reach,
-    useRope, tieTarget, untie, untieAll, chains, roomAt, zoneAt, joinNear, rejoin, canRejoin, ropeTimes, boxSnap, doorMask, plateSnap, setDoor, shutDoors };
+    useRope, tieTarget, untie, untieAll, chains, roomAt, zoneAt, joinNear, rejoin, canRejoin, rescueTo, failFloor, ropeTimes, boxSnap, doorMask, plateSnap, setDoor, shutDoors };
 });

@@ -206,7 +206,7 @@ async function e2e() {
     const hall = await host.wait((m) => m.t === 'hall', 3000, '명예의 전당 판');
     ok(hall.runs.length === 1 && hall.top.clears.some((x) => x[0] === 'botA') && hall.top.titles.length === 2, "큰 화면 { t: 'hall' } → 상위 판 + 계정 순위");
     // 조작감을 바꾼 판: 탐험대를 승강기에 옮겨 바로 끝냄 (G와 같음. 승강기 자리는 지금 동굴에서: 6단계부터 기본은 무작위 동굴)
-    // (5단계부터 1층에 사람이 혼자면 봇 하나가 저절로 같이 들어옴. 봇은 옮길 수 없어서 손님 폰을 하나 더 넣어 사람 둘로)
+    // (손님 폰을 하나 더 넣어 사람 둘로. 5단계에는 혼자면 봇이 저절로 붙었는데 2026-12-08부터는 시범 봇 +로 넣을 때만. 둘이어도 그대로 시험됨)
     phone2 = client(port); await phone2.open; phone2.send({ t: 'join', key: 'checkrecphone02', name: '손님폰' });
     const you2 = await phone2.wait((m) => m.t === 'you' && m.id, 3000, '둘째 폰 참가');
     // (층을 마치고 '다시 하기'를 하면 무작위 동굴은 새 동굴이 되니까 옮길 때마다 지금 동굴의 승강기 자리를 봄)

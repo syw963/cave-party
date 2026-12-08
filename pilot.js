@@ -9,7 +9,7 @@ const Rope = require('./rope.js');
 const Plan = require('./caveplan.js');
 
 // 시험 동굴(testcave.js)을 출발에서 깃발까지 가는 길. 한 줄이 동작 하나:
-//   ['walk', x]        x까지 걸어감 (1m 턱과 같은 높이의 틈은 알아서 뜀. 낮은 데로는 그냥 내려섬)
+//   ['walk', x, y?]    x까지 걸어감 (1m 턱과 같은 높이의 틈은 알아서 뜀. 낮은 데로는 그냥 내려섬). y: 도착 높이 (길 찾기가 만든 길에만, 길로 돌아갈 때 씀)
 //   ['hop', 방향, y]   그 방향으로 뛰어서 높이 y인 곳에 내려섬
 //   ['climb', y]       사다리를 타고 발 높이가 y가 될 때까지 오르내림
 //   ['grab']           제자리에서 뛰어 머리 위 사다리를 잡음
@@ -104,6 +104,7 @@ function drive(w, p, b, h) {
   }
   if (op[0] === 'save') return saveStep(w, p, b, h, op);
   if (op[0] === 'rejoin') { b.route = b.back || b.route; b.back = null; b.i = op[1] - 1; return next(b); } // 원래 길로 돌아옴
+  if (op[0] === 'replan') { b.route = b.back || b.route; b.back = null; S.setInput(p, 0, 0); return rejoin(w, p, b, op[1]); } // 열쇠를 줍고 나서 다시 길 찾기
   if (op[0] === 'need') return needStep(w, p, b, h, op);
   if (op[0] === 'gems') { // 곁길의 보석들: 다 캤거나, 갔다 와서 다음 산소 구역까지 갈 산소(op[3])가 모자라면 곁길(n개)을 건너뜀
     const left = (op[1] || []).some((gi) => w.gems && w.gems[gi] && !w.gems[gi].taken);
@@ -222,6 +223,8 @@ const inRect = (R, q) => q.x >= R.x0 && q.x <= R.x1 && q.y - 0.45 >= R.y0 && q.y
 const onTop = (R, q) => q.ground && Math.abs(q.y - R.top) < 0.05 && inRect(R, q) && (q.x - R.edge) * R.dir < 0.35;
 const onLow = (R, q) => q.ground && Math.abs(q.y - R.low) < 0.05 && inRect(R, q);
 const airborne = (q) => !q.ground && !q.climb;
+// 밧줄 방 안인데 위 바닥 · 아래 바닥(선반 · 건너편 · 구덩이 밑) · 나가는 자리 · 굴 바닥 어느 높이도 아님
+const lostIn = (R, q) => inRect(R, q) && [R.top, R.low, R.bottom, R.out && R.out[1]].every((y) => y == null || Math.abs(q.y - y) > 0.6);
 // 아직 이 방을 안 건넌 동료가 있음 (그 방 위 바닥 높이 이상에 있는 사람)
 //  봇끼리는 같은 길을 따라가니까 높이 대신 길에서 몇 번째 동작인지로 봄 (곁길로 그 방보다 아래에 다녀오는 중일 수 있어서)
 const behindOf = (R, me, q) => (q.isBot && me.isBot && q.botI != null && me.botI != null ? q.botI < me.botI || (q.botI === me.botI && q.y <= R.top + 0.5) : q.y <= R.top + 0.5);
@@ -249,8 +252,13 @@ function roomStep(w, p, b, h) {
   const leave = () => { b.rm = null; if (isTied(p)) S.untieAll(w, p, 'self'); const cl = w.botClaims; if (cl && cl.get('room' + R.i) === p.id) cl.delete('room' + R.i); next(b); };
   s.t += h;
   if (p.stun > 0 || p.dead) { stand(); return; }
+  // 방 안의 엉뚱한 바닥에 떨어짐 (틈 밑 구덩이 등. 쓰러진 짝에 끌려 떨어졌을 때): 길 찾기로 원래 길에 돌아가서 이 방을 처음부터
+  s.lost = p.ground && !p.climb && !isTied(p) && lostIn(R, p) ? (s.lost || 0) + h : 0;
+  if (s.lost > 0.6) { b.rm = null; const cl = w.botClaims; if (cl) for (const [k, id] of cl) if (id === p.id) cl.delete(k); rejoin(w, p, b, b.i); return; }
+  // 짝과 묶였지만 아직 둘 다 위 바닥에 서 있는데(내려가기 전) 가까이 쓰러진 동료가 있거나, 25초 넘게 그대로면: 줄을 풀고 처음부터
+  if (mate && (s.st === 'paired' || s.st === 'go') && p.ground && mate.ground && !mate.hang && (rescueX(w, p) != null || s.t > 25)) { S.untieAll(w, p, 'self'); return go('enter'); }
   // 줄에 안 묶였고 땅에 섰으면: 떨어지는 돌 피하기, 가까이 쓰러진 동료 일으키기
-  if (p.ground && !mate) {
+  if (p.ground && (!mate || !able(mate))) {
     const esc = dodge(w, p); if (esc) { S.setInput(p, esc, 0); return; }
     const tx = rescueX(w, p); if (tx != null) { S.setInput(p, toward(tx - p.x), 0); return; }
   }
@@ -282,7 +290,7 @@ function roomStep(w, p, b, h) {
       const cand = w.players.find((q) => q !== p && able(q) && onTop(R, q) && !isTied(q) && Math.abs(q.x - p.x) < 2.6 && (q.isBot ? q.want === R.i : true));
       if (cand && p.coil >= 0 && (cand.coil < 0 || w.players.indexOf(p) < w.players.indexOf(cand))) S.useRope(w, p);
       // 같이 건널 동료가 올 수 없음 (모두 이 방보다 아래로 내려갔거나 나감. 내려간 길은 되돌아올 수 없음): 막힘 → 서버가 동료 곁으로 옮김
-      s.lone = w.players.some((q) => q !== p && able(q) && (inRect(R, q) || behindOf(R, p, q) || (q.isBot && q.botI === p.botI))) ? 0 : (s.lone || 0) + h;
+      s.lone = w.players.some((q) => q !== p && !q.dead && !q.away && (inRect(R, q) || behindOf(R, p, q) || (q.isBot && q.botI === p.botI))) ? 0 : (s.lone || 0) + h; // (쓰러진 동료도 셈: 일으키면 옴)
       if (s.lone > 6) { b.rm = null; return fail(b, p, '같이 건널 동료가 없음'); }
       return;
     }
@@ -303,6 +311,8 @@ function roomStep(w, p, b, h) {
         if (s.t < 8) { S.setInput(p, -d * 0.6, 0); return; }
         stand(); return;
       }
+      // 짝이 꼭대기 바로 밑에 매달렸는데 내가 끝에 붙어 서 있음 (쓰러져 끝까지 끌려갔다 일어남 등): 줄이 모서리에 걸려야 올라서니까 뒤로 물러남
+      if (mate.hang && mate.y < p.y + 0.9 && p.ground && (p.x - anchorX) * d > 0.15) { S.setInput(p, -d * 0.5, 0); return; }
       if (onLow(R, mate) && able(mate) && !mate.hang) return pit ? stand() : go('jump');
       if (pit && onTop(R, mate) && able(mate) && s.t > 0.5) return leave();
       if (onTop(R, mate) && !mate.hang && s.t > 0.5) return go('paired');
@@ -313,6 +323,7 @@ function roomStep(w, p, b, h) {
     case 'go': { // 먼저 내려가기: 짝이 버티고 서 있으면 끝으로 걸어 나감
       if (!mate) return go('enter');
       if (!p.ground && !p.climb) return go('go2');
+      if (airborne(mate) || mate.hang || mate.y > p.y + 0.5) return go('hold'); // (둘이 같이 먼저 가려다 짝이 먼저 내려감: 내가 버팀)
       if (mate.ground && able(mate) && Math.abs(mate.vx) < 0.6 && (!mate.isBot || Math.abs(mate.x - anchorX) < 0.4)) { S.setInput(p, d * 0.5, 0); return; }
       stand(); return;
     }
@@ -335,6 +346,12 @@ function roomStep(w, p, b, h) {
         return;
       }
       if (onTop(R, p)) return leave();
+      // 끌어올려 줄 짝이 없음 (짝이 사망 · 나감 · 줄 시간이 끝남): 위에 사람이 있으면 묶어 주길 20초, 아니면 6초 기다리다 막힘 → 서버가 동료 곁으로 옮김
+      if (!mate && p.ground && onLow(R, p)) {
+        s.alone = (s.alone || 0) + h;
+        const humanTop = w.players.some((q) => q !== p && !q.isBot && able(q) && onTop(R, q));
+        if (s.alone > (humanTop ? 20 : 6)) { b.rm = null; return fail(b, p, '구덩이에서 끌어올려 줄 짝이 없음'); }
+      } else s.alone = 0;
       if (p.ground && !p.hang && Math.abs(p.x - R.lowX) > 0.15 && s.t < 6) { walk(R.lowX, 0.6); return; }
       S.setInput(p, 0, -1); return;
     }
@@ -353,10 +370,12 @@ function roomStep(w, p, b, h) {
       const claims = w.botClaims || (w.botClaims = new Map()), key = 'jump' + R.i, who = claims.get(key), whoP = who != null && w.players.find((q) => q.id === who);
       if (whoP && whoP !== p && (!able(whoP) || !onTop(R, whoP) && whoP.ground)) claims.delete(key);
       if (claims.has(key) && claims.get(key) !== p.id) { if (mate) S.untieAll(w, p, 'self'); walk(queueX); return; }
+      // 상자가 비었고 나는 밧줄이 없는데, 위에서 기다리는 다른 동료가 밧줄을 들고 있으면 그 동료가 먼저 (서로 기다리다 멈추지 않게)
+      if (!mate && p.coil < 0 && boxLeft <= 0 && w.players.some((q) => q !== p && able(q) && onTop(R, q) && q.coil >= 0 && !isTied(q))) { dropClaim(); walk(queueX); return; }
       claims.set(key, p.id);
       if (mate !== k) {
         if (mate) { S.untieAll(w, p, 'self'); return; }
-        if (p.coil < 0) { if (boxLeft > 0) walk(box.x); else stand(); return; }
+        if (p.coil < 0) { if (boxLeft > 0) walk(box.x); else walk(goX, 0.6); return; } // (상자가 비었으면 끝에서 기다림: 아래에서 밧줄을 든 동료가 묶어 줌)
         if (!walk(goX, 0.6)) return;
         const tg = S.tieTarget(w, p); // 묶으면 받쳐 줄 사람 대신 옆 동료와 묶일 것 같으면 그 동료와 짝을 지음
         if (tg && tg.q !== k && able(tg.q) && onTop(R, tg.q)) { dropClaim(); return go('enter'); }
@@ -380,7 +399,11 @@ function roomStep(w, p, b, h) {
       if (mate && (mate.hang || airborne(mate))) { stand(); return; } // 누가 나와 묶여 뛰어내리는 중
       const keeper = w.players.find((q) => q.isBot && able(q) && onLow(R, q) && !(q.rp && q.rn));
       if (!pit && onLow(R, p) && behind(w, R, p) && keeper === p) {
-        if (Math.abs(p.x - R.lowX) > 0.35) walk(R.lowX, 0.4); else stand();
+        if (Math.abs(p.x - R.lowX) > 0.35) { walk(R.lowX, 0.4); return; }
+        stand();
+        // 내가 밧줄을 들고 있고 상자는 비었는데, 뛰어내릴 차례인 동료가 밧줄 없이 끝에서 기다리면 아래에서 묶어 줌
+        const jw = w.botClaims && w.botClaims.get('jump' + R.i), J = jw != null && w.players.find((q) => q.id === jw);
+        if (p.coil >= 0 && !mate && J && able(J) && onTop(R, J) && J.coil < 0 && !isTied(J) && boxLeft <= 0) { const tg = S.tieTarget(w, p); if (tg && tg.q === J) S.useRope(w, p); }
         return;
       }
       if (!R.out) return leave();
@@ -435,35 +458,49 @@ function needStep(w, p, b, h, op) {
   b.wn = 0; next(b);
 }
 
-// ---------- 멀리 쓰러진 동료 구하러 가기 (6단계) ----------
+// ---------- 쓰러진 동료 구하러 가기 ----------
 // 같은 높이 8m 안이 아니라서 rescueX로는 못 가는 곳(아래층으로 떨어짐 등)에 쓰러진 동료(사람이든 봇이든)가 있으면,
 // 맡은 봇이 없을 때 길 찾기(caveplan.js)로 그 옆까지 가는 길을 만들어 감. 사망까지 남은 시간 안에 갈 수 있을 때만.
-// 일으키고 나면 원래 길에서 지금 자리와 가장 가까운 데부터 이어서 감 (resume). 밧줄 방 · 문 앞 · 묶인 중에는 안 감
+// 걸어서는 못 가거나 늦으면(이미 아래로 내려왔음 · 밧줄 방 위 · 승강기 안 등) 쓰러지고 SAVE_WAIT초 뒤 '동료 곁으로'(기름 15초)로 곁에 가서 일으킴.
+//   (가까이 멀쩡한 사람이 있으면 그 사람이 일으키게 조금 더 기다림)
+// 일으키고 나면 원래 길에서 지금 자리와 가장 가까운 데부터 이어서 감 (rejoin). 다른 동료와 묶여 건너는 중에는 안 감 (그 동료가 떨어지니까)
+const SAVE_WAIT = 4, SAVE_HUMAN = 20;
 function startSave(w, p, b, h) {
   b.sq = (b.sq || 0) - h; if (b.sq > 0) return;
   b.sq = 0.5;
-  if (!p.ground || p.climb || p.rp || p.rn || p.coil >= 0 || w.phase !== 'play') return;
-  const op = b.done ? null : b.route[b.i];
-  if (op && (op[0] === 'room' || op[0] === 'door')) return;
-  const claims = claimsOf(w);
+  if (w.phase !== 'play' || !able(p)) return;
+  const mate = partnerOf(p), claims = claimsOf(w);
   for (const q of w.players) {
     if (q === p || q.dead || !(q.stun > 0) || !q.ground) continue;
+    if (mate && mate !== q) return;                                       // 다른 동료와 묶여 건너는 중
     const who = claims.get('save' + q.id), whoP = who != null && w.players.find((x) => x.id === who);
     if (whoP && whoP !== p && able(whoP)) continue;                      // 다른 봇이 가는 중
     if (w.players.some((x) => x !== q && able(x) && Math.abs(x.x - q.x) <= S.P.REVIVE_R && Math.abs(x.y - q.y) <= 1)) continue; // 누가 옆에 있음
-    if (Math.abs(q.y - p.y) < 0.6 && rescueX(w, p) != null) continue;   // 같은 바닥: 그냥 걸어감
-    const B = boardOf(w), taken = (w.keys || []).reduce((m, k, i) => (k.taken ? m | (1 << i) : m), 0);
-    const qx = q.x, qy = Math.round(q.y);
-    const res = Plan.search(B, [{ x: Math.floor(p.x), y: Math.round(p.y) }], (x, y, cl) => !cl && y === qy && Math.abs(x + 0.5 - qx) <= 0.8, { noRooms: true, mask0: taken });
-    if (!res || res.cost * 1.3 + 4 > q.stun) continue;                  // 못 가거나 늦음
-    const ops = Plan.emit(Plan.pathOf(res), B, { gems: false });
+    let ops = null;
+    if (p.ground && !p.climb) {
+      if (Math.abs(q.y - p.y) < 0.6 && rescueX(w, p) === q.x && walksTo(b)) continue; // 같은 바닥: 그냥 걸어감
+      const B = boardOf(w), taken = (w.keys || []).reduce((m, k, i) => (k.taken ? m | (1 << i) : m), 0);
+      const qx = q.x, qy = Math.round(q.y);
+      const res = Plan.search(B, [here(w, p)], (x, y, cl) => !cl && y === qy && Math.abs(x + 0.5 - qx) <= 0.8, { noRooms: true, mask0: taken });
+      if (res && res.cost * 1.3 + 4 < q.stun) ops = Plan.emit(Plan.pathOf(res), B, { gems: false });
+    }
+    if (!ops) { // 걸어서는 못 감: 조금 기다렸다가 '동료 곁으로'
+      const downFor = S.P.DIE_T - q.stun;
+      const human = w.players.some((x) => x !== q && x !== p && !x.isBot && able(x) && Math.hypot(x.x - q.x, x.y - q.y) < S.P.REJOIN_R);
+      if (downFor < SAVE_WAIT || (human && q.stun > SAVE_HUMAN)) continue;
+      if (!S.rescueTo(w, p, q)) continue;
+      ops = [];
+    }
+    if (b.back) { const last = b.route[b.route.length - 1]; b.i = last && last[0] === 'rejoin' ? last[1] - 1 : 0; b.route = b.back; b.back = null; } // (돌아가던 길은 원래 길로 되돌려 둠)
     for (const [k, id] of claims) if (id === p.id) claims.delete(k);
     claims.set('save' + q.id, p.id);
     b.save = { route: b.route, i: b.i, done: b.done, q: q.id };
-    b.route = [...ops, ['save', q.id]]; b.i = 0; b.t = 0; b.phase = 0; b.done = false; b.rm = null; b.dm = null;
+    b.route = [...ops, ['save', q.id]]; b.i = 0; b.t = 0; b.phase = 0; b.done = false; b.failed = null; b.rm = null; b.dm = null;
     return;
   }
 }
+// 지금 동작이 걷다가 가까이 쓰러진 동료를 보면 일으키러 가는 동작인지 (rescueX를 봄)
+function walksTo(b) { const op = b.route[b.i]; return !!op && ['walk', 'mine', 'wait', 'room', 'door', 'need'].includes(op[0]); }
 // 쓰러진 동료 옆에 서서 일어날 때까지 (죽었거나 다른 사람이 일으켰으면 끝). 끝나면 원래 길로
 function saveStep(w, p, b, h, op) {
   const q = w.players.find((x) => x.id === op[1]);
@@ -484,10 +521,24 @@ function endSave(w, p, b) {
 // (떠난 곳 조금 앞부터 먼저) 갈 수 있는 가장 가까운 곳으로 가서 거기부터 이어 감. 못 찾으면 resume
 function rejoin(w, p, b, at) {
   const pts = routePoints(w, b.route), B = boardOf(w), taken = (w.keys || []).reduce((m, k, i) => (k.taken ? m | (1 << i) : m), 0);
-  for (const from of [Math.max(0, at - 2), 0]) {
-    const want = new Map(); for (const pt of pts) if (pt.i >= from && !want.has(pt.x + ',' + pt.y)) want.set(pt.x + ',' + pt.y, pt.i);
+  // 열쇠 수정 곁길 도중에 끊겼고 그 열쇠를 아직 아무도 안 가져갔으면: 먼저 열쇠까지 가서 줍고, 거기서 다시 길 찾기 (replan)
+  if (p.ground) for (let j = 0; j < at && j < b.route.length; j++) {
+    const op = b.route[j];
+    if (op[0] !== 'need' || op[3] || j + (op[2] || 0) < at || (taken >> op[1] & 1)) continue;
+    const k = op[1], res = Plan.search(B, [here(w, p)], (x, y, cl, mask) => !!(mask >> k & 1), { noRooms: true, mask0: taken });
+    if (!res) break;
+    b.back = b.route;
+    b.route = [...Plan.emit(Plan.pathOf(res), B, { gems: false }), ['replan', j]];
+    b.i = 0; b.t = 0; b.phase = 0; b.done = false; b.failed = null; b.rm = null; b.dm = null;
+    return;
+  }
+  // 아직 아무도 안 가져간 열쇠 수정을 가지러 가는 동작(key · need)은 건너뛰지 않음 (안 가져가면 잠긴 쇠창살 앞에서 막힘)
+  let lim = Infinity;
+  for (let i = Math.max(0, at - 2); i < b.route.length; i++) { const op = b.route[i]; if ((op[0] === 'key' || op[0] === 'need') && !(taken >> op[1] & 1)) { lim = i; break; } }
+  for (const [from, to] of [[Math.max(0, at - 2), lim], [0, lim], [Math.max(0, at - 2), Infinity], [0, Infinity]]) {
+    const want = new Map(); for (const pt of pts) if (pt.i >= from && pt.i < to && !want.has(pt.x + ',' + pt.y)) want.set(pt.x + ',' + pt.y, pt.i);
     if (!want.size || !p.ground) break;
-    const res = Plan.search(B, [{ x: Math.floor(p.x), y: Math.round(p.y) }], (x, y, cl) => !cl && want.has(x + ',' + y), { noRooms: true, mask0: taken });
+    const res = Plan.search(B, [here(w, p)], (x, y, cl) => !cl && want.has(x + ',' + y), { noRooms: true, mask0: taken });
     if (!res) continue;
     const path = Plan.pathOf(res), end = path[path.length - 1];
     b.back = b.route;
@@ -497,16 +548,37 @@ function rejoin(w, p, b, at) {
   }
   resume(b, w, p);
 }
+// 길 찾기를 시작할 칸: 몸 가운데 칸이 딛고 설 수 없으면 (사다리 굴 위에 걸쳐 섬 등) 몸이 걸친 옆 칸
+function here(w, p) {
+  const c = w.cave, y = Math.round(p.y);
+  for (const x of [Math.floor(p.x), Math.floor(p.x - S.D.HW + 0.02), Math.floor(p.x + S.D.HW - 0.02)]) if (S.stand(c, x, y, -1) && !S.solid(c, x, y - 1)) return { x, y };
+  return { x: Math.floor(p.x), y };
+}
 // 원래 길의 걷기 동작마다 끝 자리 (칸): [{ i, x, y }]
 function routePoints(w, route) {
   let y = w.cave.spawns[0] ? Math.round(w.cave.spawns[0].y) : 0; const out = [];
   for (let i = 0; i < route.length; i++) {
     const op = route[i];
-    if (op[0] === 'walk') out.push({ i, x: Math.floor(op[1]), y });
+    if (op[0] === 'walk') { if (op[2] != null) y = Math.round(op[2]); out.push({ i, x: Math.floor(op[1]), y }); } // (무작위 동굴의 걷기에는 도착 높이가 있음)
     else if (op[0] === 'climb') y = Math.round(op[1]);
     else if (op[0] === 'room') { const R = roomInfo(w, op[1]); if (R && R.kind !== 'pit') y = Math.round(R.bottom || (R.out ? R.out[1] : R.low)); }
   }
   return out;
+}
+// 더 갈 수 없음: 멀쩡한 사람이 하나만 남았고(쓰러진 사람은 없고 나머지는 사망), 그 사람이 밧줄 방 없이는 승강기까지 못 감
+// (밧줄 방은 둘이어야 건너요). 서버가 이걸 보고 그 층을 실패로 끝냄 (같은 동굴을 다시)
+function stranded(w) {
+  const c = w.cave;
+  if (w.rope || !c.lift || !c.rooms || !c.rooms.length || w.phase !== 'play') return false;
+  const inGame = w.players.filter((q) => !q.away);
+  if (inGame.length < 2 || inGame.some((q) => q.stun > 0 && !q.dead)) return false;
+  const alive = inGame.filter((q) => !q.dead);
+  if (alive.length !== 1) return false;
+  const p = alive[0];
+  if (p.inLift || !p.ground) return false;
+  const B = boardOf(w), taken = (w.keys || []).reduce((m, k, i) => (k.taken ? m | (1 << i) : m), 0);
+  const ly = Math.round(c.lift.y);
+  return !Plan.search(B, [here(w, p)], (x, y, cl) => !cl && y === ly && x + 0.5 >= c.lift.x0 && x + 0.5 <= c.lift.x1, { noRooms: true, mask0: taken });
 }
 // 길 찾기 판 (게임 중의 동굴 그대로, 지금 열린 문은 열린 것으로)
 function boardOf(w) {
@@ -590,7 +662,7 @@ function resume(b, w, p) {
   let x = w.cave.spawns[0].x, y = w.cave.spawns[0].y, best = 0, bd = Infinity;
   for (let i = 0; i < b.route.length; i++) {
     const op = b.route[i];
-    if (op[0] === 'walk') { const d = Math.abs(op[1] - p.x) + Math.abs(y - p.y) * 3; if (d < bd) { bd = d; best = i; } x = op[1]; }
+    if (op[0] === 'walk') { if (op[2] != null) y = op[2]; const d = Math.abs(op[1] - p.x) + Math.abs(y - p.y) * 3; if (d < bd) { bd = d; best = i; } x = op[1]; }
     else if (op[0] === 'climb') y = op[1]; else if (op[0] === 'hop' || op[0] === 'off') y = op[2];
     else if (op[0] === 'room') { const R = roomInfo(w, op[1]); if (R && R.kind !== 'pit') y = R.bottom || (R.out ? R.out[1] : R.low); } // 밧줄 방을 건너면 아래층
   }
@@ -705,4 +777,4 @@ function follow(w, p, f, h) {
   S.setInput(p, ix, iy);
 }
 
-module.exports = { TEST_ROUTE, ROPE_ROUTE, FLOOR1_ROUTE, createPilot, drive, createFollower, resetFollower, follow, resume };
+module.exports = { TEST_ROUTE, ROPE_ROUTE, FLOOR1_ROUTE, createPilot, drive, createFollower, resetFollower, follow, resume, stranded };

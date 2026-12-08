@@ -565,6 +565,7 @@ function onEvents(list) {
     else if (e.k === 'hold') { sfx.creak(0.3); }
     else if (e.k === 'spawn') { if (a) a.fresh = true; if (e.near != null && told(e.id) && !noHumans()) feed(`${tag(e.id)} ${tag(e.near)} 곁에서 이어서 가요`); }
     else if (e.k === 'rejoin') { feed(`${tag(e.id)} 혼자 갇혀서 ${tag(e.near)} 곁으로 옮겼어요 (기름 -${e.oil}초)`); }
+    else if (e.k === 'saveJump') { if (a) a.fresh = true; feed(`${tag(e.id)} 쓰러진 ${tag(e.near)} 곁으로 달려갔어요 (기름 -${e.oil}초)`); }
     // 5단계: 밧줄 아이템 · 둘이 누르는 문 (소리는 sfx.js EV 표에서). 봇끼리 한 일은 사람이 없을 때만 알림에 적음
     else if (e.k === 'coil') {
       const b = cave.boxes[e.box], T = performance.now() / 1000;
@@ -624,7 +625,8 @@ function layoutRects(n) {
 }
 const scaleNow = () => VH / M_TALL;
 // 카메라: 내 탐험가를 가운데에 두고, 보는 쪽과 아래쪽(내려가는 게임이라)을 조금 더 보여 줌.
-// 죽었으면 2초 뒤부터 가까운 동료를 따라가며 구경
+// 죽었으면 2초 뒤부터 살아 있는 가까운 사람 동료를 따라가며 구경. 봇은 따라가지 않음 (2026-12-08 정우: 화면이 봇에 맞춰지면 불편).
+// 살아 있는 사람 동료가 없으면 내 자리에 그대로
 function updateCam(id, rect, dt) {
   const s = scaleNow(), vw = rect.w / s, vh = rect.h / s, me = actors.get(id);
   let c = cams.get(id);
@@ -632,7 +634,7 @@ function updateCam(id, rect, dt) {
   let tgt = me;
   if (me && (me.fl & 256)) {
     c.deadT += dt;
-    if (c.deadT > 2) { let bd = 1e9; for (const a of actors.values()) if (!(a.fl & 256)) { const d = Math.hypot(a.x - me.x, a.y - me.y); if (d < bd) { bd = d; tgt = a; } } }
+    if (c.deadT > 2) { let bd = 1e9; for (const a of actors.values()) { const who = people.get(a.id); if (a.fl & 256 || !who || who.bot) continue; const d = Math.hypot(a.x - me.x, a.y - me.y); if (d < bd) { bd = d; tgt = a; } } }
   } else c.deadT = 0;
   c.watch = tgt && tgt !== me ? tgt.id : null;
   const tx0 = tgt ? tgt.x : cave.spawns[0].x, ty0 = tgt ? tgt.y : cave.spawns[0].y;
@@ -1584,7 +1586,7 @@ function showResult(m) {
   res.next = m.next || ''; res.seed = m.seed || 0;
   $('againBtn').textContent = res.next === 'new' ? '새 동굴로' : '다시 하기'; // (무작위 동굴: 마치면 새 동굴, 실패하면 같은 동굴)
   $('rTitle').textContent = r.ok ? `${r.floor}층 통과!` : `${r.floor}층 실패`;
-  $('rSub').textContent = r.ok ? (r.deaths ? `사망한 ${r.deaths}명도 승강기에 실려 다음 층에서 다시 살아나요` : '모두 무사히 승강기를 탔어요') : r.lost + r.cartLost ? `탐험대가 모두 쓰러져 캔 보석 ${r.lost}개를 잃었어요${r.cartLost ? ` (수레에서도 ${r.cartLost}개)` : ''}` : '탐험대가 모두 쓰러졌어요';
+  $('rSub').textContent = r.ok ? (r.deaths ? `사망한 ${r.deaths}명도 승강기에 실려 다음 층에서 다시 살아나요` : '모두 무사히 승강기를 탔어요') : r.why === 'alone' ? `혼자 남아 밧줄 방을 건널 수 없어요${r.lost + r.cartLost ? ` · 캔 보석 ${r.lost}개를 잃었어요` : ''}` : r.lost + r.cartLost ? `탐험대가 모두 쓰러져 캔 보석 ${r.lost}개를 잃었어요${r.cartLost ? ` (수레에서도 ${r.cartLost}개)` : ''}` : '탐험대가 모두 쓰러졌어요';
   // 5단계부터 목표는 승강기 도착 (+100). 별마다 +10, 보석은 덤, 남긴 기름 10초마다 +1
   $('rNums').innerHTML = (r.ok ? `<div>승강기 도착 <b>+${r.clearPts != null ? r.clearPts : 0}</b>점</div><div>보석 <small>(덤)</small> <b id="rGems">0</b> <small>/ 이 층 ${r.total}</small></div><div id="rOil" class="hid">남긴 기름 <b>${r.oil}초</b> → <b>+${r.oilPts}</b>점</div><div id="rStarP" class="hid">별 <b>${r.starN}</b>개 → <b>+${r.starPts != null ? r.starPts : 0}</b>점</div>`
     : `<div>잃은 보석 <b>${r.lost + r.cartLost}</b></div><div>수레 보석 <b id="rGems">${r.cart}</b></div>`) + `<div id="rScore" class="sc hid">점수 <b>${r.score}</b></div>`

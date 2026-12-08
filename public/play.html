@@ -338,6 +338,7 @@
     if (m.t === 'fx') {
       if (m.k === 'stun') { flash('#ff4d5e'); vibe([220, 60, 120]); }
       else if (m.k === 'wake') { flash('#ffffff'); vibe(40); }
+      else if (m.k === 'saved') { flash('#bff6ff'); vibe([30, 30, 30]); } // 봇이 쓰러진 나에게 달려옴 ('동료 곁으로')
       else if (m.k === 'flag') { flash('#ffd23a'); vibe([60, 40, 60, 40, 160]); }
       else if (m.k === 'catch') { flash('#c08a4a'); vibe(70); }
       else if (m.k === 'slip') { flash('#ff9a3a'); vibe([120, 60, 120, 60, 240]); }
@@ -423,6 +424,7 @@
     else if (st.wiped) over = ['모두 쓰러졌어요', st.lift ? '이 층은 실패예요 · 곧 결과가 나와요' : '곧 모두 처음 자리로 돌아가요'];
     else if (st.dead) over = ['사망', st.lift ? '동료들이 승강기를 타면 다음 층에서 다시 살아나요' : st.rope ? '큰 화면에서 모두 처음 자리로 돌아가면 다시 살아나요' : '처음 자리로를 누르면 다시 살아나요'];
     else if (st.stun) { over = ['기절!', st.rev ? '동료가 일으켜 주고 있어요' : '동료를 기다리세요 · ' + st.stun + '초 안에 아무도 안 오면 사망']; }
+    else if (st.solo && !st.ph) { s = '밧줄 방은 둘이 건너요 · 큰 화면 시범 봇 +로 봇을 넣거나 친구를 불러요'; warn = true; }
     else if (st.low) { s = '산소 ' + st.o2 + '초! ' + (st.zn === 2 ? '독가스 굴에서 빨리 나가요' : '산소 구역(O₂)을 찾아요'); warn = true; }
     else if (st.zn === 2) { s = '독가스! 산소가 ' + st.zr + '배로 빨리 줄어요 · 빨리 지나가요'; warn = true; }
     else if (st.zn === 1) { s = '숨 가쁜 구역 · 산소가 ' + st.zr + '배로 빨리 줄어요'; warn = true; }
