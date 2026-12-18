@@ -17,7 +17,8 @@
   // 동굴 지도에서 바위와 빈 곳 사이의 경계선을 뽑음 (가로 · 세로로 이어지는 것은 하나로 합침). 동굴 밖은 바위로 침
   function build(cave) {
     const W = cave.w, H = cave.h;
-    const rock = (x, y) => x < 0 || y < 0 || x >= W || y >= H || cave.tiles[y * W + x] === ROCK;
+    const gone = cave.hzOpen; // (8단계) 무너지는 바닥: 멀쩡하면 바위처럼 빛을 막고, 꺼진 칸(큰 화면이 cave.hzOpen에 적고 다시 build)은 빛이 지나감
+    const rock = (x, y) => x < 0 || y < 0 || x >= W || y >= H || (cave.tiles[y * W + x] === ROCK && !(gone && gone[y * W + x]));
     const segs = [];
     // 가로 경계: y줄 위(y-1)와 아래(y) 중 하나만 바위
     for (let y = 0; y <= H; y++) {

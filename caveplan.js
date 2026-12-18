@@ -14,7 +14,8 @@
   'use strict';
   const T = S.T;
   const MAX_DROP = 2;          // 이 높이까지만 내려섬 (STUN_FALL 3m부터 기절)
-  const COST = { walk: 0.2, step: 0.45, drop: 0.35, gap: 0.6, grab: 0.15, climb: 0.34, top: 0.3, side: 0.25, shaft: 22, gap_room: 22, pit: 26, dig: 2.1 }; // dig: 곡괭이로 금 간 바위를 부수는 데 (7단계)
+  const SOFT_DROP = 7;         // (8단계 2층) 물(호수)로는 이만큼 높이에서도 뛰어내림 (물이 받아 줘서 안 다침)
+  const COST = { crumble: 2, walk: 0.2, step: 0.45, drop: 0.35, gap: 0.6, grab: 0.15, climb: 0.34, top: 0.3, side: 0.25, shaft: 22, gap_room: 22, pit: 26, dig: 2.1 }; // dig: 곡괭이로 금 간 바위를 부수는 데 (7단계)
 
   // 동굴 하나의 길 찾기 판. mask: 가진 열쇠 수정 (비트), plates: 둘이 누르는 문을 열린 것으로 볼지
   // src: 글자 지도, 또는 이미 읽은 동굴(sim.js parseCave, 봇이 게임 중에 쓸 때). isOpen(문 번호): 지금 열려 있는 문 (게임 중)
@@ -61,6 +62,9 @@
     const S_ = (xx, yy) => solid(xx, yy, mask, plates), ST = (xx, yy) => stand(xx, yy, mask, plates);
     const canStand = (xx, yy) => ST(xx, yy) && !S_(xx, yy - 1);
     const stops = (xx, yy, d) => canStand(xx + d, yy) || S_(xx + d, yy - 1); // 내려선 칸 다음도 디딜 곳이거나 벽
+    // (8단계 층별 위험) 용암 웅덩이 칸에는 몸을 두지 않음 · 물 위로는 SOFT_DROP까지 떨어져도 됨 (그 옆 칸도 물이어야: 몸이 더 날아가도 물)
+    const hz = B.c.hz, liq = (m, xx, yy) => !!hz && xx >= 0 && yy >= 0 && xx < B.W && yy < B.H && m[yy * B.W + xx] === 1;
+    const wet = (xx, yy, d) => !!hz && liq(hz.water, xx, yy - 1) && liq(hz.water, xx + d, yy - 1);
     if (!cl) {
       for (const d of [-1, 1]) {
         const nx = x + d;
@@ -72,8 +76,8 @@
         // 내려서기: 그 칸에서 처음 디디는 곳. 몸이 한 칸 더 날아가도 안전해야 함
         const land = (xx) => { for (let k = 1; k <= 12; k++) if (ST(xx, y + k)) return k; return 99; };
         const k = land(nx);
-        let ok = k <= MAX_DROP;
-        if (ok && !S_(nx + d, y - 1) && !S_(nx + d, y)) { const k2 = ST(nx + d, y) ? 0 : land(nx + d); if (k2 > MAX_DROP) ok = false; }
+        let ok = k <= MAX_DROP || (k <= SOFT_DROP && wet(nx, y + k, d));
+        if (ok && !S_(nx + d, y - 1) && !S_(nx + d, y)) { const k2 = ST(nx + d, y) ? 0 : land(nx + d); if ((k2 > MAX_DROP && !(k2 <= SOFT_DROP && wet(nx + d, y + k2, d))) || (hz && liq(hz.lava, nx + d, y + k2 - 1))) ok = false; }
         if (ok && !S_(nx, y + k - 1)) out.push({ x: nx, y: y + k, cl: 0, kind: 'drop', cost: COST.drop + k * 0.1, d });
         // 같은 높이의 틈 (1~3칸) 뛰어 건너기
         for (let g = 1; g <= 3; g++) {
@@ -92,7 +96,9 @@
       else if (ST(x, y)) out.push({ x, y, cl: 0, kind: 'bottom', cost: COST.grab, d: 0 });
       for (const d of [-1, 1]) if (canStand(x + d, y) && !ladder(x + d, y - 1)) out.push({ x: x + d, y, cl: 0, kind: 'side', cost: COST.side, d });
     }
-    return out;
+    if (!hz) return out;
+    for (const m of out) if (!m.cl && liq(hz.crumb, m.x, m.y)) m.cost += COST.crumble; // (무너지는 바닥: 앞사람 뒤에서 기다리는 때가 있어 산소 셈에 넉넉히)
+    return out.filter((m) => !liq(hz.lava, m.x, m.y - 1));
   }
 
   // 밧줄 방: 위 바닥의 끝 칸 → 나가는 자리. 구덩이는 제자리로 돌아오며 그 방의 열쇠 수정을 가져옴

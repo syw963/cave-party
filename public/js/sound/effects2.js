@@ -19,6 +19,7 @@
 // [2층 버섯 호수]
 //   crumbleWarn(p)          밟은 바닥이 꺼지기 0.6초 전 (금 가는 소리)
 //   crumble(p)              바닥이 꺼져 떨어질 때
+//   crumbleBack(p)          꺼졌던 바닥이 다시 생길 때 (돌이 갈리며 맞물림, 작게)
 //   bats(p, k)              박쥐 떼가 날 때. 한 번에 1.2초쯤이라 떼가 있는 동안 1.2초마다 다시 불러요 (앞뒤가 겹쳐 이어짐). k = 세기 0~1
 //   batSteal(p)             박쥐가 보석을 채 갈 때
 //   batScatter(p)           빛(섬광)에 박쥐 떼가 흩어질 때
@@ -289,6 +290,14 @@ export const fx2 = {
     grains(V, { color: 'white', filter: 'bandpass', q: 2.2, list: pebbles(22, 0.03, 1.3, 600, 2600, 0.15, 0.4, 0.01, 0.03, 1.2), to: far });
     const t1 = rnd(1.0, 1.12);
     grains(V, { color: 'brown', filter: 'lowpass', q: 0.7, list: [{ t: t1, v: 0.7, f: 380, tau: 0.06 }, { t: t1 + rnd(0.25, 0.4), v: 0.45, f: 300, tau: 0.07 }, { t: t1 + rnd(0.55, 0.75), v: 0.25, f: 260, tau: 0.08 }] });
+  },
+  // 꺼졌던 바닥이 다시 생김 (0.6초): 낮게 돌 갈리는 소리가 차오르다 딱 맞물림 + 자갈 몇 개 (꺼질 때보다 훨씬 작게)
+  crumbleBack(p) {
+    const V = vo(p, { key: 'crumbleBack', max: 3, life: 0.8, rev: 0.35, vol: 0.6 });
+    if (!V) return;
+    C.noise(V, { color: 'brown', filter: 'lowpass', f: 140, f1: 260, a: 0.3, d: 0.5, vol: 0.4 });
+    grains(V, { color: 'pink', filter: 'bandpass', q: 2, list: pebbles(5, 0.05, 0.45, 600, 1400, 0.1, 0.22, 0.012, 0.025) });
+    grains(V, { color: 'brown', filter: 'lowpass', q: 0.8, list: [{ t: 0.48, v: 0.45, f: vary(320, 40), tau: 0.04 }] });
   },
   // 박쥐 떼 (1.2초쯤, 이어 불러도 매끄럽게 겹침): 박쥐마다 날갯짓 빠르기 · 크기가 다르고 왼쪽 · 가운데 · 오른쪽에 나눠 펼침
   //   + 낮은 바람 소리 + 가끔 끽끽 울음. k가 클수록 박쥐 수 · 울음 · 크기가 늘어요

@@ -29,6 +29,7 @@
   .plist .used { color: var(--ok); }
   .newrow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
   .newrow button { padding: 6px 0; font-size: 12px; }
+  .newrow.floors { grid-template-columns: repeat(3, 1fr); }
   #pal { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
   #pal button { display: flex; align-items: center; gap: 5px; padding: 4px 7px 4px 4px; font-size: 12px; font-weight: 600; }
   #pal canvas { width: 22px; height: 22px; border-radius: 4px; }
@@ -65,6 +66,8 @@
   <aside id="list">
     <h1>방 조각 <span>편집</span></h1>
     <div class="sub">무작위 동굴은 이 조각들을 4×5칸에 이어 붙여 만들어요. 한 칸은 10×10.</div>
+    <h2>층</h2>
+    <div class="newrow floors"><button data-floor="1">1층 수정</button><button data-floor="2">2층 호수</button><button data-floor="3">3층 용암</button></div>
     <h2>새 조각 (가로×세로 칸)</h2>
     <div class="newrow"><button data-new="1,1">1×1</button><button data-new="2,1">2×1</button><button data-new="1,2">1×2</button><button data-new="2,2">2×2</button></div>
     <h2>내 조각 <small id="usedN"></small></h2>
@@ -89,6 +92,7 @@
       <option value="nook">막다른 굴 (옆방)</option><option value="vault">보물방 (옆방)</option><option value="gas">독가스 열쇠 방 (옆방)</option>
       <option value="pit">구덩이 열쇠 (밧줄 방)</option><option value="shaft">깊은 굴 (밧줄 방)</option><option value="gap">틈 건너기 (밧줄 방)</option>
     </select></div>
+    <div class="row"><label>층</label><select id="pFloor"><option value="1">1층 수정 동굴</option><option value="2">2층 버섯 호수</option><option value="3">3층 용암굴</option></select></div>
     <div class="row"><label>자주 나옴</label><input type="number" id="pWeight" min="0.1" max="10" step="0.5"></div>
     <label class="chk"><input type="checkbox" id="pUse"> 무작위 동굴에 쓰기 (검사를 다 통과해야 씀)</label>
     <div id="signs"></div>
@@ -111,13 +115,21 @@
   <div id="plog"></div>
 </div>
 <script src="/rope.js"></script>
+<script src="/hazards.js"></script>
 <script src="/sim.js"></script>
 <script src="/caveplan.js"></script>
 <script src="/pieces/floor1.js"></script>
+<script src="/pieces/floor2.js"></script>
+<script src="/pieces/floor3.js"></script>
 <script src="/cavegen.js"></script>
+<script src="/floors.js"></script>
 <script>
 'use strict';
-const S = window.CaveSim, Plan = window.CavePlan, Gen = window.CaveGen, BASE = window.CavePieces.pieces;
+const S = window.CaveSim, Plan = window.CavePlan, Gen = window.CaveGen, Floors = window.CaveFloors;
+// (8단계) 층마다 기본 조각. 내 조각은 floor(없으면 1층)로 나눠 보여 주고, 그 층의 무작위 동굴에만 섞여요
+const SETS = { 1: window.CavePieces, 2: window.CavePieces2, 3: window.CavePieces3 };
+let floorNow = 1, BASE = SETS[1].pieces;
+const floorOf = (pc) => pc.floor || 1;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const CW = Gen.CW, CH = Gen.CH, TS = 26; // 칸 하나를 그리는 크기 (px)
@@ -127,6 +139,8 @@ const GLYPHS = [
   ['#', '바위'], [' ', '빈칸'], ['H', '사다리'], ['=', '발판'], ['%', '반쯤 바위'], ['^', '위 사다리 자리'], ['v', '아래 사다리 자리'],
   ['*', '보석 후보'], ['@', '큰 보석'], ['J', '기름 항아리 후보'], ['!', '낙석 자리 후보'], ['o', '산소 구역 후보'],
   ['K', '열쇠 수정'], ['R', '밧줄 상자'], ['P', '누름 발판'], ['D', '둘이 누르는 문'], ['S', '출발 자리'], ['E', '승강기 바닥'], ['sign', '안내판'],
+  // (8단계) 층별 위험 (hazards.js). 규칙은 floors.js rules: 물 · 용암은 바위 위 한 줄, 틈은 바닥 바로 위, 둥지는 천장 바로 밑
+  ['~', '물 (2층)'], ['C', '무너지는 바닥'], ['B', '박쥐 둥지'], ['$', '용암 (3층)'], ['Y', '용암 틈 (3층)'],
 ];
 const SIGN_LETTERS = 'abcdefghijklmnpqrstuwxyz'; // (o · v는 다른 뜻)
 function drawGlyph(g, ch, x, y, s) {
@@ -139,6 +153,11 @@ function drawGlyph(g, ch, x, y, s) {
   else if (ch === '^' || ch === 'v') { r('#323c5c'); g.fillStyle = '#58d68d'; g.beginPath(); const up = ch === '^'; g.moveTo(x + s * 0.5, y + s * (up ? 0.15 : 0.85)); g.lineTo(x + s * 0.15, y + s * (up ? 0.8 : 0.2)); g.lineTo(x + s * 0.85, y + s * (up ? 0.8 : 0.2)); g.fill(); }
   else if (ch === '*' || ch === '@') { const k = ch === '@' ? 0.42 : 0.3; g.fillStyle = ch === '@' ? '#ff7ccb' : '#62e6ff'; g.beginPath(); g.moveTo(x + s / 2, y + s * (0.5 - k)); g.lineTo(x + s * (0.5 + k * 0.8), y + s / 2); g.lineTo(x + s / 2, y + s * (0.5 + k)); g.lineTo(x + s * (0.5 - k * 0.8), y + s / 2); g.fill(); }
   else if (ch === 'J') { g.fillStyle = '#ffa53a'; g.beginPath(); g.arc(x + s / 2, y + s * 0.6, s * 0.3, 0, 7); g.fill(); g.fillRect(x + s * 0.38, y + s * 0.15, s * 0.24, s * 0.2); }
+  else if (ch === '~') { r('#0d1019'); g.fillStyle = '#2f7fb8'; g.fillRect(x, y + s * 0.3, s, s * 0.7); g.fillStyle = '#8fd6ff'; g.fillRect(x, y + s * 0.3, s, s * 0.08); }
+  else if (ch === '$') { r('#0d1019'); g.fillStyle = '#d2400f'; g.fillRect(x, y + s * 0.3, s, s * 0.7); g.fillStyle = '#ffb02e'; g.fillRect(x, y + s * 0.3, s, s * 0.1); g.fillRect(x + s * 0.3, y + s * 0.55, s * 0.15, s * 0.1); }
+  else if (ch === 'C') { r('#4a3f38'); g.strokeStyle = '#140f0c'; g.lineWidth = Math.max(1, s * 0.07); g.beginPath(); g.moveTo(x + s * 0.2, y); g.lineTo(x + s * 0.45, y + s * 0.45); g.lineTo(x + s * 0.3, y + s); g.moveTo(x + s * 0.45, y + s * 0.45); g.lineTo(x + s * 0.85, y + s * 0.6); g.stroke(); }
+  else if (ch === 'Y') { g.fillStyle = '#ff5a1f'; g.fillRect(x + s * 0.38, y + s * 0.78, s * 0.24, s * 0.22); g.fillStyle = 'rgba(255,140,40,.45)'; g.beginPath(); g.moveTo(x + s * 0.5, y + s * 0.05); g.lineTo(x + s * 0.72, y + s * 0.8); g.lineTo(x + s * 0.28, y + s * 0.8); g.fill(); }
+  else if (ch === 'B') { g.fillStyle = '#b9a8ff'; g.beginPath(); g.moveTo(x + s * 0.5, y + s * 0.45); g.lineTo(x + s * 0.1, y + s * 0.15); g.lineTo(x + s * 0.25, y + s * 0.55); g.lineTo(x + s * 0.5, y + s * 0.7); g.lineTo(x + s * 0.75, y + s * 0.55); g.lineTo(x + s * 0.9, y + s * 0.15); g.fill(); }
   else if (ch === '!') { g.fillStyle = '#ff6b6b'; g.fillRect(x + s * 0.42, y + s * 0.1, s * 0.16, s * 0.5); g.fillRect(x + s * 0.42, y + s * 0.72, s * 0.16, s * 0.16); }
   else if (ch === 'o') { g.strokeStyle = '#8fd0ff'; g.lineWidth = Math.max(1, s * 0.1); g.beginPath(); g.arc(x + s / 2, y + s / 2, s * 0.3, 0, 7); g.stroke(); }
   else if (ch === 'K') { g.fillStyle = '#7ff7ff'; g.beginPath(); g.moveTo(x + s / 2, y + s * 0.08); g.lineTo(x + s * 0.78, y + s * 0.5); g.lineTo(x + s / 2, y + s * 0.92); g.lineTo(x + s * 0.22, y + s * 0.5); g.fill(); g.fillStyle = '#0d1019'; g.fillRect(x + s * 0.45, y + s * 0.3, s * 0.1, s * 0.4); }
@@ -156,18 +175,29 @@ const copyPc = (pc) => JSON.parse(JSON.stringify(pc));
 async function load() {
   try { const r = await fetch('/api/pieces'); const j = await r.json(); mine = j.pieces || []; usedIds = j.used || []; } catch { mine = []; }
   paintLists();
-  select(mine[0] || copyPc(BASE[0]), !mine.length);
+  const first = mine.find((pc) => floorOf(pc) === floorNow);
+  select(first || baseCopy(0), !first);
 }
 function paintLists() {
+  for (const b of document.querySelectorAll('[data-floor]')) b.classList.toggle('on', Number(b.dataset.floor) === floorNow);
   const item = (pc, i, base) => `<button data-i="${i}" data-b="${base ? 1 : 0}" class="${cur && (base ? curBase && cur.id === pc.id : !curBase && cur === pc) ? 'cur' : ''}">${esc(pc.name || pc.id)}<small>${esc(pc.id)} · ${pc.w || 1}×${pc.h || 1}${!base && usedIds.includes(pc.id) ? ' · <span class="used">씀</span>' : ''}</small></button>`;
-  $('mine').innerHTML = mine.length ? mine.map((pc, i) => item(pc, i, false)).join('') : '<div class="sub">아직 없어요. 새 조각을 만들거나 기본 조각을 복사해서 고쳐 보세요.</div>';
+  const here = mine.map((pc, i) => [pc, i]).filter(([pc]) => floorOf(pc) === floorNow);
+  $('mine').innerHTML = here.length ? here.map(([pc, i]) => item(pc, i, false)).join('') : `<div class="sub">${floorNow}층 조각은 아직 없어요. 새 조각을 만들거나 기본 조각을 복사해서 고쳐 보세요.</div>`;
   $('base').innerHTML = BASE.map((pc, i) => item(pc, i, true)).join('');
-  $('usedN').textContent = mine.length ? `(${usedIds.length}/${mine.length}개 씀)` : '';
+  const used = here.filter(([pc]) => usedIds.includes(pc.id)).length;
+  $('usedN').textContent = here.length ? `(${used}/${here.length}개 씀)` : '';
 }
+// (8단계) 층 고르기: 기본 조각 · 내 조각 목록이 그 층 것으로 바뀜
+document.querySelectorAll('[data-floor]').forEach((b) => b.onclick = () => {
+  floorNow = Number(b.dataset.floor); BASE = SETS[floorNow].pieces;
+  const first = mine.find((pc) => floorOf(pc) === floorNow);
+  select(first || baseCopy(0), !first);
+});
+const baseCopy = (i) => { const pc = copyPc(BASE[i]); if (floorNow !== 1) pc.floor = floorNow; return pc; };
 document.querySelectorAll('.plist').forEach((el) => el.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const i = Number(b.dataset.i);
-  if (b.dataset.b === '1') select(copyPc(BASE[i]), true); else select(mine[i], false);
+  if (b.dataset.b === '1') select(baseCopy(i), true); else select(mine[i], false);
 }));
 document.querySelectorAll('[data-new]').forEach((b) => b.onclick = () => {
   const [w, h] = b.dataset.new.split(',').map(Number), W = w * CW, H = h * CH;
@@ -175,14 +205,15 @@ document.querySelectorAll('[data-new]').forEach((b) => b.onclick = () => {
   for (let y = 0; y < H; y++) { let r = ''; for (let x = 0; x < W; x++) { const ly = y % CH, edge = x === 0 || x === W - 1; r += ly === 0 || ly === 9 || (edge && !(ly >= 6 && ly <= 8)) ? '#' : ' '; } rows.push(r); }
   let n = 1; while (mine.some((p) => p.id === 'my-' + n)) n++;
   const pc = { id: 'my-' + n, name: '내 조각 ' + n, tags: ['path'], w, h, rows, use: true };
+  if (floorNow !== 1) pc.floor = floorNow;
   mine.push(pc); setDirty(); select(pc, false);
 });
 function select(pc, base) {
   cur = pc; curBase = base; hist = []; selCheck = -1;
   $('roMsg').textContent = base ? '기본 조각은 보기만 해요. 고치려면 "복사해서 고치기".' : '';
-  for (const id of ['pId', 'pName', 'pTag', 'pWeight', 'pUse', 'pJson']) $(id).disabled = base;
+  for (const id of ['pId', 'pName', 'pTag', 'pFloor', 'pWeight', 'pUse', 'pJson']) $(id).disabled = base;
   $('delBtn').disabled = base;
-  $('pId').value = pc.id; $('pName').value = pc.name || ''; $('pTag').value = (pc.tags || ['path'])[0]; $('pWeight').value = pc.weight || 1; $('pUse').checked = pc.use !== false;
+  $('pId').value = pc.id; $('pName').value = pc.name || ''; $('pTag').value = (pc.tags || ['path'])[0]; $('pFloor').value = String(floorOf(pc)); $('pWeight').value = pc.weight || 1; $('pUse').checked = pc.use !== false;
   const adv = {}; for (const k of ['flow', 'rooms', 'zones']) if (pc[k]) adv[k] = pc[k];
   $('pJson').value = Object.keys(adv).length ? JSON.stringify(adv, null, 1) : ''; $('jsonErr').textContent = '';
   paintSigns(); paintLists(); sizeGrid(); runCheck();
@@ -197,6 +228,7 @@ $('signs').addEventListener('input', (e) => { const l = e.target.dataset.sign; i
 $('pId').oninput = () => { const v = $('pId').value.trim(); if (/^[\w가-힣-]{1,40}$/.test(v) && !mine.some((p) => p !== cur && p.id === v)) { cur.id = v; setDirty(); paintLists(); } };
 $('pName').oninput = () => { cur.name = $('pName').value.slice(0, 40); setDirty(); paintLists(); };
 $('pTag').onchange = () => { cur.tags = [$('pTag').value]; setDirty(); runCheck(); };
+$('pFloor').onchange = () => { const n = Number($('pFloor').value); if (n === 1) delete cur.floor; else cur.floor = n; floorNow = n; BASE = SETS[n].pieces; setDirty(); paintLists(); }; // 다른 층으로 옮기면 그 층 목록으로
 $('pWeight').onchange = () => { const v = Number($('pWeight').value); if (v > 0) { cur.weight = v; setDirty(); } };
 $('pUse').onchange = () => { cur.use = $('pUse').checked; setDirty(); };
 $('pJson').oninput = () => {
@@ -208,7 +240,7 @@ $('copyBtn').onclick = () => {
   const pc = copyPc(cur); delete pc.use; let n = 2; while (mine.some((p) => p.id === cur.id + '-' + n) || BASE.some((p) => p.id === cur.id + '-' + n)) n++;
   pc.id = cur.id + '-' + n; pc.name = (cur.name || cur.id) + ' ' + n; pc.use = true; mine.push(pc); setDirty(); select(pc, false);
 };
-$('delBtn').onclick = () => { if (curBase) return; const i = mine.indexOf(cur); if (i < 0) return; mine.splice(i, 1); setDirty(); select(mine[Math.min(i, mine.length - 1)] || copyPc(BASE[0]), !mine.length); };
+$('delBtn').onclick = () => { if (curBase) return; const i = mine.indexOf(cur); if (i < 0) return; mine.splice(i, 1); setDirty(); const next = mine.find((pc) => floorOf(pc) === floorNow); select(next || baseCopy(0), !next); };
 function setDirty() { dirty = true; $('saveMsg').textContent = '저장 안 됨'; $('saveMsg').className = 'dirty'; }
 $('saveBtn').onclick = async () => {
   try {
@@ -292,12 +324,15 @@ let checkT = 0;
 function schedCheck() { clearTimeout(checkT); checkT = setTimeout(runCheck, 350); }
 const pcNow = () => Object.assign({}, cur, { rows: cur.rows.slice() });
 function runCheck() {
-  let res; try { res = Gen.checkPiece(pcNow()); } catch (e) { res = [{ ok: false, why: '검사 중 오류: ' + e.message }]; }
+  let res, probs = [];
+  try { const k = Floors.checkPiece(pcNow(), Plan); res = k.res; probs = k.probs; } catch (e) { res = [{ ok: false, why: '검사 중 오류: ' + e.message }]; }
   checks = res; if (selCheck >= res.length) selCheck = -1;
-  const ok = res.length && res.every((r) => r.ok);
-  $('sum').textContent = !res.length ? '출입구가 없거나, 종류에 맞는 출입구 짝이 없어요' : ok ? `모두 통과 (${res.length}가지)` : `${res.filter((r) => !r.ok).length}가지 못 감`;
+  const ok = res.length && res.every((r) => r.ok) && !probs.length;
+  const nBad = res.filter((r) => !r.ok).length;
+  $('sum').textContent = !res.length ? '출입구가 없거나, 종류에 맞는 출입구 짝이 없어요' : ok ? `모두 통과 (${res.length}가지)` : [nBad ? `${nBad}가지 못 감` : '', probs.length ? `위험 글자 문제 ${probs.length}개` : ''].filter(Boolean).join(' · ');
   $('sum').className = ok ? 'ok' : 'bad';
-  $('checks').innerHTML = res.map((r, i) => `<div data-i="${i}" class="${r.ok ? 'ok' : 'bad'} ${i === selCheck ? 'sel' : ''}"><b>${r.ok ? '✓' : '✗'}</b> ${esc(r.from || '')}${r.to && r.to !== '-' ? ' → ' + esc(r.to) : r.to === '-' ? ' 에서 들어가 봄' : ''} <small>${esc(r.why || '')}</small></div>`).join('');
+  $('checks').innerHTML = res.map((r, i) => `<div data-i="${i}" class="${r.ok ? 'ok' : 'bad'} ${i === selCheck ? 'sel' : ''}"><b>${r.ok ? '✓' : '✗'}</b> ${esc(r.from || '')}${r.to && r.to !== '-' ? ' → ' + esc(r.to) : r.to === '-' ? ' 에서 들어가 봄' : ''} <small>${esc(r.why || '')}</small></div>`).join('')
+    + probs.map((t) => `<div class="bad"><b>✗</b> <small>${esc(t)}</small></div>`).join('');
   if (selCheck >= 0) showPath(selCheck);
 }
 $('checks').addEventListener('click', (e) => { const d = e.target.closest('[data-i]'); if (!d) return; selCheck = Number(d.dataset.i); runCheck(); });
@@ -349,7 +384,7 @@ addEventListener('keyup', (e) => {
     if (performance.now() - play.hold[i] < 600) S.useRope(play.w, p); play.hold[i] = 0;
   });
 });
-const EV_TXT = { stun: '기절!', wake: '일어남', die: '사망', key: '열쇠 수정을 주움', door: '문이 열림', coil: '밧줄을 집음', tie: '밧줄로 묶임', untie: '밧줄이 풀림', lift: '승강기 출발!', floorDone: '층을 마침', air: '산소 가득', gas: '독가스 구역', thin: '숨 가쁜 구역', jar: '기름 항아리', gem: '보석!' };
+const EV_TXT = { crumble: '바닥이 꺼짐', lavaHit: '용암에 닿음!', batSteal: '박쥐가 채 감', splash: '첨벙', stun: '기절!', wake: '일어남', die: '사망', key: '열쇠 수정을 주움', door: '문이 열림', coil: '밧줄을 집음', tie: '밧줄로 묶임', untie: '밧줄이 풀림', lift: '승강기 출발!', floorDone: '층을 마침', air: '산소 가득', gas: '독가스 구역', thin: '숨 가쁜 구역', jar: '기름 항아리', gem: '보석!' };
 function playFrame(now) {
   requestAnimationFrame(playFrame);
   if (!play) return;
@@ -394,6 +429,14 @@ function drawPlay(w) {
   for (const gm of w.gems) { if (gm.taken) continue; pg.fillStyle = gm.big ? '#ff7ccb' : '#62e6ff'; const r = gm.big ? 0.35 : 0.22; pg.beginPath(); pg.moveTo(gm.x, gm.y - r); pg.lineTo(gm.x + r * 0.8, gm.y); pg.lineTo(gm.x, gm.y + r); pg.lineTo(gm.x - r * 0.8, gm.y); pg.fill(); }
   for (const j of w.jars || []) if (!j.taken && j.x != null) { pg.fillStyle = '#ffa53a'; pg.beginPath(); pg.arc(j.x, j.y - 0.3, 0.25, 0, 7); pg.fill(); }
   for (const r of w.rocks || []) { pg.fillStyle = '#8a7a6a'; pg.fillRect(r.x - S.P.ROCK_W / 2, r.y - 0.6, S.P.ROCK_W, 0.6); }
+  // (8단계) 층별 위험: 물 · 용암 웅덩이, 무너지는 바닥(금 감 · 꺼짐), 용암 틈(붉어짐 · 불기둥), 박쥐 떼
+  const hz = c.hz, HS = w.hz;
+  if (hz && HS) {
+    for (const q of hz.pools) { pg.fillStyle = q.kind === 'lava' ? 'rgba(230,80,20,.85)' : 'rgba(60,140,210,.6)'; pg.fillRect(q.x0, q.y + 0.3, q.x1 - q.x0, q.deep - 0.3); }
+    hz.crumbles.forEach((q, i) => { const st = HS.cr[i].st; if (st === 2) return; pg.fillStyle = st === 1 ? '#8a5a3a' : '#4a3f38'; pg.fillRect(q.x, q.y, 1.01, 1.01); });
+    hz.vents.forEach((v, i) => { const st = HS.vents[i].st; pg.fillStyle = st === 0 ? '#ff7a2a' : '#7a2a10'; pg.fillRect(v.x - 0.2, v.y - 0.12, 0.4, 0.12); if (st === 1) { pg.fillStyle = 'rgba(255,120,30,.75)'; pg.fillRect(v.x - S.HZ.P.VENT_W / 2, v.top, S.HZ.P.VENT_W, v.y - v.top); } });
+    for (const b of HS.bats) { pg.fillStyle = b.st === 1 ? '#e0d4ff' : '#9a8acb'; pg.beginPath(); pg.arc(b.fx, b.fy, b.st === 1 ? 0.35 : 0.22, 0, 7); pg.fill(); }
+  }
   pg.lineWidth = 0.06; pg.strokeStyle = '#e9c27a';
   for (const r of w.ropes) { pg.beginPath(); r.g.pts.forEach((q, i) => (i ? pg.lineTo(q.x, q.y) : pg.moveTo(q.x, q.y))); pg.stroke(); }
   for (const p of w.players) {

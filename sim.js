@@ -2,9 +2,9 @@
 // 여기에는 통신이 없고 계산만 있어요. 동굴(world) 하나에 탐험가(player)들이 있고, step()을 부르면 1/120초씩 흘러가요.
 // 좌표: x는 오른쪽, y는 아래쪽(깊이). 한 칸은 가로세로 1m. 탐험가의 (x, y)는 발바닥 가운데. 거리는 m, 시간은 초.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./rope.js'));
-  else root.CaveSim = factory(root.CaveRope);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Rope) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./rope.js'), require('./hazards.js'));
+  else root.CaveSim = factory(root.CaveRope, root.CaveHaz);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Rope, Haz) {
   'use strict';
 
   // ---------- 숫자 (해 보면서 여기만 고치면 돼요. 큰 화면의 '조작감 조절'로 켜 둔 채 바꿔 볼 수도 있어요) ----------
@@ -176,6 +176,7 @@
     if (!spawns.length) spawns.push({ x: 1.5, y: 2 });
     const c = { name: src.name || '', w, h, tiles, spawns, flags, signs, airs, jars, jarBack: src.jarBack || 0,
       floor: src.floor || 0, gems: [], rockSpots: [], lift: null, boxes, plates, keys, doors: [], shut: new Uint8Array(w * h), rooms: [], zones: [] };
+    if (HZ) HZ.parse(src, c); // (8단계 층별 위험: 물 ~ · 용암 $ · 무너지는 바닥 C · 용암 틈 Y · 박쥐 둥지 B. hazards.js)
     // 가스 구역 · 숨 가쁜 구역: 지도 옆에 적은 네모 (m, 몸 가운데 높이로 잼). 안에서는 산소가 GAS_RATE · THIN_RATE 배로 빨리 줆
     // (7단계) 짙은 독가스 deep: 산소 주머니로 가는 지름길 (DEEP_RATE). 낙석 골짜기 fall: 안에 사람이 있으면 돌이 자주 떨어짐 (산소와는 상관없음)
     for (const z of src.zones || []) c.zones.push({ kind: ['gas', 'deep', 'fall'].includes(z.kind) ? z.kind : 'thin', x0: z.x0, y0: z.y0, x1: z.x1, y1: z.y1, name: z.name || '' });
@@ -321,6 +322,7 @@
     for (const d of w.doors) { d.open = false; d.t = 0; d.n = 0; }
     for (const k of w.keys) k.taken = false;
     shutDoors(w.cave);
+    if (HZ) HZ.reset(w); // (8단계 층별 위험)
     // 도구 (7단계): 부순 금 간 바위는 다시 바위로, 드러난 숨은 것은 다시 숨음
     for (let i = 0; i < w.cracks.length; i++) { const s = w.cracks[i]; if (s.broken) setCrack(w.cave, i, false); s.broken = false; s.seen = !w.cave.cracks[i].hidden; s.prog = 0; s.n = 0; }
     if (w.cracks.length) relandRocks(w);
@@ -505,7 +507,7 @@
   function land(w, p) {
     const drop = p.y - p.fallFrom, v = p.vy;
     p.ground = true; p.vy = 0; p.coyote = 0; p.fallFrom = p.y;
-    if (drop > P.STUN_FALL - 0.01 && !(p.stun > 0) && !p.dead) {
+    if (drop > P.STUN_FALL - 0.01 && !(p.stun > 0) && !p.dead && !(HZ && HZ.soft(w, p))) { // (2층 호수: 물에 떨어지면 안 다침)
       p.st.falls++;
       w.ev.push({ k: 'stun', id: p.id, drop: Math.round(drop * 10) / 10 });
       faint(w, p); p.vx *= 0.3;
@@ -1575,6 +1577,7 @@
     if (w.goT < 0 && w.players.some((p) => p.go)) w.goT = w.t;
     stepGems(w, h);
     stepRocks(w, h);
+    if (c.hz) HZ.step(w, h); // (8단계 층별 위험: 무너지는 바닥 · 물 · 용암 · 분출 · 박쥐)
     stepLift(w, h);
     // 모두 쓰러지거나 죽음: 실패 (한 번만 알림)
     //   승강기가 있는 층: 이번 층에서 캔 보석은 사라지고 수레의 보석도 절반을 잃음 → 서버가 결과를 보여 주고 다시 시작
@@ -1652,7 +1655,10 @@
   function doorMask(w) { let m = 0; for (let i = 0; i < w.doors.length && i < 30; i++) if (w.doors[i].open) m |= 1 << i; return m; }
   function plateSnap(w) { return w.doors.map((d) => d.n); }
 
-  return { P, D, DEFAULTS, TUNE, T, tune, tuneReset, jumpInfo, parseCave, tileAt, solid, thin, stand, fits, support, createWorld, addPlayer, removePlayer, getPlayer, respawn, place, moveTo, setInput, pressJump, step, snapshot, ropeSnap, jarMask, keyMask, resetFloor, resetRun, lampR, limitOf, supportRope, waist,
+  // 층별 위험(hazards.js)에 이 파일의 규칙을 넘겨줌
+  const HZ = Haz ? Haz.bind({ P, D, T, solid, stand, fits, faint, lampR, Rope }) : null;
+
+  return { P, D, DEFAULTS, TUNE, T, HZ, tune, tuneReset, jumpInfo, parseCave, tileAt, solid, thin, stand, fits, support, createWorld, addPlayer, removePlayer, getPlayer, respawn, place, moveTo, setInput, pressJump, step, snapshot, ropeSnap, jarMask, keyMask, resetFloor, resetRun, lampR, limitOf, supportRope, waist,
     gemMask, gemProg, looseSnap, rockSnap, gemTotal, mult, reach,
     useRope, tieTarget, untie, untieAll, chains, roomAt, zoneAt, joinNear, rejoin, canRejoin, rescueTo, failFloor, ropeTimes, boxSnap, doorMask, plateSnap, setDoor, shutDoors,
     TOOLS, TOOL_CODE, setTool, toolDown, toolUp, digTarget, crackOf, setCrack, breakCrack, crackSnap, gemSeen, hiddenNear, coverOf, domeY, zoneRate, fallAt, landRow, los };

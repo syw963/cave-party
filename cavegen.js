@@ -438,8 +438,11 @@
       for (const [x, y] of shuffle(r, gems).slice(0, n)) { g[y][x] = '&'; info.hiddenGems++; }
     }
     // 5. 방패: 낙석 골짜기 (옆으로 지나가는 길 칸 하나. 숨 가쁜 줄 · 출발 · 승강기 칸은 뺌)
+    //    (8단계) 용암 틈 Y · 무너지는 바닥 C · 용암 $가 있는 칸도 뺌: 불기둥 · 꺼진 바닥을 피하는 자리에 돌까지 떨어지면 피할 데가 없음
+    //    금 간 바위 X · Q가 있는 칸도 뺌: 곡괭이로 쪼는 동안 돌이 자꾸 떨어지면 피하느라 못 부숨 (옆 칸 막다른 굴 입구가 칸 끝에 붙은 것까지 보려고 좌우 한 줄 더)
+    const hazCell = (a) => { for (let y = a.r * CH; y < (a.r + 1) * CH; y++) for (let x = Math.max(0, a.c * CW - 1); x <= Math.min(W - 1, (a.c + 1) * CW); x++) if ('YC$XQ'.includes(g[y][x])) return true; return false; };
     if (r() < N.gullyP) {
-      const cand = P.path.filter((a, k) => roleOf(a.c, a.r) === 'path' && a.r !== P.thinRow && (a.in === 'L' || a.in === 'R' || a.out === 'L' || a.out === 'R'));
+      const cand = P.path.filter((a, k) => roleOf(a.c, a.r) === 'path' && a.r !== P.thinRow && (a.in === 'L' || a.in === 'R' || a.out === 'L' || a.out === 'R') && !hazCell(a));
       if (cand.length) {
         const a = pick(r, cand), ox = a.c * CW, oy = a.r * CH;
         zones.push({ kind: 'fall', name: '낙석 골짜기', x0: ox + 0.5, x1: ox + CW - 0.5, y0: oy + 0.5, y1: oy + CH - 0.4 });
