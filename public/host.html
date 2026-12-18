@@ -184,8 +184,35 @@
   #rVote .bar s { display: block; height: 100%; background: linear-gradient(90deg, #ff8a5e, #ffd23a); transition: width .25s linear; }
   #rVote .note { font-size: 12px; color: var(--dim); }
   #result.dense #rVote h3 { font-size: 18px; margin-bottom: 4px; }
+  /* 스테이지 고르기 (T) */
+  #stg { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(980px, 96vw); max-height: 94vh; overflow: auto; padding: 18px 22px 14px; display: none; background: rgba(12,14,28,.95); border: 2px solid rgba(143,210,255,.3); z-index: 5; }
+  #stg.on { display: block; animation: in .2s; }
+  #stg h2 { margin: 0 0 2px; font-size: 22px; } #stg h2 span { color: #8fd2ff; }
+  #stg .sub { color: var(--dim); font-size: 13px; margin-bottom: 10px; }
+  #stg h3 { margin: 12px 0 6px; font-size: 16px; display: flex; align-items: baseline; gap: 10px; } #stg h3 small { color: var(--dim); font-size: 13px; font-weight: 700; }
+  #stg .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  #stg .sc { position: relative; padding: 9px 10px 8px; border-radius: 12px; background: rgba(255,255,255,.06); border: 2px solid rgba(255,255,255,.08); cursor: pointer; text-align: left; min-height: 96px; }
+  #stg .sc:hover { border-color: rgba(143,210,255,.55); }
+  #stg .sc.cur { border-color: var(--gold); background: rgba(255,210,58,.1); }
+  #stg .sc.lock { cursor: default; opacity: .42; } #stg .sc.lock:hover { border-color: rgba(255,255,255,.08); }
+  #stg .sc.soon { cursor: default; opacity: .3; border-style: dashed; }
+  #stg .sc .no { font-size: 13px; font-weight: 900; color: #8fd2ff; } #stg .sc.done .no { color: #7cf0a0; }
+  #stg .sc b { display: block; font-size: 16px; margin: 1px 0 2px; }
+  #stg .sc .lr { font-size: 11.5px; color: var(--dim); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #stg .sc .st { display: flex; align-items: center; gap: 1px; margin-top: 5px; } #stg .sc .st svg { width: 16px; height: 16px; }
+  #stg .sc .st em { font-style: normal; margin-left: auto; font-size: 12px; color: #fff; font-weight: 800; font-variant-numeric: tabular-nums; }
+  #stg .sc .lk { position: absolute; right: 9px; top: 7px; font-size: 15px; }
+  #stg .f { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 12.5px; color: var(--dim); }
+  #stg .f label { display: flex; align-items: center; gap: 5px; cursor: pointer; } #stg .f .sp { flex: 1; }
+  #stg .f button { padding: 6px 12px; background: rgba(255,255,255,.13); font-size: 13px; font-weight: 700; }
+  #floorBan .lr { display: block; margin-top: 6px; font-size: 14px; font-weight: 700; color: var(--dim); }
+  #floorBan .bs { display: inline-flex; gap: 2px; vertical-align: middle; margin-left: 4px; } #floorBan .bs svg { width: 17px; height: 17px; }
+  #rTrip .stg { color: #fff; }
+  #rTrip .stg b { color: var(--gold); }
+  #rTrip .open { color: #7cf0a0; }
   #floorBan { position: fixed; left: 50%; top: 36%; transform: translate(-50%, -50%); padding: 16px 34px 18px; text-align: center; display: none; pointer-events: none; }
   #floorBan.on { display: block; animation: ban 3.2s ease-out forwards; }
+  #floorBan.on.long { animation-duration: 6s; }
   #floorBan small { display: block; font-size: 15px; font-weight: 800; color: var(--dim); letter-spacing: 1px; }
   #floorBan b { display: block; font-size: 40px; font-weight: 900; margin: 2px 0; }
   #floorBan span { font-size: 15px; font-weight: 700; color: #fff; }
@@ -242,10 +269,11 @@
   <div id="seedRow"><span>번호</span><input id="seedIn" inputmode="numeric" maxlength="6" placeholder="동굴 번호" title="같은 번호 = 같은 동굴"><button id="seedGo">가기</button><button id="seedNew">새 동굴</button></div>
   <div id="floorRow" title="원정을 이 층부터 새로 시작해요 (시험용. 보통은 1층부터 내려가며 층마다 투표)"><span>층</span><button data-fl="1">1 수정</button><button data-fl="2">2 호수</button><button data-fl="3">3 용암</button></div>
   <div class="row">시범 봇 <span class="sp"></span><button class="step" id="botm">−</button><b id="botn">0</b><button class="step" id="botp">+</button></div>
+  <div class="btns" id="stgRow"><button id="stgBtn" class="on">스테이지 고르기 (T)</button><button id="stgNext">다음 스테이지</button></div>
   <div class="btns"><button id="kbBtn">키보드로 참가</button><button id="resetBtn">모두 처음 자리로</button></div>
   <div class="btns b3"><button id="tuneBtn">조작감 조절</button><button id="sndBtn">소리 조절</button><button id="hallBtn">명예의 전당</button></div>
   <div id="sndBox"></div>
-  <p id="hint">폰으로 QR을 찍고 들어오세요 (<b>최대 4명</b>). 사람마다 큰 화면을 나눠 자기 화면을 보여 줘요. <b>키보드로 참가</b>를 누르면 이 화면에서 <b>방향키 + 스페이스</b>로도 해 볼 수 있어요 (<b>E</b>는 밧줄: 눌렀다 떼면 묶기, 길게 누르면 풀기 · <b>Q</b>는 내 도구). 소리는 화면을 한 번 누르면 켜져요. 이 안내판은 <b>H</b>로 접고, 명예의 전당은 <b>K</b>로 봐요. <b>L</b>은 불을 다 켠 것처럼 동굴 전체를 보여 줘요 (시험용). <b>G</b>를 켜고 동굴을 누르면 키보드 탐험가가 그 자리로 가요 (밧줄 동굴에서는 탐험대 전체가). 1층은 흩어져 다니며 보석을 캐고, 밧줄 방에서는 입구 상자의 밧줄로 동료와 묶여(40초) 건너요. 한 사람에 도구 하나씩(<b>곡괭이 · 큰 등불 · 방패 · 산소 주머니</b>, 폰에서 움직이기 전에 골라요): 곡괭이로 금 간 바위를 부숴 지름길을 내고, 큰 등불 섬광으로 숨은 바위 · 보석을 찾고, 방패로 낙석 골짜기의 돌을 막고, 산소 주머니로 짙은 독가스 굴을 지나요. 모두 승강기에 타면 끝나요. <b>무작위 동굴</b>은 <b>원정</b>이에요: 같은 번호의 1층 수정 동굴 → 2층 버섯 호수 → 3층 용암굴로 내려가고, 층을 마칠 때마다 폰으로 <b>더 내려갈지 투표</b>해요 (보석은 층마다 1 · 2 · 3배, 3층까지 마치면 완주 보너스, 실패하면 수레 절반을 잃고 끝). 기름이 바닥나면 <b>동굴이 무너지기 시작</b>해 머리 위로 돌이 쉼 없이 떨어져요. 번호를 넣으면 같은 원정을 다시 해요. 방 조각을 그려 보려면 <b>/edit</b>.</p>
+  <p id="hint">폰으로 QR을 찍고 들어오세요 (<b>최대 4명</b>). 사람마다 큰 화면을 나눠 자기 화면을 보여 줘요. <b>키보드로 참가</b>를 누르면 이 화면에서 <b>방향키 + 스페이스</b>로도 해 볼 수 있어요 (<b>E</b>는 밧줄: 눌렀다 떼면 묶기, 길게 누르면 풀기 · <b>Q</b>는 내 도구). 소리는 화면을 한 번 누르면 켜져요. 이 안내판은 <b>H</b>로 접고, 명예의 전당은 <b>K</b>로 봐요. <b>L</b>은 불을 다 켠 것처럼 동굴 전체를 보여 줘요 (시험용). <b>G</b>를 켜고 동굴을 누르면 키보드 탐험가가 그 자리로 가요 (밧줄 동굴에서는 탐험대 전체가). 1층은 흩어져 다니며 보석을 캐고, 밧줄 방에서는 입구 상자의 밧줄로 동료와 묶여(40초) 건너요. 한 사람에 도구 하나씩(<b>곡괭이 · 큰 등불 · 방패 · 산소 주머니</b>, 폰에서 움직이기 전에 골라요): 곡괭이로 금 간 바위를 부숴 지름길을 내고, 큰 등불 섬광으로 숨은 바위 · 보석을 찾고, 방패로 낙석 골짜기의 돌을 막고, 산소 주머니로 짙은 독가스 굴을 지나요. 모두 승강기에 타면 끝나요. <b>스테이지</b>는 정해진 동굴을 1-1부터 차례로 깨요: 깨면 다음 스테이지가 열리고, 뒤로 갈수록 동굴이 커지고 산소 · 기름이 빠듯해져요. 마칠 때마다 폰으로 <b>다음 스테이지 · 한 번 더</b>를 골라요. 스테이지는 <b>T</b>로 골라요 (사람이 한 판만 셈, 봇만 한 판은 안 셈). <b>무작위 원정</b>은 보너스 모드예요: 같은 번호의 1층 수정 동굴 → 2층 버섯 호수 → 3층 용암굴로 내려가고, 층을 마칠 때마다 폰으로 <b>더 내려갈지 투표</b>해요 (보석은 층마다 1 · 2 · 3배, 3층까지 마치면 완주 보너스, 실패하면 수레 절반을 잃고 끝). 기름이 바닥나면 <b>동굴이 무너지기 시작</b>해 머리 위로 돌이 쉼 없이 떨어져요. 번호를 넣으면 같은 원정을 다시 해요. 방 조각을 그려 보려면 <b>/edit</b>.</p>
 </div>
 <button id="sideBtn">안내판 펴기 (H)</button>
 <div class="panel" id="tune">
@@ -276,6 +304,7 @@
   <div id="rFoot"><button id="againBtn">다시 하기</button><span id="rAgain"></span></div>
 </div>
 <div class="panel" id="floorBan"></div>
+<div class="panel" id="stg"></div>
 
 
 <script src="/hub.js"></script>
@@ -413,6 +442,52 @@ function floorBanner(n, tr) {
   el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
 }
 for (const b of $('floorRow').querySelectorAll('button')) b.onclick = () => { send({ t: 'cave', id: 'random', floor: Number(b.dataset.fl) }); b.blur(); };
+// ---------- 스테이지 ----------
+// stageNow: 지금 스테이지 { id, n, zone, zname, name, learn, oil, best } (스테이지가 아니면 null), stageList: 구역마다 스테이지 (열림 · 별 · 가장 빠른 시간)
+let stageNow = null, stageList = null, stageOpenNow = 0;
+const starsHtml = (n, of) => Array.from({ length: of || 3 }, (_, i) => starSvg(i < n)).join('');
+// 새 스테이지를 받으면 가운데에: 구역 · 번호 · 이름 · 처음 나오는 것 · 내 별
+function stageBanner(st) {
+  const el = $('floorBan');
+  el.innerHTML = `<small>${st.zone}구역 ${esc(st.zname)} · 스테이지 ${st.n}</small><b style="color:#8fd2ff">${esc(st.name)}</b>`
+    + `<span>${st.best ? `<span class="bs">${starsHtml(st.best.stars)}</span> 가장 빠른 ${clock(st.best.t)}` : '처음 하는 스테이지예요'}${st.oil < 1 ? ` · 처음 기름 ${Math.round(st.oil * 100)}%` : ''}</span>`
+    + `<span class="lr">이번 스테이지: ${esc(st.learn)}</span>`;
+  el.classList.add('long'); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+}
+function nextOpen() { // 지금 스테이지 다음의 열린 스테이지
+  if (!stageList || !stageNow) return null;
+  const all = stageList.flatMap((z) => z.stages), i = all.findIndex((q) => q.id === stageNow.id);
+  return i >= 0 && all[i + 1] && all[i + 1].open ? all[i + 1] : null;
+}
+function paintStages() {
+  const nx = nextOpen(); $('stgNext').disabled = !nx; $('stgNext').style.opacity = nx ? '' : '.45'; $('stgNext').title = nx ? `${nx.id} ${nx.name}` : '아직 안 열렸어요';
+  $('stgBtn').classList.toggle('on', !!stageNow);
+  if (!$('stg').classList.contains('on') || !stageList) return;
+  let h = `<h2>스테이지 <span>고르기</span></h2><div class="sub">스테이지를 깨면 다음 스테이지가 열려요 · 별은 아무도 사망하지 않음 · 기절 인원 이하 · 숨 막힘 없음 · 눌러서 고르고 T로 닫아요</div>`;
+  for (const z of stageList) {
+    const done = z.stages.filter((q) => q.cleared), stars = z.stages.reduce((a, q) => a + q.stars, 0);
+    h += `<h3>${z.n}구역 ${esc(z.name)} <small>${done.length}/${z.stages.length}개 깸 · 별 ${stars}/${z.stages.length * 3}</small></h3><div class="grid">`;
+    h += z.stages.map((q) => {
+      const cls = !q.ready ? 'soon' : !q.open ? 'lock' : '', cur = stageNow && stageNow.id === q.id ? ' cur' : '', dn = q.cleared ? ' done' : '';
+      return `<div class="sc ${cls}${cur}${dn}" data-id="${q.id}" title="${esc(q.learn)}"><span class="no">${q.id}</span>${!q.ready ? '<span class="lk">…</span>' : !q.open ? '<span class="lk">🔒</span>' : ''}<b>${esc(q.name)}</b><div class="lr">${!q.ready ? '준비 중' : esc(q.learn)}</div>`
+        + `<div class="st">${starsHtml(q.stars)}${q.t ? `<em>${clock(q.t)}</em>` : ''}</div></div>`;
+    }).join('') + '</div>';
+  }
+  h += `<div class="f"><label><input type="checkbox" id="stgOpen" ${stageOpenNow ? 'checked' : ''}> 잠긴 스테이지도 고를 수 있게 (시험용 · 서버를 끄면 꺼짐)</label><span class="sp"></span><button id="stgRand">무작위 원정으로</button><button id="stgClose">닫기 (T)</button></div>`;
+  $('stg').innerHTML = h;
+}
+function toggleStages(on) {
+  if (on == null) on = !$('stg').classList.contains('on');
+  $('stg').classList.toggle('on', on); paintStages();
+}
+$('stg').addEventListener('click', (e) => {
+  const c = e.target.closest('.sc'); if (c && !c.classList.contains('lock') && !c.classList.contains('soon')) { send({ t: 'stage', id: c.dataset.id }); toggleStages(false); return; }
+  if (e.target.id === 'stgClose') toggleStages(false);
+  if (e.target.id === 'stgRand') { send({ t: 'cave', id: 'random' }); toggleStages(false); }
+});
+$('stg').addEventListener('change', (e) => { if (e.target.id === 'stgOpen') send({ t: 'stageOpen', on: e.target.checked ? 1 : 0 }); });
+$('stgBtn').onclick = (e) => { toggleStages(); e.target.blur(); };
+$('stgNext').onclick = (e) => { const nx = nextOpen(); if (nx) send({ t: 'stage', id: nx.id }); e.target.blur(); };
 $('seedIn').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') seedGo(); }); // (방향키 · 스페이스가 키보드 탐험가로 가지 않게)
 $('seedIn').addEventListener('keyup', (e) => e.stopPropagation());
 $('plist').addEventListener('click', (e) => { const id = e.target && e.target.dataset && e.target.dataset.kick; if (id) send({ t: 'kick', id: Number(id) }); });
@@ -503,12 +578,17 @@ function connect() {
     if (m.t === 'f') return onFrame(m);
     if (m.t === 'ev') return onEvents(m.e);
     if (m.t === 'result') return showResult(m);
-    if (m.t === 'vote') return onVote(m.v); // (8단계) 층 사이 투표가 바뀜
+    if (m.t === 'vote') return onVote(m.v); // (8단계) 층 사이 투표가 바뀜 · (스테이지) 다음 · 한 번 더 투표
+    if (m.t === 'stages') { stageList = m.list; stageOpenNow = m.open; return paintStages(); } // (스테이지) 깸 · 시험용 모두 열기
     if (m.t === 'hall') { hallData = m; return paintHall(); }
     if (m.t === 'cave') {
       cave = S.parseCave(m.cave); tuneRange = m.tuneRange; tuneDef = m.tuneDef; caveList = m.caves; caveName = m.cave.name || ''; caveSeed = m.seed || 0;
-      $('stage').textContent = `8단계 · ${caveName}${caveSeed ? ` · ${m.trip ? '원정 ' : ''}${caveSeed}번` : ''}`;
+      $('stage').textContent = m.stage ? `${m.stage.zone}구역 ${m.stage.zname} · 스테이지 ${m.stage.id} ${m.stage.name}` : `${caveName}${caveSeed ? ` · ${m.trip ? '원정 ' : ''}${caveSeed}번` : ''}`;
       tripNow = m.trip || null; if (m.trip && m.trip.floors > 0) floorBanner(m.floor, m.trip);
+      const newStage = m.stage && (!stageNow || stageNow.id !== m.stage.id || !cave);
+      stageNow = m.stage || null; stageList = m.stages || stageList; stageOpenNow = m.stageOpen || 0;
+      if (newStage) stageBanner(m.stage);
+      paintStages();
       $('seedRow').classList.toggle('on', !!caveSeed); if (caveSeed) $('seedIn').value = caveSeed;
       caveFloorNow = m.floor || 1; $('floorRow').classList.toggle('on', !!caveSeed);
       for (const b of $('floorRow').querySelectorAll('button')) b.classList.toggle('on', Number(b.dataset.fl) === caveFloorNow);
@@ -556,6 +636,7 @@ addEventListener('keydown', (e) => {
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (k === 'h' && !e.repeat) return toggleSide();
   if (k === 'k' && !e.repeat) return toggleHall();
+  if (k === 't' && !e.repeat) return toggleStages();
   if (k === 'g' && !e.repeat) { debug = !debug; return; }
   if (k === 'l' && !e.repeat) { lightOn = !lightOn; feed(lightOn ? '등불만 비추기 (원래대로)' : '불을 다 켠 것처럼 보기 (시험용 · L로 되돌림)'); miniMap = null; return; }
   if (!kb || kb.ws.readyState !== 1) return;
@@ -2104,7 +2185,7 @@ function liftOverlay(t) {
     const a = Math.min(1, liftNow[3] / 0.4), fs = Math.round(54 * DPR);
     ctx.globalAlpha = a; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.font = `900 ${fs}px system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`; ctx.lineWidth = fs * 0.14; ctx.lineJoin = 'round'; ctx.strokeStyle = '#11121d';
-    const txt = `${(cave.floor || 1)}층 통과!`; ctx.strokeText(txt, VW / 2, VH * 0.42); ctx.fillStyle = '#ffd23a'; ctx.fillText(txt, VW / 2, VH * 0.42);
+    const txt = stageNow ? `${stageNow.id} 통과!` : `${(cave.floor || 1)}층 통과!`; ctx.strokeText(txt, VW / 2, VH * 0.42); ctx.fillStyle = '#ffd23a'; ctx.fillText(txt, VW / 2, VH * 0.42);
     ctx.font = `800 ${Math.round(fs * 0.42)}px system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`; ctx.fillStyle = '#fff';
     ctx.fillText(`보석 ${cartNow}개를 싣고 내려가요`, VW / 2, VH * 0.42 + fs * 0.95);
   }
@@ -2127,6 +2208,7 @@ function tripHtml(tr) {
 function paintVote(v) {
   const box = $('rVote');
   if (!v || !res) { box.classList.remove('on'); $('rFoot').style.display = ''; return; }
+  if (v.mode === 'stage') return paintStageVote(v);
   $('rFoot').style.display = 'none'; box.classList.add('on'); box.classList.toggle('kb', !!(kb && kb.id));
   const who = res.who || {}, chip = (id) => { const w = who[id] || [(people.get(Number(id)) || {}).name || '?', (people.get(Number(id)) || {}).color || '#888']; return `<i style="color:${w[1]}">${esc(w[0])}</i>`; };
   const names = (d) => Object.keys(v.votes).filter((id) => v.votes[id] === d).map(chip).join('');
@@ -2137,8 +2219,38 @@ function paintVote(v) {
     + `<div class="bar"><s id="rVoteBar"></s></div><div class="note">폰에서 골라요 · 과반이 내려가자고 하면 내려가요 (동률이면 올라가고, 안 누르면 안 셈) · 내려간 층에서 실패하면 그 층 보석은 사라지고 수레의 절반을 잃어요</div>`;
   res.voteEnd = performance.now() / 1000 + v.ms / 1000; res.voteAll = v.all || 15;
 }
+// (스테이지) 다음 · 한 번 더 투표판 (down 1 다음 스테이지 · 0 한 번 더)
+function paintStageVote(v) {
+  const box = $('rVote');
+  $('rFoot').style.display = 'none'; box.classList.add('on'); box.classList.toggle('kb', !!(kb && kb.id));
+  const who = res.who || {}, chip = (id) => { const w = who[id] || [(people.get(Number(id)) || {}).name || '?', (people.get(Number(id)) || {}).color || '#888']; return `<i style="color:${w[1]}">${esc(w[0])}</i>`; };
+  const names = (d) => Object.keys(v.votes).filter((id) => v.votes[id] === d).map(chip).join('');
+  const mine = kb && kb.id != null ? v.votes[kb.id] : undefined, lead = v.again > v.next ? 'up' : 'dn';
+  box.innerHTML = `<h3>다음 스테이지로 갈까요?<small id="rVoteLeft">${v.left}초</small></h3><div class="opts">`
+    + `<div class="opt dn ${lead === 'dn' ? 'lead' : ''} ${mine === 1 ? 'mine' : ''}" data-v="1"><b>▶ 다음 스테이지</b><span>${v.to ? `${v.to.id} ${esc(v.to.name)}` : ''}</span><div class="who"><em>${v.next}</em>${names(1)}</div></div>`
+    + `<div class="opt up ${lead === 'up' ? 'lead' : ''} ${mine === 0 ? 'mine' : ''}" data-v="0"><b>↺ 한 번 더</b><span>같은 스테이지 · 별 · 시간 기록에 다시 도전</span><div class="who"><em>${v.again}</em>${names(0)}</div></div></div>`
+    + `<div class="bar"><s id="rVoteBar"></s></div><div class="note">폰에서 골라요 · '한 번 더'가 더 많으면 다시 해요 (동률이거나 안 누르면 다음 스테이지)</div>`;
+  res.voteEnd = performance.now() / 1000 + v.ms / 1000; res.voteAll = v.all || 15;
+}
 $('rVote').addEventListener('click', (e) => { const o = e.target.closest('.opt'); if (o && kb && kb.ws.readyState === 1) kb.ws.send(JSON.stringify({ t: 'vote', down: Number(o.dataset.v) })); });
-function onVote(v) { if (!res || !res.trip) return; res.trip.vote = v; $('rTrip').innerHTML = tripHtml(res.trip); paintVote(v); }
+function onVote(v) {
+  if (!res) return;
+  if (v && v.mode === 'stage') { if (res.stage) { res.stage.vote = v; paintVote(v); } return; }
+  if (!res.trip) return; res.trip.vote = v; $('rTrip').innerHTML = tripHtml(res.trip); paintVote(v);
+}
+// (스테이지) 결과 줄: 처음 깸 · 별 기록 · 가장 빠름 · 다음 스테이지 열림 · 구역 진행
+function stageHtml(sg, r) {
+  if (!sg) return '';
+  const p = sg.prog, out = [`<span class="fl stg">${sg.zone}구역 ${sg.cleared}/${sg.of}개 · 별 <b>${sg.stars}</b>/${sg.of * 3}</span>`];
+  if (r.ok && p) {
+    if (p.first) out.unshift('<span class="fl ok">처음 깼어요!</span>');
+    else if (p.star) out.unshift(`<span class="fl ok">별 기록 <b>${sg.best ? sg.best.stars : r.starN}개</b></span>`);
+    if (p.fast > 0) out.unshift(`<span class="fl ok">가장 빠른 시간 경신 <small>전 ${clock(p.fast)}</small></span>`);
+    if (p.opened && sg.next) out.push(`<span class="fl open">🔓 ${sg.next.id} ${esc(sg.next.name)} 열림</span>`);
+  } else if (r.ok && !sg.counted) out.unshift('<span class="fl no">봇만 한 판 · G로 옮긴 판은 진행에 안 남아요</span>');
+  if (r.ok && sg.zoneDone && !sg.next) out.push(`<span class="tot">${esc(sg.zname)}의 스테이지를 모두 깼어요!</span>`);
+  return out.join('');
+}
 // 기록에 안 남은 이유 (rec.kept = 0)
 const WHY = { tuned: '조작감을 바꾼 판이라 기록에 안 남아요', moved: 'G로 옮긴 판이라 기록에 안 남아요', bots: '봇만 한 판이라 기록에 안 남아요', nohub: '허브로 켜야 기록이 남아요', nologin: '로그인한 사람이 없어서 기록에 안 남아요 · 폰에서 허브로 로그인해요' };
 function showResult(m) {
@@ -2150,19 +2262,21 @@ function showResult(m) {
   const nm = (id, el) => { const w = who[id] || [(people.get(id) || {}).name || '?', (people.get(id) || {}).color || '#888']; return `<${el || 'b'} style="color:${w[1]}">${esc(w[0])}</${el || 'b'}>`; };
   const per = Math.max(1, Math.ceil(r.cart / 54)); // 수레에 그릴 보석 하나가 몇 개인지 (많으면 묶어서)
   const pour = r.ok ? Math.min(2, 0.4 + r.cart * 0.05) : 0; // 보석이 다 쏟아지는 데 걸리는 시간
-  res = { r, t0: quiet ? now - 60 : now, againAt: now + (m.again != null ? m.again : 30), per, pour, acts: [], gems: [], shown: r.ok ? 0 : r.cart, tickAt: 0, key: m.key || 0, quiet, who, trip: m.trip || null };
+  res = { r, t0: quiet ? now - 60 : now, againAt: now + (m.again != null ? m.again : 30), per, pour, acts: [], gems: [], shown: r.ok ? 0 : r.cart, tickAt: 0, key: m.key || 0, quiet, who, trip: m.trip || null, stage: m.stage || null };
+  const sg = m.stage || null;
   const el = $('result'); el.classList.toggle('fail', !r.ok); if (!quiet) { el.classList.remove('on'); void el.offsetWidth; } el.classList.add('on');
   const tr = m.trip;
-  $('rFloor').textContent = r.name + (m.seed ? ` · ${tr ? '원정' : '동굴'} ${m.seed}번` : '');
+  $('rFloor').textContent = sg ? `${sg.zone}구역 ${sg.zname} · 스테이지 ${sg.n}/${sg.of}` : r.name + (m.seed ? ` · ${tr ? '원정' : '동굴'} ${m.seed}번` : '');
   res.next = m.next || ''; res.seed = m.seed || 0;
   $('againBtn').textContent = res.next === 'new' ? (tr ? '새 원정으로' : '새 동굴로') : '다시 하기'; // (무작위 동굴: 마치면 새 원정, 실패하면 같은 원정을 처음 층부터)
-  $('rTitle').textContent = r.ok ? (tr && tr.end === 'clear' && tr.floors.length > 1 ? `${r.floor}층 통과! 원정 완주!` : `${r.floor}층 통과!`) : `${r.floor}층 실패`;
+  $('rTitle').textContent = sg ? `${sg.id} ${sg.name} ${r.ok ? '통과!' : '실패'}` : r.ok ? (tr && tr.end === 'clear' && tr.floors.length > 1 ? `${r.floor}층 통과! 원정 완주!` : `${r.floor}층 통과!`) : `${r.floor}층 실패`;
   $('rSub').textContent = tr && tr.end === 'up' ? '투표로 올라가기로 했어요. 수레의 보석을 싣고 원정을 마쳐요'
     : tr && tr.end === 'clear' && tr.floors.length > 1 ? `세 층을 모두 마쳤어요! 수레 보석에 완주 보너스 +${tr.bonus}`
     : r.ok ? (r.deaths ? `사망한 ${r.deaths}명도 승강기에 실려 다음 층에서 다시 살아나요` : '모두 무사히 승강기를 탔어요') : (r.why === 'alone' ? `혼자 남아 밧줄 방을 건널 수 없어요${r.lost + r.cartLost ? ` · 캔 보석 ${r.lost}개를 잃었어요` : ''}` : r.lost + r.cartLost ? `탐험대가 모두 쓰러져 캔 보석 ${r.lost}개를 잃었어요${r.cartLost ? ` (수레에서도 ${r.cartLost}개)` : ''}` : '탐험대가 모두 쓰러졌어요') + (tr && tr.floors.length > 1 ? ' · 원정이 끝났어요' : '');
-  $('rTrip').innerHTML = tripHtml(tr); $('rTrip').classList.toggle('on', !!(tr && (tr.floors.length > 1 || tr.vote || tr.end === 'up')));
+  if (sg) { $('rTrip').innerHTML = stageHtml(sg, r); $('rTrip').classList.add('on'); }
+  else { $('rTrip').innerHTML = tripHtml(tr); $('rTrip').classList.toggle('on', !!(tr && (tr.floors.length > 1 || tr.vote || tr.end === 'up'))); }
   // 5단계부터 목표는 승강기 도착 (+100). 별마다 +10, 보석은 덤, 남긴 기름 10초마다 +1
-  $('rNums').innerHTML = (r.ok ? `<div>승강기 도착 <b>+${r.clearPts != null ? r.clearPts : 0}</b>점</div><div>보석 <small>(덤)</small> <b id="rGems">0</b> <small>/ 이 층 ${r.total}</small></div><div id="rOil" class="hid">남긴 기름 <b>${r.oil}초</b> → <b>+${r.oilPts}</b>점</div><div id="rStarP" class="hid">별 <b>${r.starN}</b>개 → <b>+${r.starPts != null ? r.starPts : 0}</b>점</div>`
+  $('rNums').innerHTML = (r.ok ? `<div>승강기 도착 <b>+${r.clearPts != null ? r.clearPts : 0}</b>점</div><div>보석 <small>(덤)</small> <b id="rGems">0</b> <small>/ ${sg ? '이 스테이지' : '이 층'} ${r.total}</small></div><div id="rOil" class="hid">남긴 기름 <b>${r.oil}초</b> → <b>+${r.oilPts}</b>점</div><div id="rStarP" class="hid">별 <b>${r.starN}</b>개 → <b>+${r.starPts != null ? r.starPts : 0}</b>점</div>`
     : `<div>잃은 보석 <b>${r.lost + r.cartLost}</b></div><div>수레 보석 <b id="rGems">${r.cart}</b></div>`) + `<div id="rScore" class="sc hid">${r.trip && (r.prev || (tr && tr.floors.length > 1)) ? '원정 점수' : '점수'} <b>${r.score}</b></div>`
     + (rec && rec.time > 0 ? `<div id="rTime" class="tm hid">통과 시간 <b>${clock(rec.time)}</b></div>` : '');
   const starTxt = ['아무도 사망하지 않음' + (r.deaths ? ` (${r.deaths}명)` : ''), `기절 ${r.n}번 이하 (${r.stuns}번)`, '숨 막혀 쓰러진 사람 없음' + (r.chokes ? ` (${r.chokes}번)` : '')];
@@ -2205,7 +2319,8 @@ function showResult(m) {
     if (tm) {
       const one = tm.rank === 1;
       $('rHall').className = one ? 'top' : '';
-      $('rHall').innerHTML = `<small>명예의 전당</small><b>${one ? '<span class="rb">1위</span>' : tm.rank + '위'}</b>${one ? (tm.prev ? `<i>전 1위 ${tm.prev}점</i>` : '<i>첫 기록</i>') : tm.prev ? `<i>1위 ${tm.prev}점</i>` : ''}`;
+      const pv = (x) => (tm.stage ? clock(x) : `${x}점`); // (스테이지는 가장 빠른 통과로 겨룸)
+      $('rHall').innerHTML = `<small>${tm.stage ? `${tm.stage} 가장 빠른 통과` : '명예의 전당'}</small><b>${one ? '<span class="rb">1위</span>' : tm.rank + '위'}</b>${one ? (tm.prev ? `<i>전 1위 ${pv(tm.prev)}</i>` : '<i>첫 기록</i>') : tm.prev ? `<i>1위 ${pv(tm.prev)}</i>` : ''}`;
       A.push([k, () => { $('rHall').classList.add('on'); if (one) sfx.flag(); else sfx.star(true); }]); k += 0.7;
     }
     for (const p of r.players) {
@@ -2224,7 +2339,7 @@ function showResult(m) {
   if (rec && rec.kept && $('hall').classList.contains('on')) send({ t: 'hall' }); // 명예의 전당을 열어 둔 채면 새로 받음
   if (state) paintHallMini();
   if (r.ok) sfx.clear(); else sfx.fail();
-  paintVote(tr && tr.vote);
+  paintVote(sg ? sg.vote : tr && tr.vote);
 }
 $('againBtn').onclick = () => send({ t: 'again' });
 function stepResult(t) {
@@ -2240,7 +2355,7 @@ function stepResult(t) {
   }
   while (res.acts.length && e >= res.acts[0][0]) res.acts.shift()[1]();
   const tr = res.trip;
-  $('rAgain').textContent = `${Math.max(0, Math.ceil(res.againAt - t))}초 뒤 ${res.next === 'new' ? (tr ? '새 원정으로' : '새 동굴로') : res.next === 'same' ? (tr ? `같은 원정(${res.seed}번)을 ${tr.start}층부터 다시` : `같은 동굴(${res.seed}번)을 처음부터`) : '처음부터'}`;
+  $('rAgain').textContent = res.stage ? `${Math.max(0, Math.ceil(res.againAt - t))}초 뒤 ${res.stage.id} ${jo(res.stage.name, "을", "를")} 처음부터 · T로 다른 스테이지` : `${Math.max(0, Math.ceil(res.againAt - t))}초 뒤 ${res.next === 'new' ? (tr ? '새 원정으로' : '새 동굴로') : res.next === 'same' ? (tr ? `같은 원정(${res.seed}번)을 ${tr.start}층부터 다시` : `같은 동굴(${res.seed}번)을 처음부터`) : '처음부터'}`;
   if (res.voteEnd && $('rVote').classList.contains('on')) { // 투표 남은 시간
     const left = Math.max(0, res.voteEnd - t), lb = $('rVoteLeft'), bar = $('rVoteBar');
     if (lb) lb.textContent = `${Math.ceil(left)}초`; if (bar) bar.style.width = `${Math.min(100, left / res.voteAll * 100)}%`;
