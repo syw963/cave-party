@@ -4,6 +4,8 @@
 // - 칭호는 모으는 칭호예요: 조건을 채우면 영구히 얻고, 얻은 것 중 하나를 폰에서 골라 달고 다녀요(대표 칭호).
 //   결과 화면의 구조왕 · 보석왕 · 낙하왕은 '이번 판 칭호'라서 여기서는 받은 횟수만 세요.
 // - 명예의 전당: 기록에 남은 판의 점수 순위 상위 HALL_N판.
+// - (8단계 원정) 무작위 동굴은 1 → 2 → 3층을 이어 가는 원정이라: 층마다 recordRun(info.trip = 1)으로 층 기록(통과 · 층별 가장 빠름 · 칭호)을 쌓고,
+//   원정이 끝나면 recordTrip으로 명예의 전당 · 개인 최고 점수(원정 점수)를 남겨요. 한 층짜리 동굴(손으로 그린 1층 등)은 recordRun 하나로 다.
 // 칭호를 고치거나 더하려면 아래 TITLES에 한 줄 (모든 칭호는 '계정 기록에서 센 수 ≥ 목표'로 정해짐).
 'use strict';
 const fs = require('fs');
@@ -23,6 +25,9 @@ const ft = (k) => (a) => a.feats[k] || 0;
 const TITLES = [
   ['first', '첫 발자국', '동굴 탐험을 처음 끝까지 함', 1, 'explore', 1, (a) => a.runs],
   ['clear1', '수정 동굴 통과', '1층을 처음 통과함', 1, 'explore', 1, (a) => a.cl['1'] || 0],
+  ['clear2', '버섯 호수 통과', '2층을 처음 통과함', 2, 'explore', 1, (a) => a.cl['2'] || 0],
+  ['clear3', '용암굴 통과', '3층을 처음 통과함', 3, 'explore', 1, (a) => a.cl['3'] || 0],
+  ['abyss', '심연의 단골', '세 층 원정을 10번 완주함', 3, 'explore', 10, ft('trip')],
   ['regular', '동굴 단골', '30판 탐험함', 2, 'explore', 30, (a) => a.runs],
   ['veteran', '베테랑 탐험가', '100번 통과함', 3, 'explore', 100, (a) => a.clears],
   ['star3', '별 셋', '한 판에 별 셋', 2, 'star', 1, (a) => a.star3],
@@ -83,6 +88,7 @@ function fix(a) {
 }
 const cleanHall = (h) => h && typeof h === 'object' && isFinite(h.score) && Array.isArray(h.who)
   ? { score: num(h.score), stars: num(h.stars), floor: num(h.floor) || 1, n: num(h.n), bots: num(h.bots), time: num(h.time), at: num(h.at),
+      ...(h.trip ? { trip: 1, floors: num(h.floors), deep: num(h.deep), end: ['clear', 'up', 'fail'].includes(h.end) ? h.end : '' } : {}),
       who: h.who.filter(Array.isArray).map((w) => [String(w[0] == null ? '' : w[0]).slice(0, 12), okAcct(w[1]) ? w[1] : null, w[2] ? 1 : 0]) }
   : null;
 
@@ -149,26 +155,35 @@ function create(dataDir, opts) {
   //   members: [{ id, name, acct, bot, moved(그 판에서 움직였는지), big, airs(산소 구역에서 산소를 채운 횟수), jars, died }] (결과가 뜰 때 동굴에 있던 모두)
   // }
   // 돌려줌: 결과 메시지의 rec ({ kept, why, time, team, p }). p는 기록에 남은 사람만 (탐험가 id → 그 사람 것)
-  function recordRun(info) {
-    const r = info.r, at = info.at || Date.now(), floor = String(r.floor || 1), time = r.ok && info.time > 0 ? r1(info.time) : 0;
+  // 기록에 남을 사람: 로그인했고 · 봇이 아니고 · 움직였고 · 같은 계정은 한 번만. why: 안 남는 이유 ('' = 남음)
+  function gate(info) {
     const ms = info.members || [], humans = ms.filter((m) => !m.bot);
-    const out = { kept: 0, why: '', time, team: null, p: {} };
-    // 기록에 남을 사람: 로그인했고 · 봇이 아니고 · 움직였고 · 같은 계정은 한 번만
     const seen = new Set(), cred = [];
     for (const m of humans) if (m.moved && okAcct(m.acct) && !seen.has(m.acct)) { seen.add(m.acct); cred.push(m); }
-    out.why = !info.hub ? 'nohub' : !humans.length ? 'bots' : info.tuned ? 'tuned' : info.moved ? 'moved' : !cred.length ? 'nologin' : '';
+    const why = !info.hub ? 'nohub' : !humans.length ? 'bots' : info.tuned ? 'tuned' : info.moved ? 'moved' : !cred.length ? 'nologin' : '';
+    return { ms, humans, cred, why };
+  }
+  // 명예의 전당에 한 판 넣기 → [순위(밖이면 0), 전 1위 점수, 전설인지]
+  function toHall(entry) {
+    const prev = data.hall.length ? data.hall[0].score : 0, before = data.hall.length;
+    data.hall.push(entry); data.hall.sort(hallOrder);
+    const i = data.hall.indexOf(entry);
+    data.hall = data.hall.slice(0, HALL_N);
+    const rank = i >= 0 && i < HALL_N ? i + 1 : 0;
+    return [rank, prev, rank === 1 && before >= LEGEND_MIN - 1]; // (전설은 명예의 전당에 LEGEND_MIN판 넘게 쌓인 뒤의 1위만. 첫 판이 저절로 1위가 되지 않게)
+  }
+  const whoOf = (ms) => ms.map((m) => [String(m.name || ''), okAcct(m.acct) && !m.bot ? m.acct : null, m.bot ? 1 : 0]);
+  function recordRun(info) {
+    const r = info.r, at = info.at || Date.now(), floor = String(r.floor || 1), time = r.ok && info.time > 0 ? r1(info.time) : 0;
+    const out = { kept: 0, why: '', time, team: null, p: {} };
+    const { ms, humans, cred, why } = gate(info);
+    out.why = why;
     if (out.why) return out;
-    // 명예의 전당 (점수가 있는 판만)
+    // 명예의 전당 (점수가 있는 판만). 원정의 한 층이면 여기서 안 넣음 (원정이 끝날 때 recordTrip)
     let teamRank = 0, legend = false;
-    if (r.score > 0) {
-      const prev = data.hall.length ? data.hall[0].score : 0, before = data.hall.length;
-      const entry = { score: r.score, stars: r.starN || 0, floor: Number(floor), n: ms.length, bots: ms.length - humans.length, time, at,
-        who: ms.map((m) => [String(m.name || ''), okAcct(m.acct) && !m.bot ? m.acct : null, m.bot ? 1 : 0]) };
-      data.hall.push(entry); data.hall.sort(hallOrder);
-      const i = data.hall.indexOf(entry);
-      data.hall = data.hall.slice(0, HALL_N);
-      if (i >= 0 && i < HALL_N) { teamRank = i + 1; out.team = { rank: teamRank, of: data.hall.length, prev }; }
-      legend = teamRank === 1 && before >= LEGEND_MIN - 1; // (전설은 명예의 전당에 LEGEND_MIN판 넘게 쌓인 뒤의 1위만. 첫 판이 저절로 1위가 되지 않게)
+    if (r.score > 0 && !info.trip) {
+      const [rank, prev, leg] = toHall({ score: r.score, stars: r.starN || 0, floor: Number(floor), n: ms.length, bots: ms.length - humans.length, time, at, who: whoOf(ms) });
+      teamRank = rank; legend = leg; if (rank) out.team = { rank, of: data.hall.length, prev };
     }
     const perP = new Map(); for (const pp of r.players || []) perP.set(pp.id, pp);
     const kingOf = {}; for (const t of r.titles || []) for (const id of t.ids) (kingOf[id] = kingOf[id] || []).push(t.k);
@@ -198,8 +213,41 @@ function create(dataDir, opts) {
       for (const o of accts) if (o !== m.acct && !a.mates.includes(o) && a.mates.length < MATES_MAX) a.mates.push(o);
       // 개인 최고
       const pr = { acct: m.acct, got: [], best: 0, prevBest: a.best ? a.best.score : null, fast: 0, prevFast: a.fast[floor] ? a.fast[floor].t : null, shown: null };
-      if (r.score > 0 && (!a.best || r.score > a.best.score)) { a.best = { score: r.score, stars: r.starN || 0, n: ms.length, at }; pr.best = 1; }
+      if (r.score > 0 && !info.trip && (!a.best || r.score > a.best.score)) { a.best = { score: r.score, stars: r.starN || 0, n: ms.length, at }; pr.best = 1; }
       if (time > 0 && (!a.fast[floor] || time < a.fast[floor].t)) { a.fast[floor] = { t: time, n: ms.length, at, score: r.score }; pr.fast = 1; }
+      if (!a.first) a.first = at; a.last = at;
+      pr.got = unlock(a, at);
+      pr.shown = shownOf(a);
+      out.p[m.id] = pr;
+    }
+    out.kept = 1;
+    save();
+    return out;
+  }
+
+  // 원정이 끝남 (8단계). info = {
+  //   trip: 원정 요약 (trip.js summary: total 원정 점수 · stars 별 합 · floors [{ floor, ok, ... }] · end 'clear' 완주 · 'up' 올라감 · 'fail' 실패 · time 통과 시간 합),
+  //   at, hub, tuned, moved (원정 가운데 한 번이라도), members (끝날 때 있던 모두, recordRun과 같은 모양)
+  // }
+  // 명예의 전당(원정 점수) · 개인 최고 점수 · 완주 횟수. 돌려줌: { kept, why, team, p: { id → { got, best, prevBest, shown } } }
+  function recordTrip(info) {
+    const t = info.trip || {}, at = info.at || Date.now(), out = { kept: 0, why: '', team: null, p: {} };
+    const { ms, humans, cred, why } = gate(info);
+    out.why = why;
+    if (why) return out;
+    const fl = Array.isArray(t.floors) ? t.floors : [], done = fl.filter((f) => f.ok), score = num(t.total);
+    let legend = false;
+    if (score > 0) {
+      const [rank, prev, leg] = toHall({ score, stars: num(t.stars), floor: done.length ? Math.max(...done.map((f) => num(f.floor))) : 0, n: ms.length, bots: ms.length - humans.length, time: r1(num(t.time)), at,
+        who: whoOf(ms), trip: 1, floors: done.length, deep: fl.length ? Math.max(...fl.map((f) => num(f.floor))) : 0, end: t.end || '' });
+      legend = leg; if (rank) out.team = { rank, of: data.hall.length, prev };
+    }
+    for (const m of cred) {
+      const a = make(m.acct); if (!a) continue;
+      if (t.end === 'clear') a.feats.trip = (a.feats.trip || 0) + 1;
+      if (legend) a.feats.legend = (a.feats.legend || 0) + 1;
+      const pr = { acct: m.acct, got: [], best: 0, prevBest: a.best ? a.best.score : null, shown: null };
+      if (score > 0 && (!a.best || score > a.best.score)) { a.best = { score, stars: num(t.stars), n: ms.length, at, floors: done.length }; pr.best = 1; }
       if (!a.first) a.first = at; a.last = at;
       pr.got = unlock(a, at);
       pr.shown = shownOf(a);
@@ -241,7 +289,7 @@ function create(dataDir, opts) {
     const ks = Object.keys(data.acc), top = (f) => ks.map((k) => [k, f(data.acc[k])]).filter((x) => x[1] > 0).sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).slice(0, TOP_N);
     return { runs: hall(HALL_N), top: { clears: top((a) => a.clears), revives: top((a) => a.revives), mined: top((a) => r1(a.mined)), titles: top((a) => Object.keys(a.titles).filter((k) => BY_ID[k]).length) } };
   }
-  return { recordRun, view, wear, shown: (acct) => shownOf(get(acct)), hall, hallFull, flush, file, _data: () => data };
+  return { recordRun, recordTrip, view, wear, shown: (acct) => shownOf(get(acct)), hall, hallFull, flush, file, _data: () => data };
 }
 
 module.exports = { create, TITLES, GROUPS, LIGHTNING_S, FRUGAL_S, HALL_N, MAX_ACC, okAcct };

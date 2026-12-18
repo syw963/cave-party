@@ -128,7 +128,13 @@
       const q = hz.crumbles[k], i = q.y * W + q.x;
       if (s.st === 1 && s.t >= P.CRUMBLE_T) {
         s.st = 2; s.t = 0; c.tiles[i] = T.AIR; changed = true; S.ver++;
-        for (const p of w.players) if (p.ground && Math.round(p.y) === q.y && p.x + D.HW > q.x && p.x - D.HW < q.x + 1) { p.ground = false; p.coyote = A.P.COYOTE || 0; p.hzFell = true; } // (발밑이 꺼짐: 막 떨어진 순간이라 잠깐은 뛸 수 있음. 봇은 닿은 뒤 길 찾기로 돌아감)
+        for (const p of w.players) {
+          if (!p.ground || Math.round(p.y) !== q.y || p.x + D.HW <= q.x || p.x - D.HW >= q.x + 1) continue;
+          // (8단계) 다른 발이 옆 바닥 · 사다리 위를 딛고 있으면 그대로 섬 (꺼진 칸에 몸이 조금 걸쳤을 뿐인데 사다리 굴로 떨어지던 것)
+          const xs = [Math.floor(p.x - D.HW + 0.05), Math.floor(p.x + D.HW - 0.05)];
+          if (xs.some((x) => x !== q.x && A.stand(c, x, q.y, -1))) continue;
+          p.ground = false; p.coyote = A.P.COYOTE || 0; p.hzFell = true; // (발밑이 꺼짐: 막 떨어진 순간이라 잠깐은 뛸 수 있음. 봇은 닿은 뒤 길 찾기로 돌아감)
+        }
         w.ev.push({ k: 'crumble', x: q.x + 0.5, y: q.y + 0.5, i: k });
       } else if (s.st === 2 && s.t >= P.CRUMBLE_BACK && !w.players.some((p) => overlaps(p, q.x, q.y, D))) {
         s.st = 0; s.t = 0; c.tiles[i] = T.ROCK; changed = true; S.ver++;
@@ -216,7 +222,7 @@
     const c = w.cave, hz = c.hz, S = w.hz, D = A.D;
     const going = w.goT >= 0 && w.t - w.goT >= P.VENT_START;
     if (going && calm(w)) {
-      S.ventT -= h;
+      S.ventT -= h * (w.pace || 1); // (8단계 완급 조절: 0.5 ~ 1.5배)
       if (S.ventT <= 0) S.ventT = spawnVent(w) ? P.VENT_EVERY * (2 / 3 + w.rnd() * 2 / 3) : 0.8;
     }
     for (let i = 0; i < hz.vents.length; i++) {
@@ -382,6 +388,14 @@
     }
     return hurry ? 2 : 0;
   }
+  // 앞의 꺼진(곧 꺼질) 무너지는 바닥이 뛰어 건널 만한 틈인지: 1~3칸이고 그 너머가 디딜 땅 (봇이 숨이 모자랄 때 다시 생기길 기다리지 않고 뜀)
+  function crumbleGap(w, p, dir) {
+    const c = w.cave, hz = c.hz; if (!hz || !w.hz || !hz.crumbles.length || !p.ground) return false;
+    const r = Math.round(p.y), W = c.w, at = (x) => (x >= 0 && x < W && r >= 0 && r < c.h ? hz.crumbleAt[r * W + x] : -1);
+    let x = Math.floor(p.x + dir * (A.D.HW + 0.3)), n = 0;
+    for (; n < 4; n++, x += dir) { const i = at(x); if (i < 0 || w.hz.cr[i].st === 0) break; if (A.solid(c, x, r - 1) || A.solid(c, x, r - 2)) return false; }
+    return n >= 1 && n <= 3 && A.stand(c, x, r, -1) && !A.solid(c, x, r - 1) && !A.solid(c, x, r - 2);
+  }
   // 지금 무너지는 바닥 위에 서 있음 (봇이 그 위에서 기다리지 않게)
   function onCrumble(w, p) {
     const c = w.cave, hz = c.hz; if (!hz || !hz.crumbles.length || !p.ground) return false;
@@ -395,6 +409,6 @@
 
   // sim.js가 자기 함수들을 넘겨줌: { P, D, T, solid, stand, fits, faint, lampR, Rope }
   function bind(api) { A = api; return HZ; }
-  const HZ = { P, GLYPH, bind, parse, reset, step, soft, snap, threats, crumbleAhead, onCrumble, crumbleCell, inWater: (c, p) => !!c.hz && inWater(c, p), lavaUnder: (c, p) => !!c.hz && lavaUnder(c, p), lavaAt: (c, x, y) => !!c.hz && cellOf(c, c.hz.lava, x, y), sees };
+  const HZ = { P, GLYPH, bind, parse, reset, step, soft, snap, threats, crumbleAhead, crumbleGap, onCrumble, crumbleCell, inWater: (c, p) => !!c.hz && inWater(c, p), lavaUnder: (c, p) => !!c.hz && lavaUnder(c, p), lavaAt: (c, x, y) => !!c.hz && cellOf(c, c.hz.lava, x, y), sees };
   return HZ;
 });

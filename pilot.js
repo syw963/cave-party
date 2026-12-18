@@ -73,6 +73,8 @@ function fail(b, p, why) { b.failed = `${b.i + 1}번째 동작 ${JSON.stringify(
 function drive(w, p, b, h) {
   const c = w.cave;
   p.botI = b.done ? 1e9 : b.i; p.botB = b; p.botR = b.route; // (길에서 몇 번째 동작인지 · 그 길: 동료 봇이 뒤에 오는지 볼 때 씀)
+  // (8단계) 방금 1.5m 넘게 떨어져 내려섬 (딛거나 사다리를 잡고 있던 마지막 높이에서): 걷기 동작이 길에서 밀려났는지 볼 때 씀
+  b.fell = p.ground && b.gy != null && p.y - b.gy > 1.5; if (p.ground || p.climb) b.gy = p.y;
   if (b.loop && (b.done || b.failed)) { // 시범 봇: 끝났거나 막혔으면 잠깐 쉬고 처음부터
     S.setInput(p, 0, 0);
     b.rest += h;
@@ -147,7 +149,18 @@ function drive(w, p, b, h) {
   }
   if (op[0] === 'walk') {
     const dx = op[1] - p.x;
-    if (Math.abs(dx) < 0.12 && p.ground) { S.setInput(p, 0, 0); return next(b); }
+    // (8단계) 걷다가 떨어져 가려는 바닥보다 1.5m 넘게 아래로 내려섬: 걸어서는 못 돌아감 (돌을 피하다 밀려서 턱 아래로 떨어짐 등) → 길 찾기로 돌아감
+    //   (층계를 올라가는 걷기는 목표가 몇 m 위일 수 있어서, 높이만 보지 않고 방금 떨어졌을 때만)
+    if (b.fell && op[2] != null && p.y > op[2] + 1.5 && c.lift && !b.loop) { S.setInput(p, 0, 0); return backOnTrack(w, p, b); }
+    if (Math.abs(dx) < 0.12 && p.ground) {
+      // (8단계) 다 왔는데 내려섰어야 할 바닥보다 1.5m 넘게 위: 뚫려 있던 무너지는 바닥이 그새 다시 생김.
+      //   그 바닥 위면 다시 꺼질 때까지 기다렸다 내려가고, 아니면 길 찾기로 (안 그러면 다음 걷기가 엉뚱한 턱에서 떨어짐)
+      if (op[2] != null && p.y < op[2] - 1.5 && c.lift && !b.loop) {
+        if (S.HZ && S.HZ.onCrumble(w, p)) { b.t -= h; S.setInput(p, 0, 0); return; }
+        S.setInput(p, 0, 0); return backOnTrack(w, p, b);
+      }
+      S.setInput(p, 0, 0); return next(b);
+    }
     // 뒤따라오는 동료가 줄 끝까지 처졌으면 잠깐 기다림 (팽팽한 줄을 끌고 턱을 뛰어오르다 뒤로 당겨지지 않게)
     const rb = p.rn, back = rb && rb.b;
     if (p.ground && back && !back.limp && !(back.stun > 0) && !back.away && (back.ground || back.climb) && Rope.length(rb.g) >= S.limitOf(rb) - 0.4) {
@@ -157,16 +170,21 @@ function drive(w, p, b, h) {
     }
     ix = dx > 0 ? 1 : -1; p.wdir = ix; // (가려는 쪽: 마주 오는 봇끼리 서로 기다리지 않게 crowded가 봄)
     const cr = S.HZ ? S.HZ.crumbleAhead(w, p, ix) : 0; // (8단계) 앞의 무너지는 바닥: 1 꺼졌거나 곧 꺼짐 → 다시 생길 때까지 기다림 · 2 금 갔지만 지금 건너면 됨 → 앞사람에 붙어 바로 건넘
-    if (p.ground && cr !== 2 && crowded(w, p, ix, op[1]) && !(S.HZ && S.HZ.onCrumble(w, p))) { b.t -= h; S.setInput(p, 0, 0); return; } // 같은 길을 가는 봇 바로 뒤면 조금 떨어져서 (돌 하나에 둘이 같이 맞지 않게)
-    if (cr === 1) { b.t -= h; S.setInput(p, 0, 0); return; }
-    if (rockAhead(w, p, ix) && (p.ground || !overHole(c, p))) { b.t -= h; S.setInput(p, 0, 0); return; } // 앞에 돌이 떨어지는 중: 기다림 (사다리에서 막 옆으로 내려선 공중이면 멈추지 않음: 사다리 굴로 떨어짐)
+    // (8단계) 숨이 모자라면 꺼진 바닥이 다시 생기길 기다리지 않고, 3칸 이하 틈이면 뛰어 건넘 (아래 '같은 높이의 틈' 뛰기. 앞에서 기다리는 봇 뒤에 서 있지도 않음. 기다리다 숨 가쁜 구역에서 쓰러지던 것)
+    const gapJump = cr === 1 && p.o2 < 25 && S.HZ.crumbleGap(w, p, ix);
+    if (p.ground && cr !== 2 && !gapJump && crowded(w, p, ix, op[1]) && !(S.HZ && S.HZ.onCrumble(w, p))) { b.t -= h; S.setInput(p, 0, 0); return; } // 같은 길을 가는 봇 바로 뒤면 조금 떨어져서 (돌 하나에 둘이 같이 맞지 않게)
+    if (cr === 1 && !gapJump) { b.t -= h; S.setInput(p, 0, 0); return; }
+    if (rockAhead(w, p, ix) && (p.ground || !overHole(c, p))) { // 앞에 돌이 떨어지는 중: 기다림 (사다리에서 막 옆으로 내려선 공중이면 멈추지 않음: 사다리 굴로 떨어짐)
+      b.t -= h; S.setInput(p, S.HZ && S.HZ.onCrumble(w, p) ? -ix : 0, 0); return; // (8단계: 무너지는 바닥 위면 거기서 기다리지 않고 뒤로 물러나서)
+    }
     if (Math.abs(dx) < 0.5) ix *= 0.6; // 다 와서는 천천히
     if (p.ground) {
       const row = Math.floor(p.y - 1e-6), fy = Math.round(p.y);
       const ahead = Math.floor(p.x + ix / Math.abs(ix) * (S.D.HW + 0.35));
       const dir = ix > 0 ? 1 : -1;
       let jump = 0; // 뛸 일: 1 = 1m 턱, 2 = 같은 높이의 틈
-      if (S.solid(c, ahead, row) && !S.solid(c, ahead, row - 1) && !S.solid(c, Math.floor(p.x), row - 1)) jump = 1;
+      // (목표 바로 옆에서 살짝 지나쳤을 때는 안 뜀: 같은 높이 목표면 옆 1m 턱으로 뛰어올랐다 내려오기를 되풀이함 — 8단계 시험에서 짙은 독가스 밑에서)
+      if (S.solid(c, ahead, row) && !S.solid(c, ahead, row - 1) && !S.solid(c, Math.floor(p.x), row - 1) && (Math.abs(dx) > 0.45 || op[1] < p.y - 0.5)) jump = 1;
       else {
         const edge = Math.floor(p.x + dir * 0.08); // 몸 가운데가 끝에 다다랐을 때
         const back = Math.floor(p.x - dir * (S.D.HW - 0.02)); // 디디고 있는 쪽이 뒤여야 함 (앞쪽 발판에 막 올라서는 중이면 뛰지 않음)
@@ -202,7 +220,10 @@ function drive(w, p, b, h) {
       if (lx != null && Math.abs(lx - p.x) > 0.25) { S.setInput(p, toward(lx - p.x) || Math.sign(lx - p.x) * 0.4, 0); return; }
       // 사다리 굴로 돌이 떨어지는 중이거나 곧 떨어짐: 사다리를 타면 못 비키니까 다 떨어질 때까지 기다림
       const lo = Math.min(op[1], p.y) - S.D.HT;
-      if ((w.rocks || []).some((r) => Math.abs(r.x - p.x) < S.P.ROCK_W / 2 + S.D.HW + 0.2 && r.land > lo && r.y < Math.max(op[1], p.y) && !shielded(w, r, p))) { b.t -= h; S.setInput(p, 0, 0); return; }
+      // (방패 빛막 밑이어도 기다림: 사다리를 타면 방패 든 사람도 방패를 내리고, 내려가면 빛막 밖이라. 8단계 원정 시험에서 둘이 같이 맞음)
+      const rk = (w.rocks || []).filter((r) => Math.abs(r.x - p.x) < S.P.ROCK_W / 2 + S.D.HW + 0.2 && r.land > lo && r.y < Math.max(op[1], p.y));
+      // (단, 내려가는 길이고 돌이 모두 이 높이(사다리 위)에 멈추면 기다리지 않고 바로 내려가서 피함: 사다리 앞에서 기다리면 그 돌 밑이라 맞음)
+      if (rk.length && !(dy > 0 && rk.every((r) => r.land <= p.y + 0.05))) { b.t -= h; S.setInput(p, 0, 0); return; }
     }
     if (p.climb) b.phase = 1;
     else if (b.t > 1.5 && b.phase === 0) return fail(b, p, '사다리를 못 잡음');
@@ -772,11 +793,13 @@ function dodge(w, p, b) {
   const lava = (x) => S.HZ && fall(x) > 0 && S.HZ.lavaAt(c, Math.floor(x), row + Math.min(fall(x), 12) - 1);
   //   · 다른 돌 · 불기둥 밑으로 다가가지도 않음 (돌을 피하다 옆 틈의 불기둥에 맞지 않게)
   const needOf = (r) => (r.w || S.P.ROCK_W) / 2 + S.D.HW + 0.15;
+  //   · 무너지는 바닥으로 비켜 들어가지도 않음 (돌을 피하다 둘이 같이 꺼진 바닥으로 떨어지지 않게. 이미 그 위면 그 위에서는 움직임)
+  const onCr = S.HZ && S.HZ.onCrumble(w, p), crumb = (nx, dir) => !onCr && S.HZ && S.HZ.crumbleCell(c, Math.floor(nx + dir * S.D.HW), row);
   const room = (dir, r) => {
     let x = p.x;
     for (let k = 0; k < 30; k++) {
       const nx = x + dir * 0.1;
-      if (S.solid(c, Math.floor(nx + dir * S.D.HW), row - 1) || fall(nx) > maxDrop || lava(nx)) break;
+      if (S.solid(c, Math.floor(nx + dir * S.D.HW), row - 1) || fall(nx) > maxDrop || lava(nx) || crumb(nx, dir)) break;
       const drift = fall(nx) > 0 ? 0.5 : 0; // (턱에서 내려서면 공중이라 멈추지 못하고 더 밀려감)
       if (rocks.some((q) => q !== r && crosses(q, p) && !covered(w, q, p) && Math.abs(q.x - nx) < needOf(q) + drift && Math.abs(q.x - nx) < Math.abs(q.x - x))) break;
       x = nx;
