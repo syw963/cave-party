@@ -13,6 +13,12 @@
 //   7. 보석 7개 · 기름 항아리 3개 · 낙석 자리를 조각에 표시한 후보 중에서 고름
 //   8. 자동 검사 (caveplan.js): 승강기까지 갈 수 있는지, 밧줄 · 열쇠 없이는 못 가는지. 안 되면 같은 씨앗으로 이어서 다시
 //   9. 산소 구역: 봇 길을 따라 사람 걸음(봇의 1.6배 시간)으로 산소를 셈해서 모자라기 전에 길 위에 놓음 (독가스 방 앞에는 꼭)
+//   (7단계) 도구 지형 (toolTerrain, 8번 검사 앞): 길은 도구 없이도 지나가고, 도구는 지름길 · 숨은 보석 · 안전을 열어 줌
+//      곡괭이: 바닥 뚜껑 (길이 옆으로 돌아가는 위아래 칸 사이를 금 간 바위 + 사다리로 바로 이음), 금 간 바위로 막힌 막다른 굴
+//      큰 등불: 숨은 금 간 바위(뚜껑 · 막힌 굴 입구 가운데 몇) · 숨은 보석 (막힌 굴이 숨어 있으면 안에 큰 보석: 등불 + 곡괭이 + 둘이 캠)
+//      방패: 낙석 골짜기 (돌이 자주 떨어지는 길 칸)
+//      산소 주머니: 짙은 독가스 굴 (뚜껑 자리에 뚫린 사다리 굴인데 짙은 독가스가 차 있음) · 짙은 독가스가 찬 막다른 굴 (안에 보석)
+//      지름길은 같은 구간 안에서만 (밧줄 방 · 잠긴 쇠창살 · 열쇠 곁길을 건너뛰지 않음). 도구를 다 써도 밧줄 · 열쇠 없이는 못 가는지 검사
 //
 // 조각 글자: 동굴 지도 글자(testcave.js · floor1.js)에 더해
 //   ^ (맨 윗줄) 위 칸에서 사다리가 내려올 수 있는 자리   v (맨 아랫줄) 아래 칸으로 사다리가 내려갈 수 있는 자리
@@ -24,7 +30,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (S, Plan) {
   'use strict';
   const GW = 4, GH = 5, CW = 10, CH = 10, W = GW * CW, H = GH * CH;
-  const N = { gems: 7, jars: 3, rockKeep: 0.6, tries: 60 };
+  const N = { gems: 7, jars: 3, rockKeep: 0.6, tries: 60, hatch: 2, gasHatchP: 0.5, deepNookP: 0.5, sealP: 0.6, hiddenSealP: 0.45, hiddenHatchP: 0.25, gullyP: 0.6 };
   // 산소: 사람은 봇 길 시간의 human배로 셈. 산소가 low초 남기 전에 산소 구역, 독가스에는 가득(O2_MAX)의 full 이상 채우고 들어감.
   // 2026-12-18 정우 "난이도 살짝 올리기": 2배 · 30초 → 1.6배 · 20초 (동굴마다 산소 구역 평균 5.2곳 → 4.1곳, 산소 90초 → 75초와 함께)
   const AIR = { human: 1.6, low: 20, full: 0.88 };
@@ -186,6 +192,8 @@
     for (const u of units) if (u.c0 == null) { u.c0 = Math.min(...u.cells.map((q) => q.c)); u.r0 = Math.min(...u.cells.map((q) => q.r)); }
     // 독가스 방이 붙은 길 칸에 출입구 더하기
     for (const u of units) if (u.attach) { const a = path[u.attach.k], pu = pathUnit.get(u.attach.k), q = pu.cells.find((x) => x.c === a.c && x.r === a.r); q.need.add(u.attach.d); }
+    // (7단계) 길 k1 → k2를 건너뛰는 지름길을 내도 되는지: 같은 구간 (밧줄 방을 안 건너뜀), 사이에 잠긴 쇠창살 · 열쇠 곁길이 없음
+    const bypassOk = (k1, k2) => seg[k1] === seg[k2] && !gates.some((q) => q.k >= k1 && q.k < k2) && !keys.some((q) => q.k >= k1 && q.k <= k2);
     // 옆방: 보물방 하나, 막다른 굴 몇 개
     const sides = [['vault', 1], ['nook', 2 + ri(r, 2)]];
     for (const [tag, n] of sides) {
@@ -202,7 +210,7 @@
     }
     for (const u of units) if (u.c0 == null) { u.c0 = Math.min(...u.cells.map((q) => q.c)); u.r0 = Math.min(...u.cells.map((q) => q.r)); }
     const thinRow = 2 + ri(r, 2);
-    return { path, units, owner, pathUnit, shafts, gaps, keys, gates, thinRow, seg };
+    return { path, units, owner, pathUnit, shafts, gaps, keys, gates, thinRow, seg, bypassOk };
   }
 
   // ---------- 6. 조각 고르기 ----------
@@ -330,13 +338,125 @@
     return { grid: g, rooms, zones, signs, links, cand, gemShort: left };
   }
 
+
+  // ---------- (7단계) 도구 지형 ----------
+  // 붙인 동굴(A)의 사본에 도구 지형을 넣어 돌려줌: { grid, zones, signs, info }. 검사에 걸리면 generate가 도구 지형 없는 동굴을 씀
+  function toolTerrain(r, P, A) {
+    const g = A.grid.map((row) => row.slice()), zones = A.zones.slice(), signs = Object.assign({}, A.signs);
+    const info = { hatch: 0, gasHatch: 0, sealed: 0, deepNook: 0, hidden: 0, hiddenGems: 0, big: 0, gully: 0 };
+    const roleOf = (c, rr) => { const u = P.owner.get(c + ',' + rr); return u ? u.role : ''; };
+    const kOf = new Map(); P.path.forEach((p, k) => kOf.set(p.c + ',' + p.r, k));
+    const PATHY = ['path', 'start', 'end'];
+    const used = new Set(); // 이미 쓴 열 (칸마다)
+    // 칸의 x열에서 맨 아래 바위 덩어리의 윗면 (디디는 바닥). 그 위 두 칸이 비어 있어야
+    const floorTop = (x, top) => {
+      let y = top + CH - 1; if (g[y][x] !== '#') return -1;
+      while (y - 1 > top && g[y - 1][x] === '#') y--;
+      return y - 1 > top && g[y - 1][x] === ' ' && g[y - 2][x] === ' ' ? y : -1;
+    };
+    // F줄(바닥)부터 아래로: 바위 rock줄 → 빈칸 → 디딜 바닥. 조건이 맞으면 { rock, air, land }
+    const shaft = (x, F, minRock, maxRock, yLimit) => {
+      let y = F; while (y < H - 1 && g[y][x] === '#') y++;
+      const rock = y - F; if (rock < minRock || rock > maxRock) return null;
+      const air = y; while (y < H - 1 && (g[y][x] === ' ' || g[y][x] === '!')) y++; // (사다리 자리의 낙석 자리는 뺌)
+      if (y - air < 2 || y >= yLimit || (g[y][x] !== '#' && g[y][x] !== '=')) return null;
+      for (let k = air; k < y; k++) if (g[k][x - 1] === 'H' || g[k][x + 1] === 'H') return null; // (사다리 옆 사다리는 헷갈림)
+      return { rock, air, land: y };
+    };
+    const floorSide = (x, F) => g[F][x - 1] === '#' && g[F][x + 1] === '#' && g[F - 1][x - 1] !== 'H' && g[F - 1][x + 1] !== 'H';
+    const freeLetter = () => { for (const ch of 'abcdefghijklmnpqrstuwxyz') if (!(ch in signs)) return ch; return null; };
+    const signNear = (x, y, text) => { // 안내판 (가까이에 다른 안내판이 없을 때만)
+      for (let yy = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++) if (g[yy][xx] in signs && Math.abs(xx - x) < 6 && Math.abs(yy - y) < 3) return;
+      const ch = freeLetter(); if (!ch || g[y][x] !== ' ') return;
+      signs[ch] = text; g[y][x] = ch;
+    };
+    // 1. 지름길 (위아래로 붙은 두 길 칸인데 길로는 3칸 넘게 돌아가는 곳. 동굴마다 둘까지)
+    //    곡괭이: 바닥 뚜껑 (금 간 바위, 밑은 사다리) · 산소 주머니: 짙은 독가스 굴 (뚫린 사다리 굴. 사다리 둘레와 내려선 자리까지 짙은 독가스)
+    const hc = [];
+    P.path.forEach((a, k1) => {
+      const k2 = kOf.get(a.c + ',' + (a.r + 1));
+      if (k2 == null || k2 - k1 < 3 || !P.bypassOk(k1, k2) || !PATHY.includes(roleOf(a.c, a.r)) || !PATHY.includes(roleOf(a.c, a.r + 1))) return;
+      hc.push({ c: a.c, r: a.r });
+    });
+    for (const h of shuffle(r, hc)) {
+      if (info.hatch + info.gasHatch >= N.hatch) break;
+      for (const x of shuffle(r, [1, 2, 3, 4, 5, 6, 7, 8].map((i) => h.c * CW + i))) {
+        if (used.has(x) || used.has(x - 1) || used.has(x + 1)) continue;
+        const F = floorTop(x, h.r * CH); if (F < 0 || !floorSide(x, F)) continue;
+        const s = shaft(x, F, 1, 4, (h.r + 2) * CH); if (!s || s.air < (h.r + 1) * CH) continue;
+        if (!info.gasHatch && r() < N.gasHatchP) { // 산소 주머니: 짙은 독가스 굴 (숨 한 번(DEEP_RATE)으로는 다 못 내려감)
+          for (let y = F; y < s.land; y++) g[y][x] = 'H';
+          zones.push({ kind: 'deep', name: '짙은 독가스', x0: x - 0.1, x1: x + 1.1, y0: F + 0.6, y1: s.land - 1.5 }); // (사다리 칸만. 위 · 아래 바닥을 지나가는 길은 안 막음)
+          signNear(x + (x % CW < 5 ? 2 : -2), F - 2, '짙은 독가스 굴: 산소 주머니로 숨 쉬며 내려가요');
+          info.gasHatch++;
+        } else {
+          const hid = r() < N.hiddenHatchP;
+          g[F][x] = hid ? 'Q' : 'X'; for (let y = F + 1; y < s.land; y++) g[y][x] = 'H';
+          info.hatch++; if (hid) info.hidden++;
+        }
+        used.add(x);
+        break;
+      }
+    }
+    // 3. 곡괭이: 막힌 막다른 굴 (입구를 금 간 바위로). 숨은 입구면 안의 보석 하나를 큰 보석으로 (큰 등불 + 곡괭이 + 둘이 캠)
+    let sealedCell = null, deepCell = null;
+    if (r() < N.sealP) for (const u of shuffle(r, P.units.filter((x) => x.role === 'nook'))) {
+      const d = u.attach.d, q = u.cells[0], ox = q.c * CW, oy = q.r * CH, hid = r() < N.hiddenSealP, ch = hid ? 'Q' : 'X';
+      let cells = [];
+      if (d === 'L' || d === 'R') { const x = d === 'R' ? ox : ox + CW - 1; cells = [6, 7, 8].map((y) => [x, oy + y]); if (g[oy + 9][x] !== '#' || cells.some(([cx, cy]) => g[cy][cx] !== ' ')) continue; }
+      else if (d === 'T') { const y = oy + CH - 1; for (let x = ox + 1; x < ox + CW - 1; x++) if (g[y][x] === 'H') cells = [[x, y]]; if (!cells.length) continue; }
+      else continue;
+      for (const [cx, cy] of cells) g[cy][cx] = ch;
+      info.sealed++; if (hid) info.hidden++; sealedCell = q;
+      if (hid) { // 안의 보석 하나를 큰 보석으로
+        const gems = []; for (let y = oy; y < oy + CH; y++) for (let x = ox; x < ox + CW; x++) if (g[y][x] === '*') gems.push([x, y]);
+        if (gems.length) { const [gx, gy] = pick(r, gems); g[gy][gx] = '@'; info.big++; }
+      }
+      break;
+    }
+    // 3-2. 산소 주머니: 짙은 독가스가 찬 막다른 굴 (안의 보석은 산소 주머니로 숨 쉬며 캠)
+    if (r() < N.deepNookP) for (const u of shuffle(r, P.units.filter((x) => x.role === 'nook'))) {
+      const q = u.cells[0]; if (sealedCell && sealedCell.c === q.c && sealedCell.r === q.r) continue;
+      const ox = q.c * CW, oy = q.r * CH;
+      let gems = 0; for (let y = oy; y < oy + CH; y++) for (let x = ox; x < ox + CW; x++) if (g[y][x] === '*') gems++;
+      if (!gems) continue;
+      zones.push({ kind: 'deep', name: '짙은 독가스', x0: ox + 1, x1: ox + CW - 1, y0: oy + 1, y1: oy + CH - 0.5 });
+      signNear(ox + (u.attach.d === 'R' ? -2 : u.attach.d === 'L' ? CW + 1 : 4), oy + (u.attach.d === 'T' ? CH + 3 : 5), '짙은 독가스 굴: 산소 주머니가 있어야 들어가요');
+      deepCell = q; info.deepNook = 1;
+      break;
+    }
+    // 4. 큰 등불: 숨은 보석 1~2개 (보물방 · 막힌 굴 밖의 작은 보석 가운데)
+    {
+      const gems = [];
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        if (g[y][x] !== '*') continue;
+        const cc = Math.floor(x / CW), cr = Math.floor(y / CH);
+        if (roleOf(cc, cr) === 'vault' || (sealedCell && sealedCell.c === cc && sealedCell.r === cr) || (deepCell && deepCell.c === cc && deepCell.r === cr)) continue;
+        gems.push([x, y]);
+      }
+      const n = Math.min(gems.length, r() < 0.35 ? 2 : 1);
+      for (const [x, y] of shuffle(r, gems).slice(0, n)) { g[y][x] = '&'; info.hiddenGems++; }
+    }
+    // 5. 방패: 낙석 골짜기 (옆으로 지나가는 길 칸 하나. 숨 가쁜 줄 · 출발 · 승강기 칸은 뺌)
+    if (r() < N.gullyP) {
+      const cand = P.path.filter((a, k) => roleOf(a.c, a.r) === 'path' && a.r !== P.thinRow && (a.in === 'L' || a.in === 'R' || a.out === 'L' || a.out === 'R'));
+      if (cand.length) {
+        const a = pick(r, cand), ox = a.c * CW, oy = a.r * CH;
+        zones.push({ kind: 'fall', name: '낙석 골짜기', x0: ox + 0.5, x1: ox + CW - 0.5, y0: oy + 0.5, y1: oy + CH - 0.4 });
+        for (let y = oy; y < oy + CH; y++) for (let x = ox; x < ox + CW; x++) if (g[y][x] === '!') g[y][x] = ' '; // (낙석 자리는 겹치지 않게 뺌)
+        info.gully = 1;
+      }
+    }
+    return { grid: g, zones, signs, info };
+  }
+
   const toSrc = (A, seed, name) => ({ name, floor: 1, seed, rows: A.grid.map((r) => r.join('')), rooms: A.rooms, zones: A.zones, signs: A.signs, links: A.links });
 
   // ---------- 9. 산소 구역 ----------
   // 봇 길(칸 단위)을 따라 사람 걸음으로 산소를 셈. 모자라기 전에, 그리고 독가스에 들어가기 전에 길 위에 산소 구역(O)을 둠
   function placeAir(src, pl, cand) {
     const c = pl.board.c, path = pl.path, rows = src.rows.map((r) => r.split(''));
-    const zoneRate = (x, y) => { const z = S.zoneAt(c, x + 0.5, y - 0.45); return z === 2 ? S.P.GAS_RATE : z === 1 ? S.P.THIN_RATE : 1; };
+    const zoneRate = (x, y) => S.zoneRate(S.zoneAt(c, x + 0.5, y - 0.45));
     const inRoom = (x, y) => c.rooms.some((rm) => x + 0.5 >= rm.x0 && x + 0.5 <= rm.x1 && y - 0.45 >= rm.y0 && y - 0.45 <= rm.y1);
     const airs = [];
     const okSpot = (n) => !n.cl && zoneRate(n.x, n.y) < S.P.GAS_RATE && !inRoom(n.x, n.y) && rows[n.y - 1] && rows[n.y - 1][n.x] === ' ' && !airs.some((a) => Math.abs(a.x - n.x) < 6 && Math.abs(a.y - n.y) < 3);
@@ -382,18 +502,33 @@
       if (typeof ch === 'string') { fails[ch] = (fails[ch] || 0) + 1; continue; }
       const A = assemble(r, L, P, ch);
       if (A.gemShort > 0) { fails.gems = (fails.gems || 0) + 1; continue; } // (보석 자리가 7개보다 적음: 옆방이 너무 적은 동굴)
-      const src = toSrc(A, seed, opts.name || '수정 동굴 1층');
+      let src = toSrc(A, seed, opts.name || '수정 동굴 1층');
       let pl = Plan.plan(src);
       if (!pl.ok) { fails[pl.why] = (fails[pl.why] || 0) + 1; if (opts.debug) return { ok: false, src, why: pl.why, P }; continue; }
       if (pl.needRope === false) { fails.rope = (fails.rope || 0) + 1; continue; }
       if (pl.needKeys.some((x) => !x)) { fails.keyless = (fails.keyless || 0) + 1; continue; }
+      // (7단계) 도구 지형: 도구 없이 가는 길은 그대로인지, 도구를 다 써도 밧줄 · 열쇠 없이는 못 가는지
+      let tools = { hatch: 0, gasHatch: 0, sealed: 0, deepNook: 0, hidden: 0, hiddenGems: 0, big: 0, gully: 0 };
+      if (opts.tools !== false) {
+        const TT = toolTerrain(r, P, A), srcT = toSrc(Object.assign({}, A, TT), seed, src.name);
+        const p0 = Plan.plan(srcT), pT = p0.ok && Plan.plan(srcT, { pick: true, hidden: true, bag: true });
+        if (p0.ok && pT.ok && pT.needRope !== false && pT.needKeys.every((x) => x)) { src = srcT; pl = p0; tools = TT.info; }
+        else fails.tools = (fails.tools || 0) + 1;
+      }
       const air = placeAir(src, pl, A.cand);
       if (!air.ok) { fails.air = (fails.air || 0) + 1; continue; }
       pl = Plan.plan(src);
       if (!pl.ok) { fails.air2 = (fails.air2 || 0) + 1; continue; }
-      const info = { tries: t + 1, path: path.map((p) => [p.c, p.r]), pieces: P.units.map((u) => ({ id: u.v.id, flip: u.v.flip, role: u.role, c: u.c0, r: u.r0 })), shafts: P.shafts.length, gaps: P.gaps.length, keys: P.keys.map((k) => k.kind), thinRow: P.thinRow, airs: air.airs.length, cost: pl.cost, fails };
+      const info = { tries: t + 1, path: path.map((p) => [p.c, p.r]), pieces: P.units.map((u) => ({ id: u.v.id, flip: u.v.flip, role: u.role, c: u.c0, r: u.r0 })), shafts: P.shafts.length, gaps: P.gaps.length, keys: P.keys.map((k) => k.kind), thinRow: P.thinRow, airs: air.airs.length, cost: pl.cost, tools, fails };
       src.route = pl.route;
-      return { ok: true, src, route: pl.route, info };
+      // 도구를 든 봇의 길 (도구로 더 빨리 가는 길이 있을 때만): 곡괭이는 보이는 금 간 바위를 부수고, 산소 주머니는 짙은 독가스 굴뚝으로
+      //   (봇 길에 처음부터 넣으면 같은 번호의 동굴 모양은 그대로고 봇 길만 바뀜)
+      const routes = {};
+      //   (곡괭이는 길이 같아도 막힌 방의 보석을 캐러 들르는 곁길이 생기면 그 길)
+      if (tools.hatch || tools.sealed) { const q = Plan.plan(src, { pick: true }); if (q.ok && (q.cost < pl.cost - 0.5 || q.route.some((op) => op[0] === 'dig'))) { routes.pick = q.route; info.costPick = q.cost; } }
+      if (tools.gasHatch) { const q = Plan.plan(src, { bag: true }); if (q.ok && q.cost < pl.cost - 0.5) { routes.bag = q.route; info.costBag = q.cost; } }
+      if (Object.keys(routes).length) src.routes = routes;
+      return { ok: true, src, route: pl.route, routes, info };
     }
     return { ok: false, why: '동굴을 못 만들었어요', fails };
   }
@@ -434,7 +569,7 @@
       if (v.exits.L[j] && !used.some((e) => e.d === 'L' && e.i === j)) for (const y of [6, 7, 8]) g[oy + j * CH + y][ox] = '#';
       if (v.exits.R[j] && !used.some((e) => e.d === 'R' && e.i === j)) for (const y of [6, 7, 8]) g[oy + j * CH + y][ox + v.w * CW - 1] = '#';
     }
-    for (let y = 0; y < FH; y++) for (let x = 0; x < FW; x++) { const c = g[y][x]; if (c === '^' || c === 'v') g[y][x] = '#'; else if ('o!*@J%'.includes(c)) g[y][x] = c === '%' ? '#' : ' '; }
+    for (let y = 0; y < FH; y++) for (let x = 0; x < FW; x++) { const c = g[y][x]; if (c === '^' || c === 'v') g[y][x] = '#'; else if ('o!*@J%&'.includes(c)) g[y][x] = c === '%' ? '#' : ' '; }
     const rooms = v.rooms.map((rm) => { const q = Object.assign({}, rm, { x0: rm.x0 + ox, x1: rm.x1 + ox, y0: rm.y0 + oy, y1: rm.y1 + oy }); if (rm.bot) { const b = q.bot = Object.assign({}, rm.bot); for (const k of ['edge', 'lowX', 'wall']) if (k in b) b[k] += ox; for (const k of ['top', 'low', 'bottom']) if (k in b) b[k] += oy; if (b.out) b.out = [b.out[0] + ox, b.out[1] + oy]; if (b.mine) b.mine = b.mine.map((m) => m + ox); } return q; });
     const zones = v.zones.map((z) => Object.assign({}, z, { x0: z.x0 + ox, x1: z.x1 + ox, y0: z.y0 + oy, y1: z.y1 + oy }));
     return { name: '조각 시험: ' + v.name, rows: g.map((r) => r.join('')), rooms, zones, signs: v.signs };
@@ -480,5 +615,5 @@
   // 동굴 번호 새로 뽑기 (1 ~ 999999)
   const newSeed = () => 1 + Math.floor(Math.random() * 999999);
 
-  return { generate, library, variants, makePath, newSeed, checkPiece, frame, exitList, GW, GH, CW, CH, W, H, N, AIR, rng };
+  return { generate, library, variants, makePath, newSeed, checkPiece, frame, exitList, toolTerrain, GW, GH, CW, CH, W, H, N, AIR, rng };
 });

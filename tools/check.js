@@ -2,6 +2,7 @@
 // 아무렇게나 눌러도 바위에 끼거나 튀지 않는지를 봐요. 밧줄로 이었을 때도 같은 것을 봐요.
 // 4단계: 보석 · 낙석 · 승강기 · 결과, 1층을 봇으로 끝까지, 1층에서 마구 누르기 (보석 수가 안 맞는 일이 없는지)
 // 5단계: 밧줄 아이템 (상자 · 묶기 · 시간 · 풀기 · 한 줄), 1층 밧줄 방 넷 (혼자는 기절 · 둘이면 건넘), 둘이 누르는 문, 사람 + 봇 짝, 동료 곁으로
+// 7단계: 도구 넷 (곡괭이 · 큰 등불 섬광 · 방패 · 산소 주머니), 금 간 바위 · 숨은 것 · 낙석 골짜기 · 짙은 독가스
 // 6단계: 무작위 동굴 (방 조각 검사 · 같은 번호는 같은 동굴 · 밧줄 · 열쇠 없이는 못 감 · 봇이 끝까지). 수천 개는 tools/cavecheck.js
 //        봇이 쓰러진 동료 구하기 ('동료 곁으로' · 혼자 남아 더 못 가면 실패). 수천 번은 tools/rescuecheck.js
 //   node tools/check.js          → 전부 (40초쯤). 등불 기름 · 빛과 그림자 계산도 봐요
@@ -893,6 +894,128 @@ console.log('\n봇이 쓰러진 동료 구하기 (6단계 고침)');
   for (let i = 0; i < 30; i++) S.step(w3);
   B3.stun = 0.01; for (let i = 0; i < 3; i++) S.step(w3);
   ok(B3.dead && !Pilot.stranded(w3), '혼자 남아도 밧줄 방 없이 승강기까지 갈 수 있으면 계속');
+}
+
+console.log('\n도구 (7단계): 곡괭이 · 큰 등불 · 방패 · 산소 주머니 · 낙석 골짜기');
+{ // 곡괭이: 벽에 낀 금 간 바위 (3칸 높이)
+  const rows = flat(20); for (let y = 1; y <= 4; y++) rows[y] = rows[y].slice(0, 11) + '#' + rows[y].slice(12); for (let y = 5; y <= 7; y++) rows[y] = rows[y].slice(0, 11) + 'X' + rows[y].slice(12);
+  const { w, p } = mk(rows), c = w.cave;
+  ok(c.cracks.length === 1 && c.cracks[0].cells.length === 3 && !c.cracks[0].hidden && S.tileAt(c, 11, 6) === S.T.ROCK && w.cracks[0].seen, '지도 글자 X: 붙은 칸이 한 덩어리 (부서지기 전에는 바위)');
+  S.place(w, p, 5, 8); run(w, 0.3); w.ev.length = 0;
+  ok(!S.toolDown(w, p), '도구가 없으면 버튼이 아무것도 안 함');
+  S.setTool(w, p, 'pick'); w.ev.length = 0;
+  ok(!S.toolDown(w, p) && evs(w, 'toolMiss') === 1, '곡괭이: 손이 닿는 금 간 바위가 없으면 toolMiss (폰이 알려 줌)');
+  S.toolUp(w, p); S.setInput(p, 1, 0); run(w, 1.5); S.setInput(p, 0, 0); run(w, 0.2); w.ev.length = 0;
+  let t = 0; const ok1 = S.toolDown(w, p); S.toolUp(w, p);
+  run(w, 3, () => { if (w.cracks[0].broken) return false; t += H; });
+  ok(ok1 && w.cracks[0].broken && near(t, S.P.PICK_T, 0.05) && S.tileAt(c, 11, 6) === S.T.AIR && evs(w, 'mineRock') >= 3 && evs(w, 'rockBreak') === 1 && p.st.digs === 1, `한 번 누르면 붙어 있는 동안 계속 쪼아 ${S.P.PICK_T}초에 부서짐 (쪼는 소리 여러 번)`, `${t.toFixed(2)}초, 쪼는 소리 ${evs(w, 'mineRock')}번`);
+  S.setInput(p, 1, 0); run(w, 1.5);
+  ok(p.x > 13, '부서진 자리로 지나감', `x ${p.x.toFixed(2)}`);
+  S.resetFloor(w);
+  ok(!w.cracks[0].broken && S.tileAt(c, 11, 6) === S.T.ROCK, '층을 처음부터 하면 다시 바위');
+  // 둘이 양쪽에서 쪼면 두 배로 빨리 · 떠나면 멈추고 천천히 되돌아옴
+  const w2 = S.createWorld({ rows }), a = S.addPlayer(w2, 1), b = S.addPlayer(w2, 2);
+  S.setTool(w2, a, 'pick'); S.setTool(w2, b, 'pick'); S.place(w2, a, 10.4, 8); S.place(w2, b, 12.6, 8); run(w2, 0.3); a.face = 1; b.face = -1;
+  S.toolDown(w2, a); S.toolDown(w2, b); let t2 = 0; run(w2, 2, () => { if (w2.cracks[0].broken) return false; t2 += H; });
+  ok(near(t2, S.P.PICK_T / 2, 0.05), '두 사람이 같이 쪼면 두 배로 빨리', `${t2.toFixed(2)}초`);
+  const w3 = S.createWorld({ rows }), q = S.addPlayer(w3, 1); S.setTool(w3, q, 'pick'); S.place(w3, q, 10.4, 8); run(w3, 0.3); q.face = 1;
+  S.toolDown(w3, q); run(w3, 0.9); S.setInput(q, -1, 0); run(w3, 0.4); const pr = w3.cracks[0].prog; run(w3, 1);
+  ok(q.dig < 0 && pr > 0.4 && w3.cracks[0].prog < pr && !w3.cracks[0].broken, '떠나면 쪼기를 멈추고 쪼던 것은 천천히 되돌아옴', `${Math.round(pr * 100)}% → ${Math.round(w3.cracks[0].prog * 100)}%`);
+}
+{ // 바닥 뚜껑: 부수면 밑의 사다리가 이어짐 (위에서 · 아래에서)
+  const rows = ['############', ...Array(6).fill('#          #'), '#S         #', '#####X######', ...Array(4).fill('#    H     #'), '############'];
+  const { w, p } = mk(rows), c = w.cave;
+  ok(c.crackAfter[8 * c.w + 5] === S.T.LADDER, '바닥의 금 간 바위 밑이 사다리면 부서진 뒤 사다리가 됨');
+  S.setTool(w, p, 'pick'); S.place(w, p, 5.5, 8); run(w, 0.3);
+  S.toolDown(w, p); S.toolUp(w, p); run(w, 2);
+  ok(w.cracks[0].broken && p.ground && near(p.y, 8, 0.01), '발밑을 쪼아 부숨 (서 있던 자리는 사다리 꼭대기라 안 떨어짐)');
+  S.setInput(p, 0, 1); run(w, 3); S.setInput(p, 0, 0);
+  ok(near(p.y, 13, 0.05) && !(p.stun > 0), '사다리로 아래층에 내려감', `y ${p.y.toFixed(2)}`);
+  const w2 = S.createWorld({ rows }), q = S.addPlayer(w2, 1); S.setTool(w2, q, 'pick'); S.place(w2, q, 5.5, 13); run(w2, 0.2);
+  S.setInput(q, 0, -1); run(w2, 2.5); S.setInput(q, 0, 0);
+  const stuck = q.climb && q.y > 9.5; S.toolDown(w2, q); S.toolUp(w2, q); run(w2, 2); S.setInput(q, 0, -1); run(w2, 2.5);
+  ok(stuck && w2.cracks[0].broken && q.ground && near(q.y, 8, 0.05), '아래에서 사다리를 타고 올라가 머리 위를 쪼아 부수고 위로 올라섬', `y ${q.y.toFixed(2)}`);
+}
+{ // 숨은 금 간 바위 Q · 숨은 보석 & · 큰 등불 섬광
+  const rows = flat(30); for (let y = 1; y <= 4; y++) rows[y] = rows[y].slice(0, 15) + '#' + rows[y].slice(16); for (let y = 5; y <= 7; y++) rows[y] = rows[y].slice(0, 15) + 'Q' + rows[y].slice(16);
+  rows[7] = rows[7].slice(0, 10) + '&' + rows[7].slice(11);
+  rows[7] = rows[7].slice(0, 25) + '&' + rows[7].slice(26); // (Q 너머: 바위에 가려 안 보임)
+  const w = S.createWorld({ rows }), L = S.addPlayer(w, 1), K = S.addPlayer(w, 2);
+  S.setTool(w, L, 'lamp'); S.setTool(w, K, 'pick'); S.place(w, L, 6, 8); S.place(w, K, 14.4, 8); run(w, 0.3); K.face = 1; w.ev.length = 0;
+  ok(w.cave.cracks[0].hidden && !w.cracks[0].seen && w.gems.every((g) => !g.seen) && S.digTarget(w, K) < 0, 'Q는 숨은 금 간 바위: 곡괭이로도 안 보여서 못 쪼음 (그냥 바위처럼 보임)');
+  S.place(w, K, 10.6, 8); run(w, 2);
+  ok(!w.gems[0].taken && w.gems[0].prog === 0, '숨은 보석(&) 옆에 서 있어도 안 캐짐');
+  S.place(w, K, 14.4, 8); run(w, 0.2); K.face = 1;
+  ok(S.hiddenNear(w, L) === 2, '큰 등불을 든 사람 둘레에 드러낼 수 있는 숨은 것 수 (폰 귀띔)', `${S.hiddenNear(w, L)}개`);
+  const f1 = S.toolDown(w, L); S.toolUp(w, L);
+  ok(f1 && w.cracks[0].seen && w.gems[0].seen && !w.gems[1].seen && evs(w, 'reveal') === 2 && L.st.finds === 2, `섬광: ${S.P.FLASH_R}m 안의 바위에 가리지 않은 숨은 것만 드러남 (바위 너머 보석은 그대로)`);
+  w.ev.length = 0;
+  ok(!S.toolDown(w, L) && w.ev.some((e) => e.k === 'toolMiss' && e.t > 8), `섬광은 ${S.P.FLASH_CD}초마다`);
+  S.toolUp(w, L);
+  S.toolDown(w, K); S.toolUp(w, K); run(w, 2);
+  S.place(w, K, 10.6, 8); run(w, 1.5);
+  ok(w.cracks[0].broken && w.gems[0].taken, '드러난 뒤에는 곡괭이로 부수고 보석도 캠');
+  let ready = 0, tt = 0; run(w, 12, () => { tt += H; if (!ready && w.ev.some((e) => e.k === 'flashReady')) ready = tt; });
+  ok(ready > 0 && L.flashCd === 0 && L.flashT === 0, '섬광을 다시 쓸 수 있으면 알림 (flashReady)');
+  S.setTool(w, L, 'shield'); S.toolDown(w, L);
+  ok(L.flashT === 0, '큰 등불이 아니면 섬광 없음');
+}
+{ // 방패
+  const rows = flat(30); rows[1] = rows[1].slice(0, 9) + '!' + rows[1].slice(10);
+  const keep = { ROCK_START: S.P.ROCK_START }; S.P.ROCK_START = 0;
+  const fallOn = (shX, mateX) => {
+    const w = S.createWorld({ rows }), s = S.addPlayer(w, 1), m = S.addPlayer(w, 2);
+    S.setTool(w, s, 'shield'); S.place(w, s, shX, 8); S.place(w, m, mateX, 8); s.go = m.go = true; w.goT = 0; run(w, 0.3);
+    S.toolDown(w, s); w.rockT = 0.01; w.ev.length = 0; run(w, 3);
+    return { w, s, m };
+  };
+  const a = fallOn(9.5, 20);
+  ok(a.s.shield && !(a.s.stun > 0) && evs(a.w, 'shieldBlock') === 1 && a.s.st.blocks === 1, '방패를 들면 머리 위로 떨어지는 돌이 막힘');
+  const b = fallOn(11.3, 9.5);
+  ok(!(b.m.stun > 0) && evs(b.w, 'shieldBlock') === 1, `옆 ${S.P.SHIELD_R}m 안 동료 머리 위의 돌도 막음`, '1.8m');
+  const d = fallOn(12.6, 9.5);
+  ok(d.m.stun > 0 && !evs(d.w, 'shieldBlock'), '그보다 멀면 못 막음', '3.1m');
+  Object.assign(S.P, keep);
+  const { w, p } = mk(flat(40)); S.setTool(w, p, 'shield'); S.toolDown(w, p); S.setInput(p, 1, 0); run(w, 1); const x0 = p.x; run(w, 1);
+  ok(near(p.x - x0, S.P.WALK * S.P.SHIELD_WALK, 0.05), '방패를 든 채로는 느리게 걸음', `초당 ${(p.x - x0).toFixed(2)} m`);
+  S.toolUp(w, p); run(w, 0.1);
+  ok(!p.shield && w.ev.some((e) => e.k === 'shield' && e.on === 0), '버튼을 떼면 내림');
+  const L2 = mk(['####', '#H #', '#H #', '#H #', '#H #', '#H #', '#H #', '#HS#', '####']); S.setTool(L2.w, L2.p, 'shield');
+  S.setInput(L2.p, -1, 0); run(L2.w, 0.3); S.setInput(L2.p, 0, -1); run(L2.w, 0.5); S.toolDown(L2.w, L2.p); run(L2.w, 0.2);
+  ok(L2.p.climb && !L2.p.shield, '사다리를 탈 때는 방패를 못 듦 (두 손)');
+}
+{ // 낙석 골짜기
+  const zones = [{ kind: 'fall', name: '낙석 골짜기', x0: 10, y0: 1, x1: 20, y1: 8 }];
+  const w = S.createWorld({ rows: flat(30), zones }), p = S.addPlayer(w, 1); S.place(w, p, 5, 8); p.go = true; w.goT = 0; w.ev.length = 0;
+  run(w, 6);
+  ok(!evs(w, 'rockWarn') && S.zoneAt(w.cave, 15, 7) === 0 && S.fallAt(w.cave, 15, 7) === 0, '골짜기 밖에 있으면 안 떨어짐 (골짜기는 산소와 상관없음)');
+  S.place(w, p, 15, 8); let n = 0, hits = 0; run(w, 20, () => { n += w.ev.filter((e) => e.k === 'rockWarn' && e.gully).length; if (p.stun > 0) { hits++; p.stun = 0; } w.ev.length = 0; });
+  ok(n >= 20 / S.P.FALL_EVERY * 0.6 && hits > 0, `안에 있으면 평균 ${S.P.FALL_EVERY}초마다 근처 천장에서 돌 (가만히 있으면 맞음)`, `20초에 ${n}개, ${hits}번 맞음`);
+  const w2 = S.createWorld({ rows: flat(30), zones }), s = S.addPlayer(w2, 1); S.setTool(w2, s, 'shield'); S.place(w2, s, 15, 8); s.go = true; w2.goT = 0; S.toolDown(w2, s);
+  let hit2 = 0; run(w2, 20, () => { if (s.stun > 0) hit2++; });
+  ok(!hit2 && s.st.blocks >= 5, '방패를 들고 있으면 다 막음', `${s.st.blocks}개 막음`);
+}
+{ // 산소 주머니 · 짙은 독가스
+  const zones = [{ kind: 'deep', name: '짙은 독가스', x0: 20, y0: 1, x1: 28, y1: 8 }];
+  const rows = flat(30); rows[7] = rows[7].slice(0, 3) + 'O' + rows[7].slice(4);
+  const w = S.createWorld({ rows, zones }), a = S.addPlayer(w, 1), b = S.addPlayer(w, 2), c3 = S.addPlayer(w, 3);
+  S.setTool(w, a, 'bag'); S.place(w, a, 10, 8); S.place(w, b, 11.5, 8); S.place(w, c3, 15, 8); run(w, 0.2);
+  a.o2 = 20; b.o2 = 10; c3.o2 = 10; w.ev.length = 0;
+  const used = S.toolDown(w, a); S.toolUp(w, a);
+  ok(used && a.bag < 0.5 && near(a.o2 + b.o2, 30 + S.P.BAG_MAX, 0.5) && b.o2 > 45 && c3.o2 === 10 && evs(w, 'bag') === 1, `산소 주머니: 나와 옆 ${S.P.BAG_R}m 안 동료에게 모자란 만큼 나눠 줌 (주머니에 든 만큼)`, `나 ${a.o2.toFixed(0)}초 · 옆 ${b.o2.toFixed(0)}초 · 먼 동료 ${c3.o2}초`);
+  w.ev.length = 0; run(w, 1.2);
+  ok(!S.toolDown(w, a) && w.ev.some((e) => e.k === 'toolMiss' && e.why === 'empty'), '비었으면 toolMiss');
+  S.place(w, a, 3.5, 8); run(w, 0.3);
+  ok(a.bag === S.P.BAG_MAX && w.ev.some((e) => e.k === 'bagFill'), '산소 구역에서 주머니가 가득 참');
+  ok(S.zoneAt(w.cave, 24, 7.5) === 3 && S.zoneRate(3) === S.P.DEEP_RATE, `짙은 독가스: 산소가 ${S.P.DEEP_RATE}배로 줆`);
+  const w2 = S.createWorld({ rows, zones }), q = S.addPlayer(w2, 1); S.place(w2, q, 24, 8); q.go = true; run(w2, 0.2); const o0 = q.o2; run(w2, 1);
+  ok(near(o0 - q.o2, S.P.DEEP_RATE, 0.3) && (S.snapshot(w2)[0][5] & 1048576) && w2.ev.some((e) => e.k === 'deep'), '짙은 독가스 안: 1초에 ' + S.P.DEEP_RATE + '초씩 (모습 · 알림)', `${(o0 - q.o2).toFixed(1)}초`);
+}
+{ // 모습 · 도구 고르기
+  const { w, p } = mk(flat(20)); S.setTool(w, p, 'lamp'); S.toolDown(w, p);
+  const sn = S.snapshot(w)[0];
+  ok(sn[10] === 2 && sn[11] > 9 && (sn[5] & 524288), '모습에 든 도구 · 섬광 · 다시 쓰기까지 남은 초가 실림');
+  ok(!S.setTool(w, p, 'hook') && p.tool === 'lamp' && S.TOOLS.length === 4, '도구는 넷 (곡괭이 · 큰 등불 · 방패 · 산소 주머니)');
 }
 
 console.log('\n1층에서 마구 누르기 (보석 · 낙석 · 승강기 · 밧줄 아이템 포함)');
