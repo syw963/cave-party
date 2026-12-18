@@ -20,11 +20,11 @@
   // ---------- 숫자 (해 보면서 여기만 고치면 돼요) ----------
   const P = {
     CRUMBLE_T: 0.6,    // 무너지는 바닥: 밟고 이만큼 뒤에 꺼짐 (기획서)
-    CRUMBLE_BACK: 6,   // 꺼진 바닥이 다시 생기기까지
+    CRUMBLE_BACK: 4,   // 꺼진 바닥이 다시 생기기까지
     BAT_R: 8,          // 박쥐 떼: 둥지에서 이만큼 안에 (바위에 안 가린) 사람이 있는데. 등불(기름 가득 6m)보다 넓어서 높은 천장 둥지 밑에 머물면 달려듦
     BAT_T: 3,          // 둥지에 빛이 안 닿은 채 이만큼 지나면 달려듦 (기획서 "빛 밖에 3초")
     BAT_FLY: 0.7,      // 둥지에서 사람에게 날아가는 시간
-    BAT_BACK: 14,      // 흩어지거나 훔쳐 간 박쥐 떼가 둥지로 돌아오기까지
+    BAT_BACK: 20,      // 흩어지거나 훔쳐 간 박쥐 떼가 둥지로 돌아오기까지 (밧줄 방에서 오래 기다려도 너무 자주 털리지 않게)
     BAT_OIL: 6,        // 채 갈 보석이 없으면 등불 기름을 이만큼 (초)
     BAT_PUSH: 3,       // 달려들 때 사람을 밀치는 빠르기 (기절은 안 함)
     VENT_EVERY: 7,     // 용암 분출 평균 간격 (이 값의 2/3 ~ 4/3)
@@ -123,6 +123,7 @@
     let changed = false;
     for (let k = 0; k < hz.crumbles.length; k++) {
       const s = S.cr[k]; if (!s.st) continue;
+      if (s.st === 2) { const q = hz.crumbles[k]; for (const p of w.players) if (!p.ground && !p.climb && p.vy > 0 && p.y > q.y + 0.05 && p.y < q.y + 1 && p.x > q.x && p.x < q.x + 1) p.hzFell = true; } // (꺼진 구멍으로 빠짐: 봇은 닿은 뒤 길 찾기로)
       s.t += h;
       const q = hz.crumbles[k], i = q.y * W + q.x;
       if (s.st === 1 && s.t >= P.CRUMBLE_T) {
@@ -362,18 +363,24 @@
     w.hz.vents.forEach((s, i) => { if (s.st >= 0) { const v = c.hz.vents[i]; out.push({ x: v.x, y: v.top, land: v.y, st: s.st, w: P.VENT_W, vent: true }); } });
     return out;
   }
-  // 봇: dir 쪽 바로 앞 발밑이 금 간 · 꺼진 무너지는 바닥이고, 지금 딛고 선 곳은 무너지는 바닥이 아님 → 다시 생길 때까지 기다림
+  // 봇: dir 쪽 앞의 무너지는 바닥을 지금 건너면 안 되는지 (꺼졌거나, 금이 가서 다 건너기 전에 꺼질 것) → 다시 생길 때까지 기다림.
+  // 앞사람이 막 밟아 금이 간 바닥은 꺼지기 전에 건너갈 수 있으면 바로 따라 건넘 (둘이 붙어 건너는 것처럼). 이미 밟고 있으면 멈추지 않음
+  const CROSS_V = 4; // 건너는 빠르기 (어림, 걷기 5m/s보다 조금 느리게)
+  // 반환: 0 앞에 없음 (또는 이미 밟고 있음) · 1 기다림 · 2 지금 바로 건너야 함 (금이 갔지만 꺼지기 전에 건너감: 앞사람 바로 뒤라도 붙어서)
   function crumbleAhead(w, p, dir) {
-    const c = w.cave, hz = c.hz; if (!hz || !w.hz || !hz.crumbles.length || !p.ground) return false;
+    const c = w.cave, hz = c.hz; if (!hz || !w.hz || !hz.crumbles.length || !p.ground) return 0;
     const D = A.D, r = Math.round(p.y), W = c.w;
     const at = (x) => (x >= 0 && x < W && r >= 0 && r < c.h ? hz.crumbleAt[r * W + x] : -1);
-    for (let x = Math.floor(p.x - D.HW + 1e-7); x <= Math.floor(p.x + D.HW - 1e-7); x++) if (at(x) >= 0) return false; // (밟고 있으면 멈추지 말고 건너감)
-    for (let k = 0; k <= 2; k++) {
-      const x = Math.floor(p.x + dir * (D.HW + 0.3 + k)), i = at(x);
-      if (i < 0) { if (k === 0) return false; continue; }
-      if (w.hz.cr[i].st !== 0) return true;
+    for (let x = Math.floor(p.x - D.HW + 1e-7); x <= Math.floor(p.x + D.HW - 1e-7); x++) if (at(x) >= 0) return 0; // (밟고 있으면 멈추지 말고 건너감)
+    let x = Math.floor(p.x + dir * (D.HW + 0.3)), hurry = false;
+    if (at(x) < 0) return 0;
+    for (let k = 0; k < 12; k++, x += dir) {
+      const i = at(x); if (i < 0) break;
+      const s = w.hz.cr[i];
+      if (s.st === 2) return 1;
+      if (s.st === 1) { const far = dir > 0 ? x + 1 : x, dist = Math.abs(far - p.x) + D.HW; if (dist / CROSS_V + 0.1 > P.CRUMBLE_T - s.t) return 1; hurry = true; }
     }
-    return false;
+    return hurry ? 2 : 0;
   }
   // 지금 무너지는 바닥 위에 서 있음 (봇이 그 위에서 기다리지 않게)
   function onCrumble(w, p) {

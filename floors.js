@@ -32,5 +32,22 @@
     }
     return g;
   }
-  return { FLOORS, INFO, piecesOf, generate };
+  // 무너지는 바닥 검사 (시험 도구가 씀): 봇이 디딜 수 있는 바닥마다 꺼져 떨어진 곳이 2m 안 · 물인지, 거기서 승강기까지 갈 수 있는지 (바닥이 다시 생긴 뒤로 봄)
+  // 반환: 문제 목록 (없으면 빈 배열)
+  function traps(src, Plan) {
+    const rows = src.rows, out = [];
+    const B = Plan.board(src), lift = Plan.atLift(B), R = Plan.reachable(src, Plan.starts(B), { plates: true, mask0: 63 });
+    for (let y = 0; y < rows.length; y++) for (let x = 0; x < rows[0].length; x++) {
+      if (rows[y][x] !== 'C' || !R.has(x, y, 0)) continue;
+      const opts = { plates: true, mask0: 63 };
+      if (!Plan.search(B, [{ x, y, cl: 0 }], lift, opts)) continue; // (그 바닥에서도 승강기로 못 가는 곳: 봇이 가지 않는 막다른 곳)
+      let y2 = y + 1; while (y2 < rows.length && !'#=HCL'.includes(rows[y2][x])) y2++;
+      const drop = y2 - y, under = rows[y2 - 1][x];
+      if (drop > 2 && under !== '~') out.push(`무너지는 바닥 (${x}, ${y}) 밑으로 ${drop}m`);
+      if (under === '$') out.push(`무너지는 바닥 (${x}, ${y}) 밑이 용암`);
+      if (!Plan.search(B, [{ x, y: y2, cl: 0 }], lift, opts)) out.push(`무너지는 바닥 (${x}, ${y}) 밑에 갇힘`);
+    }
+    return out;
+  }
+  return { FLOORS, INFO, piecesOf, generate, traps };
 });

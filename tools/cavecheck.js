@@ -16,10 +16,10 @@ const Pilot = require('../pilot.js');
 const Gen = require('../cavegen.js');
 
 const argv = process.argv.slice(2);
-const opt = { count: 1000, from: 1, bots: '2,3,4', jobs: 0, static: false, log: false };
+const opt = { count: 1000, from: 1, bots: '2,3,4', jobs: 0, static: false, log: false, floor: 1 };
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
-  if (a === '--from' || a === '--bots' || a === '--jobs') opt[a.slice(2)] = argv[++i];
+  if (a === '--from' || a === '--bots' || a === '--jobs' || a === '--floor') opt[a.slice(2)] = argv[++i];
   else if (a === '--static' || a === '--log') opt[a.slice(2)] = true;
   else if (/^\d+$/.test(a)) opt.count = Number(a);
 }
@@ -34,6 +34,10 @@ const BASE = require('../pieces/floor1.js').pieces;
 let CUSTOM = [];
 try { CUSTOM = (JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'pieces', 'custom.json'), 'utf8')).pieces || []).filter((pc) => pc && pc.use !== false && (() => { try { const r = Gen.checkPiece(pc); return r.length && r.every((x) => x.ok); } catch { return false; } })()); } catch { /* 없음 */ }
 const PIECES = CUSTOM.length ? [...BASE, ...CUSTOM] : BASE;
+// (8단계) --floor 2 · 3: 그 층의 방 조각으로 (floors.js). 무너지는 바닥 함정 · 층별 위험(기절 · 박쥐)도 셈
+const Floors = require('../floors.js'), Plan = require('../caveplan.js');
+const FLOOR = Floors.FLOORS.includes(Number(opt.floor)) ? Number(opt.floor) : 1;
+const makeCave = (seed) => (FLOOR > 1 ? Floors.generate(seed, FLOOR) : Gen.generate(seed, { pieces: PIECES }));
 
 // 봇 n명이 동굴을 처음부터 끝까지. 반환 { ok, why, t, cnt(일어난 일 수), minO2, cart }
 function botRun(src, route, n, seed) {
@@ -45,7 +49,7 @@ function botRun(src, route, n, seed) {
   for (let f = 0; f < T_MAX / S.P.H; f++) {
     for (const x of bots) Pilot.drive(w, x.p, x.b, S.P.H);
     S.step(w);
-    for (const e of w.ev) { cnt[e.k] = (cnt[e.k] || 0) + 1; if (e.k === 'stun' && e.o2) cnt.choke = (cnt.choke || 0) + 1; if (LOG && /stun|tie|untie|die|door|lift|fail|key|wake/.test(e.k)) console.log(`    ${w.t.toFixed(1)} ${JSON.stringify(e)}`); }
+    for (const e of w.ev) { cnt[e.k] = (cnt[e.k] || 0) + 1; if (e.k === 'stun' && e.o2) cnt.choke = (cnt.choke || 0) + 1; if (LOG && /stun|tie|untie|die|door|lift|fail|key|wake|crumble$|lavaHit|batSteal/.test(e.k)) console.log(`    ${w.t.toFixed(1)} ${JSON.stringify(e)}`); }
     w.ev.length = 0;
     for (const x of bots) if (!x.p.dead && x.p.go) minO2 = Math.min(minO2, x.p.o2);
     bots.forEach((x, k) => { if (x.b.i !== lastI[k]) { lastI[k] = x.b.i; lastChange = w.t; if (LOG) console.log(`    ${w.t.toFixed(1)} 봇${x.p.id} ${x.b.i} ${JSON.stringify(x.b.route[x.b.i] || '끝')} (${x.p.x.toFixed(1)}, ${x.p.y.toFixed(1)})`); } });
@@ -61,19 +65,20 @@ function botRun(src, route, n, seed) {
 // 동굴 번호 하나 검사
 function checkSeed(seed) {
   const t0 = process.hrtime.bigint();
-  const g = Gen.generate(seed, { pieces: PIECES });
+  const g = makeCave(seed);
   const genMs = Number(process.hrtime.bigint() - t0) / 1e6;
   const out = { seed, ok: g.ok, genMs, why: g.ok ? '' : g.why, runs: [] };
   if (!g.ok) return out;
   out.tries = g.info.tries; out.cost = g.info.cost; out.gems = g.src.rows.join('').split('').filter((ch) => ch === '*' || ch === '@').length;
   // 같은 번호 → 같은 동굴
-  const again = Gen.generate(seed, { pieces: PIECES });
+  const again = makeCave(seed);
   if (!again.ok || again.src.rows.join('\n') !== g.src.rows.join('\n')) { out.ok = false; out.why = '같은 번호인데 다른 동굴이 나옴'; return out; }
+  if (FLOOR > 1) { const tr = Floors.traps(g.src, Plan); if (tr.length) { out.ok = false; out.why = tr.slice(0, 3).join(' · '); return out; } }
   if (STATIC) return out;
   for (const n of BOTS) {
     if (LOG) console.log(`  동굴 ${seed} · 봇 ${n}명`);
     const r = botRun(g.src, g.route, n, seed * 10 + n);
-    out.runs.push({ n, ok: r.ok && !r.cnt.die && !r.cnt.choke, why: r.ok ? (r.cnt.die ? '사망' : r.cnt.choke ? '숨 막힘' : '') : r.why, t: r.t, stun: r.cnt.stun || 0, choke: r.cnt.choke || 0, minO2: r.minO2, cart: r.cart });
+    out.runs.push({ n, ok: r.ok && !r.cnt.die && !r.cnt.choke, why: r.ok ? (r.cnt.die ? '사망' : r.cnt.choke ? '숨 막힘' : '') : r.why, t: r.t, stun: r.cnt.stun || 0, choke: r.cnt.choke || 0, minO2: r.minO2, cart: r.cart, hz: { crumble: r.cnt.crumble || 0, lava: r.cnt.lavaHit || 0, vent: r.cnt.lava || 0, steal: r.cnt.batSteal || 0, scatter: r.cnt.batScatter || 0, splash: r.cnt.splash || 0 } });
   }
   return out;
 }
@@ -86,7 +91,7 @@ if (process.env.CAVECHECK_CHILD) {
 } else main();
 
 function main() {
-  console.log(`\n무작위 동굴 검사: ${FROM}번부터 ${COUNT}개${STATIC ? ' (만들기 · 길 찾기만)' : ` · 봇 ${BOTS.join('·')}명 · 낙석 켬`} · ${JOBS}개로 나눠서${CUSTOM.length ? ` · 직접 만든 조각 ${CUSTOM.length}개 포함` : ''}`);
+  console.log(`\n무작위 동굴 검사${FLOOR > 1 ? ` (${FLOOR}층 ${Floors.INFO[FLOOR].name})` : ''}: ${FROM}번부터 ${COUNT}개${STATIC ? ' (만들기 · 길 찾기만)' : ` · 봇 ${BOTS.join('·')}명 · 낙석 켬`} · ${JOBS}개로 나눠서${CUSTOM.length ? ` · 직접 만든 조각 ${CUSTOM.length}개 포함` : ''}`);
   const seeds = []; for (let s = FROM; s < FROM + COUNT; s++) seeds.push(s);
   const results = []; let doneJobs = 0; const t0 = Date.now(); let lastShow = 0;
   const show = () => {
@@ -126,6 +131,7 @@ function report(results, sec) {
       console.log(`\n봇 ${n}명`);
       ok(!bad, `${runs.length}번 모두 승강기 도착`, `${bad ? `못 간 판 ${bad}번 · ` : ''}걸린 시간 ${pct(ts, 0).toFixed(0)}~${pct(ts, 1).toFixed(0)}초 (가운데 ${pct(ts, 0.5).toFixed(0)}초)`);
       const stunned = runs.filter((x) => x.stun > 0).length;
+      if (FLOOR > 1) { const sum = (k) => runs.reduce((a, x) => a + (x.hz ? x.hz[k] : 0), 0), per = (k) => (sum(k) / Math.max(1, runs.length)).toFixed(1); console.log(`    층별 위험 (판마다 평균): 꺼진 바닥 ${per('crumble')} · 불기둥 ${per('vent')} · 용암에 닿음 ${per('lava')} · 박쥐가 훔침 ${per('steal')} · 박쥐 흩어짐 ${per('scatter')} · 첨벙 ${per('splash')}`); }
       console.log(`    기절이 있었던 판 ${stunned}번 (${(stunned / Math.max(1, runs.length) * 100).toFixed(1)}%) · 가장 적게 남은 산소 ${pct(runs.map((x) => x.minO2), 0).toFixed(0)}초 (가운데 ${pct(runs.map((x) => x.minO2), 0.5).toFixed(0)}초) · 캔 보석 평균 ${avg(carts).toFixed(1)}개`);
     }
   }
@@ -133,7 +139,7 @@ function report(results, sec) {
   for (const r of results) {
     if (!r.ok && !r.runs.length) continue;
     if (!r.ok) probs.push(`  동굴 ${r.seed}: ${r.why}`);
-    for (const x of r.runs) if (!x.ok) probs.push(`  동굴 ${r.seed} · 봇 ${x.n}명: ${x.why} (${x.t.toFixed(0)}초)  → node tools/cavecheck.js 1 --from ${r.seed} --bots ${x.n} --log`);
+    for (const x of r.runs) if (!x.ok) probs.push(`  동굴 ${r.seed} · 봇 ${x.n}명: ${x.why} (${x.t.toFixed(0)}초)  → node tools/cavecheck.js 1 --from ${r.seed} --bots ${x.n}${FLOOR > 1 ? ' --floor ' + FLOOR : ''} --log`);
   }
   if (probs.length) { console.log('\n문제가 있었던 동굴'); console.log(probs.slice(0, 40).join('\n')); if (probs.length > 40) console.log(`  … 그 밖에 ${probs.length - 40}개`); }
   console.log(`\n${failed ? `✗ ${failed}가지 문제` : '✓ 모두 통과'} (${sec.toFixed(0)}초)\n`);

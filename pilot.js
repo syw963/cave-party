@@ -146,8 +146,9 @@ function drive(w, p, b, h) {
       b.t -= h; S.setInput(p, back2 ? toward(back.x - p.x) : 0, 0); return;
     }
     ix = dx > 0 ? 1 : -1;
-    if (p.ground && crowded(w, p, ix, op[1]) && !(S.HZ && S.HZ.onCrumble(w, p))) { b.t -= h; S.setInput(p, 0, 0); return; } // 같은 길을 가는 봇 바로 뒤면 조금 떨어져서 (돌 하나에 둘이 같이 맞지 않게)
-    if (S.HZ && S.HZ.crumbleAhead(w, p, ix)) { b.t -= h; S.setInput(p, 0, 0); return; } // (8단계) 앞의 무너지는 바닥이 금 갔거나 꺼졌으면 다시 생길 때까지
+    const cr = S.HZ ? S.HZ.crumbleAhead(w, p, ix) : 0; // (8단계) 앞의 무너지는 바닥: 1 꺼졌거나 곧 꺼짐 → 다시 생길 때까지 기다림 · 2 금 갔지만 지금 건너면 됨 → 앞사람에 붙어 바로 건넘
+    if (p.ground && cr !== 2 && crowded(w, p, ix, op[1]) && !(S.HZ && S.HZ.onCrumble(w, p))) { b.t -= h; S.setInput(p, 0, 0); return; } // 같은 길을 가는 봇 바로 뒤면 조금 떨어져서 (돌 하나에 둘이 같이 맞지 않게)
+    if (cr === 1) { b.t -= h; S.setInput(p, 0, 0); return; }
     if (rockAhead(w, p, ix) && (p.ground || !overHole(c, p))) { b.t -= h; S.setInput(p, 0, 0); return; } // 앞에 돌이 떨어지는 중: 기다림 (사다리에서 막 옆으로 내려선 공중이면 멈추지 않음: 사다리 굴로 떨어짐)
     if (Math.abs(dx) < 0.5) ix *= 0.6; // 다 와서는 천천히
     if (p.ground) {
@@ -454,7 +455,10 @@ function needStep(w, p, b, h, op) {
   const k = op[1], c = w.cave, claims = claimsOf(w), ck = 'need' + k;
   if (!c.keys || !c.keys[k] || !w.keys[k] || w.keys[k].taken) {
     if (claims.get(ck) === p.id) claims.delete(ck);
-    b.i += op[2] || 0; b.wn = 0; S.setInput(p, 0, 0); return next(b);
+    b.i += op[2] || 0; b.wn = 0; S.setInput(p, 0, 0); next(b);
+    // (8단계) 건너뛴 곁길에 산소 구역이 있었으면 산소가 모자랄 수 있음: 모자라 보이면 산소 구역부터
+    if (!b.done && p.ground && c.lift) airFirst(w, p, b, b.i, boardOf(w), (w.keys || []).reduce((m, q, i) => (q.taken ? m | (1 << i) : m), 0));
+    return;
   }
   if (op[3]) { b.wn = 0; return next(b); }
   const who = claims.get(ck), whoP = who != null && w.players.find((q) => q.id === who);
@@ -629,7 +633,7 @@ function dodge(w, p) {
   // 그쪽으로 이 바닥을 따라 어디까지 갈 수 있는지 (벽이나 다칠 낭떠러지 앞까지)
   const room = (dir) => {
     let x = p.x;
-    for (let k = 0; k < 30; k++) { const nx = x + dir * 0.1; if (S.solid(c, Math.floor(nx + dir * S.D.HW), row - 1) || dropAt(c, nx, row) > S.P.STUN_FALL - 1 || (S.HZ && S.HZ.crumbleCell(c, Math.floor(nx + dir * S.D.HW), row))) break; x = nx; } // (무너지는 바닥으로는 안 피함)
+    for (let k = 0; k < 30; k++) { const nx = x + dir * 0.1; if (S.solid(c, Math.floor(nx + dir * S.D.HW), row - 1) || dropAt(c, nx, row) > S.P.STUN_FALL - 1) break; x = nx; }
     return x;
   };
   for (const r of rocks) {

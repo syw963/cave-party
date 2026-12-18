@@ -15,7 +15,7 @@
   const T = S.T;
   const MAX_DROP = 2;          // 이 높이까지만 내려섬 (STUN_FALL 3m부터 기절)
   const SOFT_DROP = 7;         // (8단계 2층) 물(호수)로는 이만큼 높이에서도 뛰어내림 (물이 받아 줘서 안 다침)
-  const COST = { walk: 0.2, step: 0.45, drop: 0.35, gap: 0.6, grab: 0.15, climb: 0.34, top: 0.3, side: 0.25, shaft: 22, gap_room: 22, pit: 26 };
+  const COST = { crumble: 2, walk: 0.2, step: 0.45, drop: 0.35, gap: 0.6, grab: 0.15, climb: 0.34, top: 0.3, side: 0.25, shaft: 22, gap_room: 22, pit: 26 };
 
   // 동굴 하나의 길 찾기 판. mask: 가진 열쇠 수정 (비트), plates: 둘이 누르는 문을 열린 것으로 볼지
   // src: 글자 지도, 또는 이미 읽은 동굴(sim.js parseCave, 봇이 게임 중에 쓸 때). isOpen(문 번호): 지금 열려 있는 문 (게임 중)
@@ -74,7 +74,9 @@
       else if (ST(x, y)) out.push({ x, y, cl: 0, kind: 'bottom', cost: COST.grab, d: 0 });
       for (const d of [-1, 1]) if (canStand(x + d, y) && !ladder(x + d, y - 1)) out.push({ x: x + d, y, cl: 0, kind: 'side', cost: COST.side, d });
     }
-    return hz ? out.filter((m) => !liq(hz.lava, m.x, m.y - 1)) : out;
+    if (!hz) return out;
+    for (const m of out) if (!m.cl && liq(hz.crumb, m.x, m.y)) m.cost += COST.crumble; // (무너지는 바닥: 앞사람 뒤에서 기다리는 때가 있어 산소 셈에 넉넉히)
+    return out.filter((m) => !liq(hz.lava, m.x, m.y - 1));
   }
 
   // 밧줄 방: 위 바닥의 끝 칸 → 나가는 자리. 구덩이는 제자리로 돌아오며 그 방의 열쇠 수정을 가져옴
