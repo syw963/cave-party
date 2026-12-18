@@ -317,6 +317,7 @@
       boxes: cave.boxes.map(() => ({ out: 0 })), doors: cave.doors.map(() => ({ open: false, t: 0, n: 0 })), keys: cave.keys.map(() => ({ taken: false })),
       cracks: cave.cracks.map((k) => ({ broken: false, seen: !k.hidden, prog: 0, n: 0 })), falls: cave.falls.map(() => ({ t: 0 })), toolVer: 0,
       pace: 1, quake: -1, quakeT: 0, oilBonus: 0,
+      oilStart: Math.max(0.1, Math.min(1, Number(opts && opts.oil) || 1)), // (스테이지) 처음 기름: 가득(OIL_MAX)의 몇 배. 뒤 스테이지일수록 적게
       trip: (opts && opts.trip) || null, // (8단계 원정) { prev: 앞 층들에서 받은 점수, last: 원정의 마지막 층인지 } · 서버가 넣음
       rnd: rng((opts && opts.seed) || 12345) };
     resetRun(w);
@@ -327,7 +328,7 @@
   // 층을 처음부터: 기름 항아리 · 보석을 다시 놓고 기름을 가득 채움
   function resetFloor(w) {
     for (const j of w.jars) { j.taken = false; j.back = 0; }
-    w.oil = P.OIL_MAX; w.oilLow = false; w.oilOut = false;
+    w.oil = Math.round(P.OIL_MAX * (w.oilStart || 1)); w.oilLow = false; w.oilOut = false;
     for (const g of w.gems) { g.taken = false; g.prog = 0; g.n = 0; g.seen = !g.hidden; }
     w.loose = []; w.rocks = []; w.rockT = P.ROCK_EVERY; w.goT = -1;
     w.pace = 1; w.quake = -1; w.quakeT = P.QUAKE_EVERY; w.oilBonus = 0; // (8단계) 완급 · 붕괴 · 인원별 기름

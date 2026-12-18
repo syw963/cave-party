@@ -1119,6 +1119,64 @@ console.log('\n원정 · 붕괴 · 완급 · 인원별 기름 (8단계)');
   ok(Trip.decide(t5) === 'down', '나간 사람의 표는 뺌');
 }
 
+console.log('\n스테이지 (정해진 동굴을 차례로 깸)');
+{
+  const St = require('../stages.js'), fs = require('fs'), os = require('os'), path = require('path');
+  const SS = St.load(), Z1 = SS.zones[0];
+  ok(Z1 && Z1.stages.length === 10 && Z1.stages.every((s, i) => s.id === `1-${i + 1}` && s.cave && s.cave.route && !s.why), '1구역 스테이지 10개가 모두 지도 · 봇 길과 함께 읽힘', Z1 && Z1.stages.filter((s) => !s.cave).map((s) => `${s.id} ${s.why}`).join(', '));
+  ok(SS.all.every((s) => !s.cave || Object.values(s.cave.signs).some((t) => t.startsWith(`스테이지 ${s.id} `)) && !Object.values(s.cave.signs).some((t) => t.includes('번호마다'))), '출발 안내판은 "동굴은 번호마다 달라요" 대신 스테이지 이름');
+  const area = (s) => s.cave.rows.length * s.cave.rows[0].length, defs = St.ZONES[0].stages;
+  ok(Z1.stages.every((s, i) => !i || area(s) >= area(Z1.stages[i - 1]) * 0.74) && area(Z1.stages[9]) >= area(Z1.stages[0]) * 3, '뒤로 갈수록 동굴이 커짐 (끝판은 첫 스테이지의 3배 넘게)', Z1.stages.map(area).join(' · '));
+  ok(defs.every((d, i) => !i || (d.oil <= defs[i - 1].oil && d.target > defs[i - 1].target)) && defs[9].prof.air.human < defs[0].prof.air.human, '뒤로 갈수록 처음 기름은 같거나 줄고 봇 목표 시간은 늘어남, 끝판은 산소 구역도 적음', defs.map((d) => d.target).join(' · '));
+  // 처음 기름 (스테이지마다)
+  const wo = S.createWorld(SS.byId.get('1-10').cave, { seed: 1, oil: 0.8 }); S.addPlayer(wo, 1);
+  ok(wo.oil === Math.round(S.P.OIL_MAX * 0.8) && S.createWorld(SS.byId.get('1-1').cave, { seed: 1 }).oil === S.P.OIL_MAX, '처음 기름을 스테이지마다 줄일 수 있음 (없으면 가득)', `${wo.oil}초 / ${S.P.OIL_MAX}초`);
+  // 진행: 열림 · 저장 · 다시 읽기
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cave-stg-')), quiet = { log: () => {} };
+  const pr = St.progress(dir, quiet);
+  ok(St.unlocked(SS, pr, '1-1') && !St.unlocked(SS, pr, '1-2') && St.unlocked(SS, pr, '1-5', true) && St.firstToPlay(SS, pr).id === '1-1', '처음에는 1-1만 열림 (시험용 모두 열기는 따로)');
+  const c1 = pr.clear('1-1', { starN: 2, score: 140 }, 40.04, 1000);
+  ok(c1.first && c1.star && St.unlocked(SS, pr, '1-2') && !St.unlocked(SS, pr, '1-3') && St.firstToPlay(SS, pr).id === '1-2', '1-1을 깨면 1-2가 열리고, 처음 켤 때는 안 깬 첫 스테이지부터');
+  const c2 = pr.clear('1-1', { starN: 3, score: 120 }, 35, 2000), d1 = pr.done('1-1');
+  ok(!c2.first && c2.star && c2.fast === 40 && !c2.best && d1.stars === 3 && d1.t === 35 && d1.score === 140 && d1.n === 2, '다시 깨면 별 · 시간은 더 좋은 것만, 점수는 가장 높은 것, 깬 횟수', JSON.stringify(d1));
+  pr.flush();
+  const pr2 = St.progress(dir, quiet);
+  ok(pr2.done('1-1') && pr2.done('1-1').t === 35 && !pr2.done('1-2'), '꺼도 진행이 남음 (DATA_DIR/stages.json)');
+  fs.writeFileSync(path.join(dir, 'stages.json'), '{"done":{"1-1":{"stars":9,"t":"x"},"__proto__":{"stars":3},"bad":{}}}');
+  const pr3 = St.progress(dir, quiet);
+  ok(pr3.done('1-1').stars === 3 && pr3.done('1-1').t === 0 && !pr3.done('bad') && Object.keys(pr3.view()).length === 1, '이상한 진행 파일은 고쳐 읽음 (별은 3개까지, 모르는 칸은 버림)');
+  const L = St.listOf(SS, pr2, false)[0].stages;
+  ok(L[0].open && L[0].stars === 3 && L[1].open && !L[1].stars && !L[2].open && L.every((s) => s.ready), '고르기 화면 목록: 열림 · 별 · 준비됨');
+  // 다음 / 한 번 더 투표
+  let v = St.openVote(0); St.cast(v, 1, 1); St.cast(v, 2, 0);
+  ok(St.step(v, 1000, [1, 2, 3]) === '' && St.step(v, St.P.VOTE_T * 1000, [1, 2, 3]) === 'next', '투표 동률이면 다음 스테이지');
+  v = St.openVote(0); St.cast(v, 1, 0); St.cast(v, 2, 0); St.cast(v, 3, 1);
+  ok(St.step(v, 500, [1, 2, 3]) === '' && v.until === 500 + St.P.VOTE_QUICK * 1000 && St.step(v, 3000, [1, 2, 3]) === 'again', `"한 번 더"가 더 많으면 같은 스테이지, 모두 누르면 ${St.P.VOTE_QUICK}초 뒤 바로`);
+  v = St.openVote(0);
+  ok(St.step(v, St.P.VOTE_T * 1000, [1]) === 'next', '아무도 안 누르면 다음 스테이지');
+  ok(St.nextOf(SS, '1-10') === null && St.nextOf(SS, '1-3').id === '1-4' && St.prevOf(SS, '1-1') === null, '다음 · 앞 스테이지');
+  // 난이도 다이얼: 스테이지 정의로 무작위 동굴을 만들면 격자 크기 · 밧줄 방이 정의대로
+  let gen = 0, genBad = '';
+  for (const d of defs) for (let seed = 1; seed <= 3; seed++) {
+    const g = Gen.generate(seed * 7 + d.n, { prof: d.prof }); if (!g.ok) continue; gen++;
+    if (g.src.rows.length !== d.prof.gh * Gen.CH || g.src.rows[0].length !== d.prof.gw * Gen.CW) genBad = `${d.id}: ${g.src.rows[0].length}×${g.src.rows.length}`;
+  }
+  ok(gen >= 24 && !genBad, '스테이지 난이도(prof)로 동굴을 만들면 격자 크기가 정의대로', genBad || `30번 가운데 ${gen}번 만들어짐`);
+  ok(Gen.generate(5).src.rows.length === 5 * Gen.CH && Gen.generate(5).src.rows[0].length === 4 * Gen.CW, '난이도 없이 만들면 예전 무작위 동굴 그대로 (4×5칸)');
+  // 편집 화면 저장 (임시 파일)
+  const zf = path.join(dir, 'zone1.json'); fs.copyFileSync(St.zoneFile(1), zf);
+  const raw = JSON.parse(fs.readFileSync(zf, 'utf8')).stages.find((s) => s.id === '1-2').cave;
+  const rows = raw.rows.slice(), y = rows.findIndex((r) => r.includes('S')), x = rows[y].indexOf('S');
+  rows[y - 1] = rows[y - 1].slice(0, x + 1) + '*' + rows[y - 1].slice(x + 2);
+  const e1 = St.saveEdit('1-2', Object.assign({}, raw, { rows }), zf), back = JSON.parse(fs.readFileSync(zf, 'utf8')).stages.find((s) => s.id === '1-2');
+  ok(e1.ok && back.edited === 1 && back.cave.rows[y - 1] === rows[y - 1] && back.seed === JSON.parse(fs.readFileSync(St.zoneFile(1), 'utf8')).stages[1].seed, '편집 화면에서 고친 지도를 저장 (손본 횟수 +1, 다른 스테이지는 그대로)', e1.why);
+  const e2 = St.saveEdit('1-2', Object.assign({}, raw, { rows: raw.rows.map((r) => r.replace(/E/g, '#')) }), zf);
+  const e3 = St.saveEdit('1-2', Object.assign({}, raw, { rows: raw.rows.map((r, i) => (i ? r : r + '#')) }), zf);
+  const e4 = St.saveEdit('9-9', raw, zf);
+  ok(!e2.ok && !e3.ok && !e4.ok && JSON.parse(fs.readFileSync(zf, 'utf8')).stages.find((s) => s.id === '1-2').edited === 1, '승강기까지 길이 없거나 · 줄 길이가 다르거나 · 없는 스테이지면 저장 안 함', [e2.why, e3.why, e4.why].join(' / '));
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 console.log('\n1층에서 마구 누르기 (보석 · 낙석 · 승강기 · 밧줄 아이템 포함)');
 {
   const games = Math.ceil((Number(process.argv[2]) || 200) / 10), SEC = 60;

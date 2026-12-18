@@ -331,7 +331,7 @@
   <div id="zn"></div>
   <div id="res">
     <div id="resBody"><div id="resMain"><div id="resT"></div><div id="resStars"></div><div id="resTitle"></div><div id="resMe"></div><div id="resTrip"></div><div id="resNote"></div></div><div id="resRec"></div></div>
-    <div id="resVote"><h3>더 내려갈까요?<small id="vLeft"></small></h3><div class="vb"><button id="vDown"><b>⬇ 더 내려간다</b><small id="vDownS"></small><em id="vDownN"></em></button><button id="vUp"><b>⬆ 올라간다</b><small id="vUpS"></small><em id="vUpN"></em></button></div><div class="vn">과반이 내려가자고 하면 내려가요 · 동률이면 올라가요 · 내려간 층에서 실패하면 수레의 절반을 잃어요</div></div>
+    <div id="resVote"><h3><span id="vQ">더 내려갈까요?</span><small id="vLeft"></small></h3><div class="vb"><button id="vDown"><b id="vDownB">⬇ 더 내려간다</b><small id="vDownS"></small><em id="vDownN"></em></button><button id="vUp"><b id="vUpB">⬆ 올라간다</b><small id="vUpS"></small><em id="vUpN"></em></button></div><div class="vn" id="vNote">과반이 내려가자고 하면 내려가요 · 동률이면 올라가요 · 내려간 층에서 실패하면 수레의 절반을 잃어요</div></div>
     <div id="resBtns"><button id="resBtn">다시 하기</button><button id="resMine">내 기록</button></div><div id="resWait"></div>
   </div>
   <div id="flash"></div>
@@ -459,7 +459,7 @@
   function paint() {
     if (!st) return;
     var VIEWS = st.nv >= 3 ? ['왼쪽 위', '오른쪽 위', '왼쪽 아래', '오른쪽 아래'] : st.nv === 2 ? ['왼쪽', '오른쪽'] : [];
-    var s = (st.lift ? '1층 · ' : st.rope ? '밧줄 동굴 · ' : '시험 동굴 · ') + st.n + '명' + (VIEWS[st.v] ? ' · 내 화면: ' + VIEWS[st.v] : ''), over = null, gold = false, warn = false;
+    var s = (st.sg ? st.sg + ' · ' : st.lift ? (st.fl || 1) + '층 · ' : st.rope ? '밧줄 동굴 · ' : '시험 동굴 · ') + st.n + '명' + (VIEWS[st.v] ? ' · 내 화면: ' + VIEWS[st.v] : ''), over = null, gold = false, warn = false;
     // 산소
     var k = st.dead ? 0 : st.o2m ? Math.max(0, Math.min(1, st.o2 / st.o2m)) : 1, o2 = $('o2');
     o2.querySelector('s').style.width = (k * 100) + '%'; o2.querySelector('em').textContent = st.dead ? '-' : st.o2 + '초';
@@ -479,7 +479,7 @@
     var mi = $('mine'); mi.classList.toggle('on', !!st.mine && !st.stun && !st.dead); mi.classList.toggle('alone', st.mine === 2);
     if (st.mine === 1) mi.innerHTML = '보석 캐는 중<u><s style="width:' + st.mp + '%"></s></u>';
     else if (st.mine === 2) mi.textContent = '큰 보석은 둘이 캐요! 동료를 불러요';
-    if (st.ph === 1 || st.ph === 2) over = [(st.fl || 1) + '층 통과!', '승강기가 내려가요'];
+    if (st.ph === 1 || st.ph === 2) over = [st.sg ? st.sg + ' 통과!' : (st.fl || 1) + '층 통과!', '승강기가 내려가요'];
     else if (st.wiped) over = ['모두 쓰러졌어요', st.lift ? '이 층은 실패예요 · 곧 결과가 나와요' : '곧 모두 처음 자리로 돌아가요'];
     else if (st.dead) over = ['사망', st.lift ? '동료들이 승강기를 타면 다음 층에서 다시 살아나요' : st.rope ? '큰 화면에서 모두 처음 자리로 돌아가면 다시 살아나요' : '처음 자리로를 누르면 다시 살아나요'];
     else if (st.stun) { over = ['기절!', st.rev ? '동료가 일으켜 주고 있어요' : '동료를 기다리세요 · ' + st.stun + '초 안에 아무도 안 오면 사망']; }
@@ -574,10 +574,14 @@
     voteNow = v || null; $('res').classList.toggle('vote', !!v);
     if (!v) return;
     voteEnd = performance.now() + v.ms;
-    var mine = me && v.votes ? v.votes[me.id] : undefined;
+    var mine = me && v.votes ? v.votes[me.id] : undefined, st = v.mode === 'stage';
     $('vDown').classList.toggle('on', mine === 1); $('vUp').classList.toggle('on', mine === 0);
-    $('vDownS').textContent = v.next + '층 ' + v.name + ' · 보석 ' + v.mult + '배'; $('vUpS').textContent = '지금 점수로 원정을 끝내요';
-    $('vDownN').textContent = v.down + '명'; $('vUpN').textContent = v.up + '명';
+    // (스테이지) 다음 스테이지 · 한 번 더 / (원정) 더 내려간다 · 올라간다
+    $('vQ').textContent = st ? '다음 스테이지로 갈까요?' : '더 내려갈까요?';
+    $('vDownB').textContent = st ? '▶ 다음 스테이지' : '⬇ 더 내려간다'; $('vUpB').textContent = st ? '↺ 한 번 더' : '⬆ 올라간다';
+    $('vDownS').textContent = st ? (v.to ? v.to.id + ' ' + v.to.name : '') : v.next + '층 ' + v.name + ' · 보석 ' + v.mult + '배'; $('vUpS').textContent = st ? '같은 스테이지를 다시' : '지금 점수로 원정을 끝내요';
+    $('vDownN').textContent = (st ? v.next : v.down) + '명'; $('vUpN').textContent = (st ? v.again : v.up) + '명';
+    $('vNote').textContent = st ? "'한 번 더'가 더 많으면 다시 해요 · 동률이거나 안 누르면 다음 스테이지" : '과반이 내려가자고 하면 내려가요 · 동률이면 올라가요 · 내려간 층에서 실패하면 수레의 절반을 잃어요';
   }
   function voteTick() { if (voteNow) $('vLeft').textContent = Math.max(0, Math.ceil((voteEnd - performance.now()) / 1000)) + '초'; }
   $('vDown').onclick = function () { send({ t: 'vote', down: 1 }); vibe(30); };
@@ -589,6 +593,18 @@
     if (tr.end) h += ' · 수레 <b>' + tr.cart + '</b>' + (tr.bonus ? ' + 완주 보너스 <b>' + tr.bonus + '</b>' : '') + ' · <span class="tot">원정 점수 <b>' + tr.total + '</b></span>';
     return h;
   }
+  // (스테이지) 처음 깸 · 별 기록 · 다음 스테이지 열림 · 구역 진행
+  function stageLine(sg, r) {
+    var p = sg.prog, h = [];
+    if (r.ok && p) {
+      if (p.first) h.push('<b>처음 깼어요!</b>'); else if (p.star) h.push('별 기록 <b>' + (sg.best ? sg.best.stars : r.starN) + '개</b>');
+      if (p.fast > 0) h.push('가장 빠른 시간 경신');
+      if (p.opened && sg.next) h.push('🔓 ' + esc(sg.next.id + ' ' + sg.next.name) + ' 열림');
+    }
+    h.push(sg.zone + '구역 ' + sg.cleared + '/' + sg.of + ' · 별 ' + sg.stars + '/' + (sg.of * 3));
+    if (r.ok && sg.zoneDone && !sg.next) h.push('<span class="tot">' + esc(sg.zname) + ' 모두 깸!</span>');
+    return h.join(' · ');
+  }
   function showRes(m) {
     var el = $('res'); clearInterval(resTimer);
     if (!m.r) { el.classList.remove('on'); paintVote(null); return; }
@@ -596,9 +612,9 @@
     var r = m.r, mine = null; for (var i = 0; i < r.players.length; i++) if (me && r.players[i].id === me.id) mine = r.players[i];
     if (recsOn && !el.classList.contains('on')) closeRecs(); // 새 결과가 나오면 기록 화면은 닫고 결과부터
     el.classList.toggle('fail', !r.ok); el.classList.add('on');
-    var tr = m.trip;
-    $('resT').textContent = r.ok ? (tr && tr.end === 'clear' && tr.floors.length > 1 ? '원정 완주!' : r.floor + '층 통과!') : r.floor + '층 실패';
-    $('resTrip').innerHTML = tripLine(tr);
+    var tr = m.trip, sg = m.stage;
+    $('resT').textContent = sg ? sg.id + ' ' + sg.name + (r.ok ? ' 통과!' : ' 실패') : r.ok ? (tr && tr.end === 'clear' && tr.floors.length > 1 ? '원정 완주!' : r.floor + '층 통과!') : r.floor + '층 실패';
+    $('resTrip').innerHTML = sg ? stageLine(sg, r) : tripLine(tr);
     $('resStars').innerHTML = r.stars.map(function (on) { return on ? '<b>★</b>' : '★'; }).join('');
     var my = []; for (var k = 0; k < r.titles.length; k++) if (me && r.titles[k].ids.indexOf(me.id) >= 0) my.push(TITLES[r.titles[k].k] || r.titles[k].k);
     $('resTitle').textContent = my.length ? '이번 판 칭호: ' + my.join(' · ') : ''; // (모으는 칭호와 헷갈리지 않게 '이번 판')
@@ -606,9 +622,9 @@
       (mine ? '<br>내가 캔 보석 <b>' + mine.mined + '</b> · 일으킴 <b>' + mine.revives + '</b> · 떨어짐 <b>' + mine.falls + '</b>' : '');
     resAt = performance.now(); resAgain = resAt + (m.again != null ? m.again : 30) * 1000;
     $('resBtn').textContent = m.next === 'new' ? (tr ? '새 원정으로' : '새 동굴로') : '다시 하기'; // (무작위 동굴: 마치면 새 원정, 실패하면 같은 원정을 처음 층부터)
-    var nextTxt = m.next === 'new' ? (tr ? '초 뒤 새 원정으로' : '초 뒤 새 동굴로') : m.next === 'same' ? (tr ? '초 뒤 같은 원정(' + m.seed + '번)을 ' + tr.start + '층부터 다시' : '초 뒤 같은 동굴(' + m.seed + '번)을 처음부터') : '초 뒤 처음부터';
+    var nextTxt = sg ? '초 뒤 같은 스테이지를 처음부터' : m.next === 'new' ? (tr ? '초 뒤 새 원정으로' : '초 뒤 새 동굴로') : m.next === 'same' ? (tr ? '초 뒤 같은 원정(' + m.seed + '번)을 ' + tr.start + '층부터 다시' : '초 뒤 같은 동굴(' + m.seed + '번)을 처음부터') : '초 뒤 처음부터';
     var tickRes = function () { var now = performance.now(), wait = Math.max(0, Math.ceil((resAgain - now) / 1000)); $('resBtn').disabled = now - resAt < 4000; $('resWait').textContent = wait + nextTxt + ' · 큰 화면에서 결과를 보세요'; voteTick(); };
-    paintVote(tr && tr.vote);
+    paintVote(sg ? sg.vote : tr && tr.vote);
     tickRes(); resTimer = setInterval(tickRes, 250);
     if (!again) vibe(r.ok ? [60, 40, 60, 40, 200] : [300, 100, 300]);
     resRec(m);
@@ -637,7 +653,7 @@
       var pb = '';
       if (mine && mine.best) pb += '<div class="pb">' + (mine.prevBest != null ? '내 최고 점수 경신! <s>' + num(mine.prevBest) + '</s> → <b>' + num(r.score) + '점</b>' : '내 첫 최고 점수 <b>' + num(r.score) + '점</b>') + '</div>';
       if (mine && mine.fast && x.time) pb += '<div class="pb">' + (mine.prevFast != null ? '가장 빠른 통과 경신! <s>' + sec(mine.prevFast) + '</s> → <b>' + sec(x.time) + '초</b>' : '내 첫 통과 기록 <b>' + sec(x.time) + '초</b>') + '</div>';
-      if (x.team && x.team.rank) pb += '<div class="hall">명예의 전당 ' + num(x.team.rank) + '위' + (x.team.rank === 1 && x.team.prev ? '! (전 1위 ' + num(x.team.prev) + '점)' : '!') + '</div>';
+      if (x.team && x.team.rank) pb += '<div class="hall">' + (x.team.stage ? x.team.stage + ' 가장 빠른 통과 ' : '명예의 전당 ') + num(x.team.rank) + '위' + (x.team.rank === 1 && x.team.prev ? '! (전 1위 ' + (x.team.stage ? sec(x.team.prev) + '초' : num(x.team.prev) + '점') + ')' : '!') + '</div>';
       if (h && pb) h += '<hr>';
       h += pb;
       if (!h) note = mine ? '내 기록에 남았어요' : !rec && recHub ? '허브에서 로그인하면 내 기록도 남아요' : rec ? '이번 판엔 안 움직여서 내 기록엔 안 남았어요' : '';

@@ -16,12 +16,17 @@
 // 폰으로 15초 투표("더 내려간다" 과반이면 다음 층, 아니면 올라가서 끝). 수레의 보석은 층을 넘어 이어지고(층마다 1 · 2 · 3배),
 // 실패하면 그 층 보석은 사라지고 수레도 절반을 잃고 원정이 끝나요 (trip.js). 원정을 시작할 층은 FLOOR=2 · 3 (큰 화면 층 단추로도),
 // 층별 위험 연습장은 CAVE=lake · lava (한 층짜리). 기름이 바닥나면 붕괴(돌이 쉼 없이), 위험 빈도는 완급 조절 (sim.js).
+// 스테이지 (2026-12-19 정우 "맵이 할때마다 생성되는게 아니라 스테이지를 깨는 방식이고 점점 어려워지게"): 이제 기본은 스테이지예요.
+// 구역마다 스테이지 10개 (stages/defs.js · 굳힌 지도 stages/zone1.json, stages.js). 깬 스테이지 · 별은 data/stages.json에 남고,
+// 깨면 다음 스테이지가 열려요. 마치면 폰으로 15초 "▶ 다음 스테이지 · ↺ 한 번 더" 투표. 큰 화면의 스테이지 고르기(T)로 열린 스테이지를 골라요.
+// 처음 켤 때 스테이지는 STAGE=1-3, 잠긴 스테이지까지 고를 수 있게 하려면 STAGES_OPEN=1 (시험용). 무작위 동굴 원정은 CAVE=random (큰 화면 '무작위 원정').
 'use strict';
 const http = require('http');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { exec } = require('child_process');
+const { Worker } = require('worker_threads');
 const { WebSocketServer } = require('ws');
 const qrcode = require('qrcode-generator');
 const S = require('./sim.js');
@@ -35,6 +40,7 @@ const Pilot = require('./pilot.js');
 const CaveGen = require('./cavegen.js');
 const Records = require('./records.js');
 const Trip = require('./trip.js');
+const Stages = require('./stages.js');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 let port = Number(process.env.PORT) || 3005;
@@ -90,9 +96,9 @@ function isLocal(addr) {
 // 사람도 봇도 참가자 목록에 똑같이 들어가요 (봇은 연결만 없음). 참가자 id = 동굴 안 탐험가 id.
 // 밧줄 동굴에서는 줄 순서가 사람 먼저(들어온 차례), 그 뒤에 봇이에요.
 const players = new Map(); // key(폰이 만든 비밀 값) → { key, id, name, color, ws, up, acct, bot, pilot, follower, lostAt, rtt }
-const CAVES = { random: null, floor1: Floor1, rope: RopeCave, test: TestCave, lake: HazCave.lake, lava: HazCave.lava }; // random: 무작위 동굴 (지금 번호의 동굴은 rnd). lake · lava: 2 · 3층 위험 연습장 (8단계)
-const CAVE_NAMES = { random: '무작위 동굴' };
-const settings = { bots: Math.max(0, Math.min(MAX_PLAYERS - 1, Number(process.env.BOTS) || 0)), cave: process.env.CAVE in CAVES ? process.env.CAVE : 'random', floor: Floors.FLOORS.includes(Number(process.env.FLOOR)) ? Number(process.env.FLOOR) : 1 }; // floor: 무작위 동굴의 층 (8단계)
+const CAVES = { stage: null, random: null, floor1: Floor1, rope: RopeCave, test: TestCave, lake: HazCave.lake, lava: HazCave.lava }; // stage: 스테이지 (지금 스테이지는 stg). random: 무작위 동굴 (지금 번호의 동굴은 rnd). lake · lava: 2 · 3층 위험 연습장 (8단계)
+const CAVE_NAMES = { stage: '스테이지', random: '무작위 원정' };
+const settings = { bots: Math.max(0, Math.min(MAX_PLAYERS - 1, Number(process.env.BOTS) || 0)), cave: process.env.CAVE in CAVES ? process.env.CAVE : 'stage', floor: Floors.FLOORS.includes(Number(process.env.FLOOR)) ? Number(process.env.FLOOR) : 1 }; // floor: 무작위 동굴의 층 (8단계)
 let rnd = null; // 무작위 동굴: { seed, src, route }
 // 방 조각: 기본(pieces/floor1.js) + 편집 화면(/edit)에서 만든 조각(pieces/custom.json, '무작위 동굴에 쓰기'를 켜고 검사를 통과한 것만)
 const BasePieces = require('./pieces/floor1.js');
@@ -120,14 +126,27 @@ function makeRandom(seed, floor) {
   }
   settings.cave = 'floor1'; rnd = null; return null;
 }
+// ---------- 스테이지 ----------
+// STG: 스테이지 모두 (stages.js load: 구역 · 스테이지 · 굳힌 지도 · 봇 길). PROG: 깬 스테이지 · 별 (이 컴퓨터, data/stages.json)
+// stg: 지금 스테이지 { st (스테이지), vote (마치고 나서 다음 · 한 번 더 투표) }. stageOpen: 잠긴 스테이지도 고를 수 있음 (시험용)
+let STG = Stages.load({ log: console.log });
+const PROG = Stages.progress(DATA_DIR);
+let stageOpen = !!process.env.STAGES_OPEN, stg = null;
+const STAGE_BOTS_COUNT = !!process.env.STAGE_BOTS_COUNT; // (시험용, tools/check-stages.js) 봇만 한 판도 진행에 셈
+for (const st of STG.all) if (st.why && st.why !== '아직 안 만들었어요') console.log(`  ! 스테이지 ${st.id}: ${st.why}`);
+function stageStart() { // 처음 켤 때 스테이지: STAGE=1-3 (지도가 있으면), 아니면 열려 있고 아직 안 깬 첫 스테이지
+  const want = STG.byId.get(String(process.env.STAGE || ''));
+  return want && want.cave ? want : Stages.firstToPlay(STG, PROG);
+}
+if (settings.cave === 'stage') { const st = stageStart(); if (st) stg = { st, vote: null }; else { console.log('  ! 쓸 수 있는 스테이지가 없어서 무작위 원정으로 켜요'); settings.cave = 'random'; } }
 // (8단계) 원정: 무작위 동굴일 때만 (trip.js). tripFlags: 원정 가운데 조작감을 바꿨거나 G로 옮긴 층이 있었는지 (원정 기록용)
 let trip = null, tripFlags = { tuned: false, moved: false };
 if (settings.cave === 'random' && makeRandom(process.env.SEED)) trip = Trip.create(rnd.seed, settings.floor);
-const caveSrc = () => (settings.cave === 'random' ? rnd.src : CAVES[settings.cave]);
+const caveSrc = () => (settings.cave === 'random' ? rnd.src : settings.cave === 'stage' ? stg.st.cave : CAVES[settings.cave]);
 const caveName = () => (settings.cave === 'random' ? `${rnd.src.name} · ${rnd.seed}번` : caveSrc().name);
 let world = newWorld();
 function newWorld() { // (낙석 자리 · 때는 판마다 다르게)
-  const src = caveSrc(), w = S.createWorld(src, { rope: !!src.rope, seed: (Date.now() % 2147483647) || 1, trip: trip ? Trip.info(trip) : null });
+  const src = caveSrc(), w = S.createWorld(src, { rope: !!src.rope, seed: (Date.now() % 2147483647) || 1, trip: trip ? Trip.info(trip) : null, oil: stg && settings.cave === 'stage' ? stg.st.oil : 1 });
   if (trip) w.cart = trip.cart; // (원정: 앞 층에서 실어 온 수레)
   return w;
 }
@@ -148,8 +167,9 @@ function send(ws, m) { if (ws && ws.readyState === 1) ws.send(typeof m === 'stri
 //   (7단계 도구) 곡괭이 · 산소 주머니를 든 봇은 그 도구로 가는 길이 더 빠르면 그 길 (동굴을 만들 때 셈한 rnd.src.routes)
 const ROUTES = { floor1: Pilot.FLOOR1_ROUTE, rope: Pilot.ROPE_ROUTE, lake: Plan.plan(HazCave.lake).route, lava: Plan.plan(HazCave.lava).route };
 function botBrain(n, gear) {
-  let r = settings.cave === 'random' ? rnd.route : ROUTES[settings.cave];
-  if (settings.cave === 'random' && gear && rnd.src.routes && rnd.src.routes[gear]) r = rnd.src.routes[gear];
+  const gen = settings.cave === 'random' ? rnd.src : settings.cave === 'stage' ? stg.st.cave : null; // (무작위 동굴 · 스테이지: 지도를 만들 때 · 읽을 때 셈한 봇 길)
+  let r = gen ? gen.route : ROUTES[settings.cave];
+  if (gen && gear && gen.routes && gen.routes[gear]) r = gen.routes[gear];
   return { pilot: Pilot.createPilot(r || [['wait', n * 1.3], ...Pilot.TEST_ROUTE], { loop: !r }), follower: Pilot.createFollower(), rest: 0, wasLead: false };
 }
 function resetBots() { let n = 0; for (const p of players.values()) if (p.bot) Object.assign(p, botBrain(n++, p.gear)); world.botClaims = null; for (const sp of world.players) sp.want = -1; }
@@ -206,6 +226,7 @@ function syncBots() {
 // 동굴 바꾸기: 새 동굴에 같은 사람들을 같은 줄 순서로 다시 세움. 무작위 동굴은 seed 번호의 원정을 floor층부터 (번호가 없으면 새 번호)
 function setCave(id, seed, floor) {
   if (!(id in CAVES)) return;
+  if (id === 'stage') { if (settings.cave !== 'stage') { const st = stg ? stg.st : Stages.firstToPlay(STG, PROG); if (st) setStage(st.id, true); } return; }
   if (id !== 'random' && id === settings.cave) return;
   if (id === 'random') {
     const f = Floors.FLOORS.includes(floor) ? floor : settings.floor;
@@ -213,13 +234,24 @@ function setCave(id, seed, floor) {
     if (settings.cave === 'random' && trip && seed != null && Number(seed) === trip.seed && f === trip.start && trip.floor === trip.start && !trip.floors.length) return;
     startTrip(seed, f); return;
   }
-  settings.cave = id; trip = null;
+  settings.cave = id; trip = null; stg = null;
   rebuild();
   console.log(`  동굴: ${caveName()}`);
 }
+// 스테이지 바꾸기 (고르기 화면 · 투표로 다음 스테이지). 열린 스테이지만 (force: 서버가 정한 것 · 시험용 stageOpen)
+function setStage(id, force) {
+  const st = STG.byId.get(id);
+  if (!st || !st.cave) return false;
+  if (!force && !Stages.unlocked(STG, PROG, id, stageOpen)) return false;
+  settings.cave = 'stage'; trip = null; stg = { st, vote: null };
+  rebuild();
+  hostEv({ k: 'stage', id: st.id });
+  console.log(`  스테이지 ${st.id} ${st.name}`);
+  return true;
+}
 // (8단계) 새 원정: seed 번호(없으면 새 번호)의 start층부터
 function startTrip(seed, start) {
-  settings.floor = start || settings.floor;
+  settings.floor = start || settings.floor; stg = null;
   if (makeRandom(seed, settings.floor)) { settings.cave = 'random'; trip = Trip.create(rnd.seed, settings.floor); }
   else trip = null; // (못 만듦: 손으로 그린 1층으로)
   tripFlags = { tuned: false, moved: false };
@@ -250,6 +282,7 @@ function rebuild() {
 //   원정(무작위 동굴): 끝났으면 새 원정 (실패했으면 같은 번호를 처음 층부터 다시, 마쳤거나 올라왔으면 새 번호). 투표 중에는 안 함
 //   한 층짜리 동굴: 같은 동굴을 처음부터
 function again() {
+  if (stg && stg.vote) return; // (스테이지: 투표 중에는 안 함)
   if (trip) {
     if (trip.vote) return;
     if (!trip.end) { resetAll(); return; } // (결과 없이 '다시 하기': 지금 층을 처음부터)
@@ -272,7 +305,8 @@ let againAt = 0, shownAt = 0, shown = null; // 결과 화면: 처음부터 다�
 // 처음부터 다시: 1층이면 수레 · 사람마다 센 것까지 비우고, 연습 동굴이면 기름 항아리 · 기름만 처음처럼
 // (원정이면 지금 층을 처음부터: 수레는 이 층에 들어올 때의 수레로)
 function resetAll() {
-  if (trip && trip.vote) return; // (투표 중에는 다시 하지 않음)
+  if ((trip && trip.vote) || (stg && stg.vote)) return; // (투표 중에는 다시 하지 않음)
+  if (stg && stg.edit) { stg.edit = false; rebuild(); return; } // (편집 화면에서 이 스테이지 지도를 고쳐 저장했으면 새 지도로)
   clearResult(); run = newRun();
   if (world.cave.lift) S.resetRun(world); else S.resetFloor(world); // 기름 항아리 · 기름 · 보석을 처음처럼 (죽은 사람도 다시 살아남)
   if (trip) world.cart = trip.cart;
@@ -283,6 +317,7 @@ function resetAll() {
 function dropPlayer(p) {
   players.delete(p.key); S.removePlayer(world, p.id);
   if (trip) Trip.drop(trip, p.id);
+  if (stg && stg.vote) stg.vote.votes.delete(p.id);
   if (!world.players.length) { if (trip && (trip.floors.length || trip.vote)) startTrip(trip.seed, trip.start); else resetAll(); } // 모두 나갔으면 다음에 올 사람은 처음부터 (원정도 처음 층부터)
   if (p.ws) { p.ws.player = null; send(p.ws, { t: 'you', id: null }); }
   syncBots(); pushAll();
@@ -308,6 +343,7 @@ function tick() {
   if (resultAt && now >= resultAt) { resultAt = 0; showResult(); }
   if (againAt && now >= againAt) { console.log('  처음부터 다시'); again(); }
   if (trip && trip.vote) stepVote(now);
+  if (stg && stg.vote) stepStageVote(now);
   hostFrame();
   for (const p of players.values()) if (p.ws) phoneState(p);
 }
@@ -410,10 +446,11 @@ function resultMsg() {
   const who = {}; for (const p of players.values()) who[p.id] = [p.name, p.color, p.bot ? 1 : 0];
   // next: 다음 판이 새 동굴('new')인지 같은 동굴('same')인지 (무작위 동굴만), seed: 이 동굴 번호
   //   (8단계 원정) next: 'vote' 투표 중 · 'new' 새 원정 · 'same' 같은 원정을 처음 층부터. trip: 원정 요약 (trip.js summary, 투표 중이면 vote)
-  const now = performance.now();
-  const next = trip ? (trip.vote ? 'vote' : trip.end === 'fail' ? 'same' : 'new') : settings.cave === 'random' ? (shown && shown.ok ? 'new' : 'same') : '';
-  return { t: 'result', r: shown, who, again: trip && trip.vote ? 0 : Math.max(0, Math.round((againAt - now) / 1000)), rec: shown && run.result === shown ? run.rec : null, next,
-    seed: trip ? trip.seed : settings.cave === 'random' ? rnd.seed : 0, trip: trip && shown && run.result === shown ? Trip.summary(trip, now) : null, key: run.key || 0 };
+  //   (스테이지) next: 'vote' 다음 · 한 번 더 투표 중 · 'same' 같은 스테이지를 처음부터. stage: 스테이지 요약 (stageSummary)
+  const now = performance.now(), voting = (trip && trip.vote) || (stg && stg.vote);
+  const next = stg ? (stg.vote ? 'vote' : 'same') : trip ? (trip.vote ? 'vote' : trip.end === 'fail' ? 'same' : 'new') : settings.cave === 'random' ? (shown && shown.ok ? 'new' : 'same') : '';
+  return { t: 'result', r: shown, who, again: voting ? 0 : Math.max(0, Math.round((againAt - now) / 1000)), rec: shown && run.result === shown ? run.rec : null, next,
+    seed: trip ? trip.seed : settings.cave === 'random' ? rnd.seed : 0, trip: trip && shown && run.result === shown ? Trip.summary(trip, now) : null, stage: stg ? stageSummary(now) : null, key: run.key || 0 };
 }
 function clearResult() {
   wipeAt = 0; resultAt = 0; againAt = 0;
@@ -428,16 +465,17 @@ function showResult() {
   shown = r; shownAt = performance.now(); againAt = shownAt + (humans() ? AGAIN_MS : AGAIN_BOT_MS);
   if (run.result !== r) { // (한 결과에 한 번만 기록)
     run.result = r; run.key = ++resultKey; run.rec = recordRun(r);
-    if (trip) { // (8단계 원정) 층 결과를 쌓고, 끝났으면 원정 기록 · 이어지면 투표
+    if (stg) stageDone(r);
+    else if (trip) { // (8단계 원정) 층 결과를 쌓고, 끝났으면 원정 기록 · 이어지면 투표
       Trip.addFloor(trip, r);
       tripFlags.tuned = tripFlags.tuned || run.tuned || !tuneDefault(); tripFlags.moved = tripFlags.moved || run.moved;
       if (trip.end) endTrip(true);
       else if (Trip.canGoDown(trip)) openVote();
     }
   }
-  if (trip && trip.vote) againAt = 0;
+  if ((trip && trip.vote) || (stg && stg.vote)) againAt = 0;
   sendResult();
-  console.log(`  ${r.ok ? '층을 마침' : '실패'}: 수레 ${r.cart} · 기름 ${r.oil}초 · 점수 ${r.score} · 별 ${r.starN}개${trip && trip.vote ? ' · 투표 시작' : ''}`);
+  console.log(`  ${r.ok ? (stg ? `스테이지 ${stg.st.id} 마침` : '층을 마침') : '실패'}: 수레 ${r.cart} · 기름 ${r.oil}초 · 점수 ${r.score} · 별 ${r.starN}개${(trip && trip.vote) || (stg && stg.vote) ? ' · 투표 시작' : ''}`);
   if (run.rec && run.rec.kept) { // 기록이 바뀐 폰 · 큰 화면(대표 칭호 · 명예의 전당)에 알림
     for (const p of players.values()) if (p.ws && run.rec.p[p.id]) sendRec(p.ws);
     pushAll();
@@ -474,12 +512,65 @@ function stepVote(now) {
   if (d === 'down') nextFloor();
   else endTrip(false);
 }
-// 투표가 바뀜: 큰 화면 · 폰에 지금 표 (결과 메시지를 다시 보내지 않고 작은 메시지로)
+// 투표가 바뀜: 큰 화면 · 폰에 지금 표 (결과 메시지를 다시 보내지 않고 작은 메시지로). 스테이지면 다음 · 한 번 더 투표
 function voteSent(down, id) {
-  const m = JSON.stringify({ t: 'vote', v: Trip.summary(trip, performance.now()).vote });
+  const m = JSON.stringify({ t: 'vote', v: stg && stg.vote ? stageVoteView(performance.now()) : Trip.summary(trip, performance.now()).vote });
   for (const ws of hosts) send(ws, m); for (const p of players.values()) if (p.ws) send(p.ws, m);
   hostEv({ k: 'vote', down: down ? 1 : 0, id: id || 0 });
 }
+// ---------- 스테이지를 마침 ----------
+// 사람이 있던 판(G로 옮기지 않음)을 깨면 진행에 남김 (별 · 가장 빠른 시간 · 다음 스테이지 열림). 다음 스테이지가 열려 있으면 투표,
+// 아니면(마지막 스테이지 · 봇만 한 판이라 아직 잠김) 결과 화면 뒤 같은 스테이지를 처음부터. 실패도 같은 스테이지를 처음부터
+function stageDone(r) {
+  const st = stg.st, time = r.ok && run.liftAt >= 0 && world.goT >= 0 ? run.liftAt - world.goT : 0;
+  run.prog = null; run.counted = (run.people || STAGE_BOTS_COUNT) && !run.moved;
+  if (r.ok && run.counted) {
+    run.prog = PROG.clear(st.id, r, time);
+    const nx = Stages.nextOf(STG, st.id); run.prog.opened = !!(nx && nx.cave && run.prog.first); // (이번에 처음 깨서 다음 스테이지가 열림)
+    pushStages();
+    console.log(`  진행: ${st.id} 별 ${PROG.done(st.id).stars}개 · 가장 빠른 ${PROG.done(st.id).t}초${run.prog.opened ? ` · ${nx.id} 열림` : ''}`);
+  }
+  if (!r.ok) return;
+  const nx = Stages.nextOf(STG, st.id);
+  if (nx && nx.cave && Stages.unlocked(STG, PROG, nx.id, stageOpen)) openStageVote();
+}
+function stageSummary(now) {
+  const st = stg.st, nx = Stages.nextOf(STG, st.id), d = PROG.done(st.id), z = STG.zones.find((q) => q.n === st.zone);
+  const zd = z.stages.filter((q) => PROG.done(q.id));
+  return { id: st.id, n: st.n, zone: st.zone, zname: z.name, name: st.name, learn: st.learn, of: z.stages.length,
+    best: d ? { stars: d.stars, t: d.t, score: d.score, n: d.n } : null,
+    prog: shown && run.result === shown ? run.prog || null : null, counted: shown && run.result === shown ? (run.counted ? 1 : 0) : 0,
+    next: nx ? { id: nx.id, name: nx.name, ready: nx.cave ? 1 : 0, open: nx.cave && Stages.unlocked(STG, PROG, nx.id, stageOpen) ? 1 : 0 } : null,
+    zoneDone: zd.length === z.stages.length ? 1 : 0, cleared: zd.length, stars: zd.reduce((a, q) => a + PROG.done(q.id).stars, 0),
+    vote: stg.vote ? stageVoteView(now) : null };
+}
+function stageVoteView(now) { const nx = Stages.nextOf(STG, stg.st.id); return Object.assign({ mode: 'stage' }, Stages.voteView(stg.vote, now, nx)); }
+function openStageVote() {
+  stg.vote = Stages.openVote(performance.now()); voteLeft = -1;
+  hostEv({ k: 'voteOpen', stage: 1 });
+  for (const p of players.values()) if (p.ws) send(p.ws, { t: 'fx', k: 'vote' });
+}
+function stepStageVote(now) {
+  const v = stg.vote, who = voters();
+  if (!who.length && !humans() && now - v.at >= Stages.P.BOT_VOTE * 1000 && !v.votes.size) { // 봇만: 봇들이 다음 스테이지로
+    for (const p of players.values()) if (p.bot) Stages.cast(v, p.id, 1);
+    voteSent(1);
+  }
+  const left = Math.ceil((v.until - now) / 1000);
+  if (left !== voteLeft) { voteLeft = left; if (left <= 5 && left > 0) hostEv({ k: 'voteTick', left }); }
+  const bots = !humans() ? [...players.values()].filter((p) => p.bot).map((p) => p.id) : [];
+  const d = Stages.step(v, now, who.length ? who : bots);
+  if (!d) return;
+  stg.vote = null;
+  hostEv({ k: 'voteEnd', down: d === 'next' ? 1 : 0, stage: 1 });
+  const nx = Stages.nextOf(STG, stg.st.id);
+  console.log(`  투표: ${d === 'next' ? `다음 스테이지 ${nx ? nx.id : ''}` : '한 번 더'}`);
+  if (d === 'next' && nx && setStage(nx.id, true)) return;
+  resetAll();
+}
+// 고르기 화면 목록이 바뀜 (스테이지를 깸 · 시험용 모두 열기)
+function pushStages() { const s = JSON.stringify({ t: 'stages', list: Stages.listOf(STG, PROG, stageOpen), open: stageOpen ? 1 : 0 }); for (const ws of hosts) send(ws, s); }
+
 // 원정이 끝남 (실패 · 3층 마침 · 올라감): 원정 기록 (명예의 전당 · 개인 최고) → 층 기록과 합쳐 결과에 붙임. 처음부터 다시까지 30초
 function endTrip(atResult) {
   const rec = recordTrip();
@@ -517,7 +608,7 @@ function recMembers() {
 function recordRun(r) {
   const members = recMembers();
   const time = r.ok && run.liftAt >= 0 && world.goT >= 0 ? run.liftAt - world.goT : 0;
-  const rec = REC.recordRun({ r, time, at: Date.now(), hub: !!HUB_URL, tuned: run.tuned || !tuneDefault(), moved: run.moved, members, trip: trip ? 1 : 0 });
+  const rec = REC.recordRun({ r, time, at: Date.now(), hub: !!HUB_URL, tuned: run.tuned || !tuneDefault(), moved: run.moved, members, trip: trip ? 1 : 0, stage: stg ? { id: stg.st.id, n: stg.st.n, zone: stg.st.zone } : null });
   const WHY = { nohub: '허브 없이 켬', bots: '봇만 있음', tuned: '조작감을 바꿈', moved: 'G로 옮김', nologin: '로그인한 사람이 없음' };
   if (!rec.kept) console.log(`  기록 안 함: ${WHY[rec.why] || rec.why}`);
   else {
@@ -550,7 +641,12 @@ function hostFrame() { // 계산할 때마다 (큰 화면은 같은 컴퓨터라
   for (const ws of hosts) send(ws, s);
 }
 const PHASE = { play: 0, lift: 1, done: 2, fail: 3 };
-function caveMsg() { return { t: 'cave', id: settings.cave, cave: caveSrc(), seed: settings.cave === 'random' ? rnd.seed : 0, floor: settings.cave === 'random' ? rnd.floor : world.cave.floor || 0, start: trip ? trip.start : 0, trip: trip ? { seed: trip.seed, cart: trip.cart, pts: trip.pts, floors: trip.floors.length } : null, floors: Floors.FLOORS, caves: Object.keys(CAVES).map((id) => ({ id, name: CAVE_NAMES[id] || CAVES[id].name })), tuneRange: S.TUNE, tuneDef: S.DEFAULTS }; }
+function caveMsg() {
+  const st = stg && settings.cave === 'stage' ? stg.st : null, d = st && PROG.done(st.id);
+  return { t: 'cave', id: settings.cave, cave: caveSrc(), seed: settings.cave === 'random' ? rnd.seed : 0, floor: settings.cave === 'random' ? rnd.floor : world.cave.floor || 0, start: trip ? trip.start : 0, trip: trip ? { seed: trip.seed, cart: trip.cart, pts: trip.pts, floors: trip.floors.length } : null, floors: Floors.FLOORS, caves: Object.keys(CAVES).map((id) => ({ id, name: CAVE_NAMES[id] || CAVES[id].name })), tuneRange: S.TUNE, tuneDef: S.DEFAULTS,
+    stage: st ? { id: st.id, n: st.n, zone: st.zone, zname: (STG.zones.find((z) => z.n === st.zone) || {}).name || '', name: st.name, learn: st.learn, oil: st.oil, best: d ? { stars: d.stars, t: d.t } : null } : null,
+    stages: Stages.listOf(STG, PROG, stageOpen), stageOpen: stageOpen ? 1 : 0 };
+}
 function tuneOut() { const o = {}; for (const k of Object.keys(S.TUNE)) o[k] = S.P[k]; return o; }
 function hostState() {
   return { t: 'state', max: MAX_PLAYERS, url: joinUrl(), bots: settings.bots, cave: settings.cave, seed: settings.cave === 'random' ? rnd.seed : 0, rope: !!world.rope, tune: tuneOut(), jump: S.jumpInfo(),
@@ -570,7 +666,7 @@ function phoneState(p) {
   const view = viewOf(p);
   const m = { t: 'me', n: players.size, v: view.v, nv: view.nv, stun: sp.stun > 0 ? Math.ceil(sp.stun) : 0, rev: sp.stun > 0 && sp.revive > 0,
     dead: sp.dead ? 1 : 0, wiped: world.wiped ? 1 : 0, o2: Math.ceil(sp.o2), o2m: S.P.O2_MAX, low: sp.low && !sp.dead ? 1 : 0, go: sp.go ? 1 : 0,
-    fl: world.cave.floor || 1, oil: Math.ceil(world.oil), oilm: S.P.OIL_MAX + (world.oilBonus || 0), oilLow: world.oilLow ? 1 : 0, qk: world.quake >= 0 ? 1 : 0,
+    fl: world.cave.floor || 1, sg: stg && settings.cave === 'stage' ? stg.st.id : '', oil: Math.ceil(world.oil), oilm: S.P.OIL_MAX + (world.oilBonus || 0), oilLow: world.oilLow ? 1 : 0, qk: world.quake >= 0 ? 1 : 0,
     done: sp.done, time: sp.done ? Math.round(sp.runT * 10) / 10 : 0, best: Math.round(sp.best * 10) / 10,
     rope: world.rope ? 1 : 0, hang: sp.hang && !sp.ground ? 1 : 0, slip: sp.slip ? 1 : 0, strain: sp.strain > 0 && !sp.slip ? 1 : 0, load: Math.round(sp.load * 10) / 10 };
   if (!world.rope && world.cave.boxes.length) { // 밧줄 아이템: 들고 있는지, 지금 묶을 수 있는 동료, 묶인 동료와 남은 시간
@@ -657,7 +753,9 @@ function onHost(ws, m) {
   if (m.t === 'tune') { if (typeof m.k === 'string' && S.tune(m.k, Number(m.v))) { if (!tuneDefault()) run.tuned = true; pushAll(); } return; } // (기본값과 다르게 한 판은 기록하지 않음)
   if (m.t === 'tuneReset') { S.tuneReset(); pushAll(); return; }
   if (m.t === 'hall') { send(ws, Object.assign({ t: 'hall' }, REC.hallFull())); return; } // 명예의 전당 판
-  if (m.t === 'decide') { if (trip && trip.vote) { trip.vote.forced = m.down ? 1 : 0; trip.vote.until = 0; } return; } // (8단계 시험용) 투표를 바로 정함
+  if (m.t === 'decide') { const v = stg && stg.vote ? stg.vote : trip && trip.vote; if (v) { v.forced = m.down ? 1 : 0; v.until = 0; } return; } // (8단계 시험용) 투표를 바로 정함 (스테이지: down 1 다음 · 0 한 번 더)
+  if (m.t === 'stage') { if (typeof m.id === 'string') setStage(m.id); return; } // 스테이지 고르기 (열린 것만)
+  if (m.t === 'stageOpen') { stageOpen = !!m.on; pushStages(); return; } // (시험용) 잠긴 스테이지도 고를 수 있게
 }
 function onPhone(ws, m) {
   if (m.t === 'auth' && HUB_URL) return hubWho(m.hub, (id) => { ws.acct = id || null; if (ws.player) ws.player.acct = ws.acct; send(ws, { t: 'acct', ok: !!id, id: id || null }); sendRec(ws); pushAll(); });
@@ -713,7 +811,11 @@ function onPhone(ws, m) {
     S.respawn(world, sp); return;
   }
   if (m.t === 'again') { if (shown && performance.now() - shownAt >= AGAIN_PHONE_MS) again(); return; } // 결과 화면에서 '다시 하기'
-  if (m.t === 'vote') { if (trip && trip.vote && Trip.cast(trip, p.id, !!m.down)) voteSent(m.down, p.id); return; } // (8단계) 층 사이 투표: down 1 더 내려간다 · 0 올라간다
+  if (m.t === 'vote') { // (8단계) 층 사이 투표: down 1 더 내려간다 · 0 올라간다. (스테이지) down 1 다음 스테이지 · 0 한 번 더
+    if (stg && stg.vote) { if (Stages.cast(stg.vote, p.id, !!m.down)) voteSent(m.down, p.id); return; }
+    if (trip && trip.vote && Trip.cast(trip, p.id, !!m.down)) voteSent(m.down, p.id);
+    return;
+  }
   if (m.t === 'leave') { console.log(`  - ${p.name}`); dropPlayer(p); }
 }
 function attach(ws, p) {
@@ -750,6 +852,7 @@ const server = http.createServer((req, res) => {
     return sendFile(res, path.join(PUBLIC_DIR, 'edit.html'));
   }
   if (p === '/api/pieces') return apiPieces(req, res);
+  if (p === '/api/stages') return apiStages(req, res);
   if (p === '/favicon.ico') { res.writeHead(204); return res.end(); }
   if (p === '/sim.js') return sendFile(res, path.join(__dirname, 'sim.js')); // 큰 화면도 같은 규칙 파일로 지형을 읽음
   if (p === '/rope.js') return sendFile(res, path.join(__dirname, 'rope.js')); // (sim.js가 씀)
@@ -801,6 +904,42 @@ function apiPieces(req, res) {
   });
 }
 
+// 편집 화면의 스테이지 지도 통째로 고치기: GET 구역 파일 그대로, POST { id, cave } 저장 (길 찾기를 통과해야).
+//   저장하면 스테이지를 다시 읽고 (지금 하는 판은 그대로, 다음 판부터 새 지도), 봇 2 · 3 · 4명이 끝까지 가 보는지 따로 돌려 봄 (게임이 안 멈추게 worker)
+function stageBots(id, cb) {
+  const code = `const { parentPort, workerData } = require('worker_threads');
+const St = require(workerData.dir + '/stages.js'), { botRun } = require(workerData.dir + '/tools/botrun.js');
+const st = St.load().byId.get(workerData.id), out = [];
+if (st && st.cave) for (const n of [2, 3, 4]) { const r = botRun(st.cave, st.cave.route, n, n, { routes: st.cave.routes, oil: st.oil }); out.push({ n, ok: r.ok, why: r.why || '', t: Math.round(r.t * 10) / 10, minO2: Math.round(r.minO2) }); }
+parentPort.postMessage(out);`;
+  let done = false; const fin = (v) => { if (!done) { done = true; cb(v); } };
+  try {
+    const w = new Worker(code, { eval: true, workerData: { dir: __dirname, id } });
+    w.once('message', fin); w.once('error', () => fin(null)); w.once('exit', () => fin(null));
+  } catch { fin(null); }
+}
+function apiStages(req, res) {
+  const out = (code, o) => { res.writeHead(code, { 'Content-Type': TYPES['.json'], 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
+  if (!isLocal(req.socket.remoteAddress)) return out(403, { ok: false, why: '이 컴퓨터에서만 돼요' });
+  if (req.method === 'GET') return out(200, { ok: true, zones: Stages.rawZones(), max: Stages.EDIT_MAX, now: stg ? stg.st.id : '' });
+  if (req.method !== 'POST') return out(405, { ok: false });
+  let body = '', big = false;
+  req.on('data', (c) => { body += c; if (body.length > 1024 * 1024) { big = true; req.destroy(); } });
+  req.on('end', () => {
+    if (big) return;
+    let j; try { j = JSON.parse(body); } catch { return out(400, { ok: false, why: '읽을 수 없는 내용' }); }
+    const id = j && typeof j.id === 'string' ? j.id : '';
+    let r; try { r = Stages.saveEdit(id, j.cave); } catch (e) { r = { ok: false, why: '저장 못 함: ' + e.message }; }
+    if (!r.ok) return out(400, r);
+    STG = Stages.load({ log: console.log });
+    if (stg && stg.st.id === id) { stg.st = STG.byId.get(id); stg.edit = true; }
+    console.log(`  편집 화면: 스테이지 ${id} 지도를 고쳐 저장 (다음 판부터)`);
+    pushStages();
+    if (j.bots === false) return out(200, { ok: true, bots: null });
+    stageBots(id, (bots) => out(200, { ok: true, bots }));
+  });
+}
+
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
 wss.on('error', () => {});
 wss.on('connection', (ws, req) => {
@@ -846,7 +985,7 @@ server.on('error', (err) => {
 server.on('listening', () => {
   const hostUrl = `http://localhost:${port}/host`;
   console.log('');
-  console.log(`  동굴 탐험대 서버가 켜졌어요 (8단계: 원정 1 → 2 → 3층 · 투표 · 붕괴 · 완급) · 지금 동굴: ${caveName()}`);
+  console.log(`  동굴 탐험대 서버가 켜졌어요 (스테이지: ${STG.zones.map((z) => `${z.n}구역 ${z.name} ${z.stages.filter((q) => q.cave).length}개`).join(' · ')} · 깬 스테이지 ${STG.all.filter((q) => PROG.done(q.id)).length}개) · 지금 동굴: ${caveName()}`);
   console.log('');
   console.log(`  메인 화면 (이 컴퓨터) : ${hostUrl}`);
   console.log(`  폰 접속 주소          : ${joinUrl()}`);

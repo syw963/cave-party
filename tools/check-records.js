@@ -54,7 +54,7 @@ function unit() {
     r = R(); m = team([{ acct: 'idle', moved: false }, { bot: 1 }], r);
     const x = B.recordRun(info(r, m));
     ok(x.why === 'nologin' && !x.kept && B.view('idle').sum.runs === 0, '로그인했어도 한 번도 안 움직였으면 안 셈');
-    ok(B.view(null) === null && B.view('새사람').sum.runs === 0 && B.view('새사람').titles.length === Records.TITLES.length && Records.TITLES.length === 31, `로그인 안 했으면 null, 기록 없는 계정은 0과 칭호 ${Records.TITLES.length}개(모두 잠김)`);
+    ok(B.view(null) === null && B.view('새사람').sum.runs === 0 && B.view('새사람').titles.length === Records.TITLES.length && Records.TITLES.length === 33, `로그인 안 했으면 null, 기록 없는 계정은 0과 칭호 ${Records.TITLES.length}개(모두 잠김)`);
   }
   { // 첫 판: 칭호 · 개인 최고 · 명예의 전당
     const B = Records.create(tmp('first'), quiet);
@@ -135,6 +135,24 @@ function unit() {
     const D = Records.create(path.dirname(B.file), quiet);
     ok(D.hall()[0].trip === 1 && D.hall()[0].floors === 3 && D.hall()[0].end === 'clear', '다시 열어도 원정 칸(통과한 층 수 · 끝난 까닭)이 그대로');
   }
+  { // (스테이지) 스테이지마다 명예의 전당 (빠른 순) · 내 기록 · 구역 칭호. 스테이지 판은 전체 명예의 전당 · 개인 최고에 안 들어감
+    const B = Records.create(tmp('stage'), quiet), Z = require(path.join(ROOT, 'stages', 'defs.js')).ZONES[0];
+    let r = R({ score: 150, starN: 3 }), m = team([{ acct: 's1' }, { bot: 1 }], r);
+    const a = B.recordRun(info(r, m, { time: 60, stage: { id: '1-1', n: 1, zone: 1 } }));
+    ok(a.kept && a.team && a.team.rank === 1 && a.team.stage === '1-1' && B.hall(5).length === 0 && B.stageHall('1-1').length === 1, '스테이지 판은 그 스테이지의 명예의 전당에만 (전체 명예의 전당 · 개인 최고 점수는 그대로)', a.team && `${a.team.rank}위`);
+    r = R({ score: 999, starN: 1 }); m = team([{ acct: 's1' }], r);
+    const b = B.recordRun(info(r, m, { time: 75, stage: { id: '1-1', n: 1, zone: 1 } }));
+    ok(b.team && b.team.rank === 2 && b.team.prev === 60, '스테이지 명예의 전당은 점수가 아니라 가장 빠른 순', b.team && `75초는 ${b.team.rank}위`);
+    const v = B.view('s1');
+    ok(v.stg['1-1'] && v.stg['1-1'].t === 60 && v.stg['1-1'].stars === 3 && v.stg['1-1'].n === 2 && v.stg['1-1'].score === 999 && !v.sum.best, '내 스테이지 기록: 가장 빠른 시간 · 가장 많은 별 · 가장 높은 점수 · 깬 횟수', JSON.stringify(v.stg['1-1']));
+    r = R({ ok: false, score: 10 }); m = team([{ acct: 's1' }], r);
+    ok(!B.recordRun(info(r, m, { time: 0, stage: { id: '1-2', n: 2, zone: 1 } })).team && !B.stageHall('1-2').length, '실패한 스테이지 판은 명예의 전당에 안 들어감');
+    for (const d of Z.stages) { r = R({ score: 100, starN: 3 }); m = team([{ acct: 's2' }], r); B.recordRun(info(r, m, { time: 50, stage: { id: d.id, n: d.n, zone: 1 } })); }
+    const v2 = B.view('s2'), t1 = titleOf(v2, 'zone1'), t2 = titleOf(v2, 'zone1star');
+    ok(t1 && t1.got && t2 && t2.got, `1구역 ${Z.stages.length}개를 별 셋으로 다 깨면 "${t1 && t1.name}" · "${t2 && t2.name}"`);
+    const v3 = B.view('s1');
+    ok(!titleOf(v3, 'zone1').got && titleOf(v3, 'zone1').cur === 1 && titleOf(v3, 'zone1').goal === Z.stages.length, `한 개만 깨면 1구역 정복은 1/${Z.stages.length}`, `${titleOf(v3, 'zone1').cur}/${titleOf(v3, 'zone1').goal}`);
+  }
   { // 다시 켜도 그대로 · 깨진 파일 · 이상한 이름 · 한도
     const dir = tmp('disk'), B = Records.create(dir, quiet);
     const r = R(); B.recordRun(info(r, team([{ acct: 'p', revives: 4 }, { acct: '__proto__' }, { acct: 'constructor' }], r)));
@@ -195,7 +213,7 @@ async function e2e() {
   const S = require(path.join(ROOT, 'sim.js'));
   const hubPort = await freePort(), port = await freePort(), dir = tmp('e2e');
   const hub = spawn(process.execPath, [path.join(__dirname, 'fakehub.js')], { env: Object.assign({}, process.env, { PORT: String(hubPort) }), stdio: 'ignore' });
-  const env = { PORT: String(port), NO_OPEN: '1', BOTS: '3', HUB_URL: `http://127.0.0.1:${hubPort}`, HUB_PORT: String(hubPort), DATA_DIR: dir, REC_TEST_BOTS: 'botA,botB' };
+  const env = { PORT: String(port), NO_OPEN: '1', BOTS: '3', CAVE: 'random', HUB_URL: `http://127.0.0.1:${hubPort}`, HUB_PORT: String(hubPort), DATA_DIR: dir, REC_TEST_BOTS: 'botA,botB' };
   let srv = startServer(env), host, phone, phone2;
   try {
     await srv.ready;

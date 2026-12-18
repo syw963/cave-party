@@ -6,10 +6,14 @@
 // - 명예의 전당: 기록에 남은 판의 점수 순위 상위 HALL_N판.
 // - (8단계 원정) 무작위 동굴은 1 → 2 → 3층을 이어 가는 원정이라: 층마다 recordRun(info.trip = 1)으로 층 기록(통과 · 층별 가장 빠름 · 칭호)을 쌓고,
 //   원정이 끝나면 recordTrip으로 명예의 전당 · 개인 최고 점수(원정 점수)를 남겨요. 한 층짜리 동굴(손으로 그린 1층 등)은 recordRun 하나로 다.
+// - (스테이지) 스테이지 판은 recordRun(info.stage = { id, n, zone })으로: 스테이지마다 개인 기록(가장 빠른 시간 · 별 · 점수, a.stg)과
+//   스테이지별 명예의 전당(가장 빠른 통과 STAGE_HALL_N판)에 남아요. 스테이지 판은 점수로 겨루는 명예의 전당 · 개인 최고 점수 · 가장 빠른 1층 · 번개 탐험대에는
+//   안 셈 (스테이지마다 크기가 달라서). 기름 아끼미는 6번째 스테이지부터 (앞쪽은 작아서 저절로 남음).
 // 칭호를 고치거나 더하려면 아래 TITLES에 한 줄 (모든 칭호는 '계정 기록에서 센 수 ≥ 목표'로 정해짐).
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { ZONES } = require('./stages/defs.js');
 
 const LIGHTNING_S = 75;  // 번개 탐험대: 1층을 이 초 안에 통과 (첫 움직임 ~ 승강기 출발). 봇은 보석을 다 캐면 90~98초, 보석을 안 캐고 달리면 혼자 65초쯤
 const FRUGAL_S = 90;     // 기름 아끼미: 기름을 이 초 이상 남기고 통과
@@ -18,6 +22,13 @@ const HALL_N = 10;       // 명예의 전당에 남기는 판 수
 const MATES_MAX = 200;   // 같이 한 계정을 기억하는 수 한도
 const TOP_N = 5;         // 명예의 전당 판의 계정 순위 줄 수
 const LEGEND_MIN = 5;    // 동굴의 전설: 명예의 전당에 이만큼(이 판 포함) 쌓였을 때의 1위부터
+const STAGE_HALL_N = 5;  // 스테이지마다 명예의 전당에 남기는 판 수 (가장 빠른 통과)
+const FRUGAL_STAGE = 6;  // 스테이지 판은 이 번째 스테이지부터 기름 아끼미를 셈
+// 구역마다 스테이지 id (구역 정복 · 별 칭호)
+const ZONE_IDS = ZONES.map((z) => ({ n: z.n, name: z.name, ids: z.stages.map((d) => d.id) }));
+const zoneClears = (a, zn) => { const z = ZONE_IDS.find((q) => q.n === zn); return z ? z.ids.filter((id) => a.stg[id] && a.stg[id].n > 0).length : 0; };
+const zoneStars = (a, zn) => { const z = ZONE_IDS.find((q) => q.n === zn); return z ? z.ids.reduce((x, id) => x + (a.stg[id] ? a.stg[id].stars : 0), 0) : 0; };
+const Z1 = ZONE_IDS[0];
 
 const GROUPS = [['explore', '탐험'], ['star', '별'], ['gem', '보석'], ['rescue', '구조'], ['survive', '생존'], ['fun', '웃음'], ['team', '함께']];
 // [id, 이름, 얻는 법, 등급(1 동 · 2 은 · 3 금 · 4 전설), 묶음, 목표, 센 수(계정 기록 a → 수)]
@@ -28,6 +39,8 @@ const TITLES = [
   ['clear2', '버섯 호수 통과', '2층을 처음 통과함', 2, 'explore', 1, (a) => a.cl['2'] || 0],
   ['clear3', '용암굴 통과', '3층을 처음 통과함', 3, 'explore', 1, (a) => a.cl['3'] || 0],
   ['abyss', '심연의 단골', '세 층 원정을 10번 완주함', 3, 'explore', 10, ft('trip')],
+  ['zone1', `${Z1.name} 정복`, `${Z1.n}구역 스테이지 ${Z1.ids.length}개를 모두 깸`, 3, 'explore', Z1.ids.length, (a) => zoneClears(a, Z1.n)],
+  ['zone1star', `${Z1.name}의 별`, `${Z1.n}구역 스테이지마다 별 셋 (별 ${Z1.ids.length * 3}개)`, 4, 'star', Z1.ids.length * 3, (a) => zoneStars(a, Z1.n)],
   ['regular', '동굴 단골', '30판 탐험함', 2, 'explore', 30, (a) => a.runs],
   ['veteran', '베테랑 탐험가', '100번 통과함', 3, 'explore', 100, (a) => a.clears],
   ['star3', '별 셋', '한 판에 별 셋', 2, 'star', 1, (a) => a.star3],
@@ -65,7 +78,7 @@ const r1 = (v) => Math.round(v * 10) / 10;
 // 계정 기록 한 칸 (옛 파일에 빠진 칸이 있어도 채워 줌)
 function blank() {
   return { runs: 0, clears: 0, fails: 0, deaths: 0, stars: 0, star3: 0, mined: 0, big: 0, revives: 0, falls: 0, stuns: 0, airs: 0, jars: 0,
-    kings: { rescue: 0, miner: 0, faller: 0 }, best: null, fast: {}, cl: {}, feats: {}, mates: [], titles: {}, wear: '', first: 0, last: 0 };
+    kings: { rescue: 0, miner: 0, faller: 0 }, best: null, fast: {}, cl: {}, feats: {}, stg: {}, mates: [], titles: {}, wear: '', first: 0, last: 0 };
 }
 function fix(a) {
   const b = blank();
@@ -80,6 +93,7 @@ function fix(a) {
         if (j === '__proto__' || j === 'constructor' || j === 'prototype') continue;
         const v = a[k][j];
         if (k === 'fast') { if (v && typeof v === 'object' && num(v.t) > 0) b.fast[j] = { t: num(v.t), n: num(v.n), at: num(v.at), score: num(v.score) }; }
+        else if (k === 'stg') { if (v && typeof v === 'object' && /^\d+-\d+$/.test(j)) b.stg[j] = { t: num(v.t), stars: Math.max(0, Math.min(3, num(v.stars))), score: num(v.score), n: num(v.n) }; }
         else if (typeof v === 'number' && isFinite(v)) b[k][j] = v;
       }
     }
@@ -96,7 +110,7 @@ const cleanHall = (h) => h && typeof h === 'object' && isFinite(h.score) && Arra
 function create(dataDir, opts) {
   opts = opts || {};
   const file = path.join(dataDir, 'records.json'), log = opts.log || ((s) => console.log(s));
-  let data = { v: 1, acc: Object.create(null), hall: [] };
+  let data = { v: 1, acc: Object.create(null), hall: [], sh: Object.create(null) }; // sh: 스테이지별 명예의 전당 { '1-3': [판…] }
   try {
     const txt = fs.readFileSync(file, 'utf8');
     try {
@@ -104,6 +118,7 @@ function create(dataDir, opts) {
       if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('모양이 이상함');
       if (v.acc && typeof v.acc === 'object') for (const k of Object.keys(v.acc)) if (okAcct(k)) data.acc[k] = fix(v.acc[k]);
       if (Array.isArray(v.hall)) data.hall = v.hall.map(cleanHall).filter(Boolean).slice(0, HALL_N);
+      if (v.sh && typeof v.sh === 'object') for (const k of Object.keys(v.sh)) if (/^\d+-\d+$/.test(k) && Array.isArray(v.sh[k])) data.sh[k] = v.sh[k].map(cleanHall).filter((h) => h && h.time > 0).slice(0, STAGE_HALL_N);
     } catch (e) { // 깨진 파일: 덮어쓰지 않고 옆에 옮겨 둠
       const aside = file + '.broken-' + Date.now();
       try { fs.renameSync(file, aside); log(`  ! 기록 파일이 깨져 있어서 옮겨 두고 새로 시작해요: ${aside} (${e.message})`); } catch (e2) { log('  ! 기록 파일을 옮기지 못했어요: ' + e2.message); }
@@ -115,7 +130,7 @@ function create(dataDir, opts) {
     clearTimeout(timer); timer = null;
     if (!dirty) return;
     dirty = false;
-    const out = { v: 1, acc: data.acc, hall: data.hall };
+    const out = { v: 1, acc: data.acc, hall: data.hall, sh: data.sh };
     try { fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify(out, null, 1)); fs.renameSync(file + '.tmp', file); }
     catch (e) { log('  ! 기록 저장 실패: ' + e.message); }
   }
@@ -173,15 +188,27 @@ function create(dataDir, opts) {
     return [rank, prev, rank === 1 && before >= LEGEND_MIN - 1]; // (전설은 명예의 전당에 LEGEND_MIN판 넘게 쌓인 뒤의 1위만. 첫 판이 저절로 1위가 되지 않게)
   }
   const whoOf = (ms) => ms.map((m) => [String(m.name || ''), okAcct(m.acct) && !m.bot ? m.acct : null, m.bot ? 1 : 0]);
+  // (스테이지) 스테이지별 명예의 전당: 가장 빠른 통과 순 (같으면 별 · 점수 · 먼저). → [순위(밖이면 0), 전 1위 시간]
+  const stageOrder = (x, y) => x.time - y.time || y.stars - x.stars || y.score - x.score || x.at - y.at;
+  function toStageHall(id, entry) {
+    const list = data.sh[id] || (data.sh[id] = []), prev = list.length ? list[0].time : 0;
+    list.push(entry); list.sort(stageOrder);
+    const i = list.indexOf(entry);
+    data.sh[id] = list.slice(0, STAGE_HALL_N);
+    return [i >= 0 && i < STAGE_HALL_N ? i + 1 : 0, prev];
+  }
   function recordRun(info) {
     const r = info.r, at = info.at || Date.now(), floor = String(r.floor || 1), time = r.ok && info.time > 0 ? r1(info.time) : 0;
+    const stg = info.stage && typeof info.stage.id === 'string' && /^\d+-\d+$/.test(info.stage.id) ? info.stage : null; // (스테이지 판)
     const out = { kept: 0, why: '', time, team: null, p: {} };
     const { ms, humans, cred, why } = gate(info);
     out.why = why;
     if (out.why) return out;
     // 명예의 전당 (점수가 있는 판만). 원정의 한 층이면 여기서 안 넣음 (원정이 끝날 때 recordTrip)
     let teamRank = 0, legend = false;
-    if (r.score > 0 && !info.trip) {
+    if (stg) { // 스테이지: 그 스테이지의 명예의 전당 (통과한 판만, 가장 빠른 순)
+      if (r.ok && time > 0) { const [rank, prev] = toStageHall(stg.id, { score: r.score, stars: r.starN || 0, floor: Number(floor), n: ms.length, bots: ms.length - humans.length, time, at, who: whoOf(ms) }); if (rank) out.team = { rank, of: data.sh[stg.id].length, prev, stage: stg.id }; }
+    } else if (r.score > 0 && !info.trip) {
       const [rank, prev, leg] = toHall({ score: r.score, stars: r.starN || 0, floor: Number(floor), n: ms.length, bots: ms.length - humans.length, time, at, who: whoOf(ms) });
       teamRank = rank; legend = leg; if (rank) out.team = { rank, of: data.hall.length, prev };
     }
@@ -204,8 +231,8 @@ function create(dataDir, opts) {
       if (allGems && r.starN === 3 && r.stuns === 0) feat('perfect');
       if (r.ok && !r.deaths) feat('safe');
       if (r.ok && !dead && !pp.stuns) feat('clean');
-      if (r.ok && r.oil >= FRUGAL_S) feat('frugal');
-      if (r.ok && floor === '1' && time > 0 && time <= LIGHTNING_S) feat('lightning');
+      if (r.ok && r.oil >= FRUGAL_S && (!stg || stg.n >= FRUGAL_STAGE)) feat('frugal');
+      if (r.ok && floor === '1' && !stg && time > 0 && time <= LIGHTNING_S) feat('lightning');
       if (r.ok && !dead && pp.stuns > 3) feat('tumbler');
       if (r.ok && humans.length === 4) feat('full');
       if (r.ok && ms.length === 1) feat('solo');
@@ -213,8 +240,18 @@ function create(dataDir, opts) {
       for (const o of accts) if (o !== m.acct && !a.mates.includes(o) && a.mates.length < MATES_MAX) a.mates.push(o);
       // 개인 최고
       const pr = { acct: m.acct, got: [], best: 0, prevBest: a.best ? a.best.score : null, fast: 0, prevFast: a.fast[floor] ? a.fast[floor].t : null, shown: null };
-      if (r.score > 0 && !info.trip && (!a.best || r.score > a.best.score)) { a.best = { score: r.score, stars: r.starN || 0, n: ms.length, at }; pr.best = 1; }
-      if (time > 0 && (!a.fast[floor] || time < a.fast[floor].t)) { a.fast[floor] = { t: time, n: ms.length, at, score: r.score }; pr.fast = 1; }
+      if (stg) { // 스테이지: 그 스테이지의 내 기록 (가장 빠른 시간 · 별 · 점수)
+        const g = a.stg[stg.id];
+        pr.prevFast = g && g.t ? g.t : null; pr.stage = stg.id;
+        if (r.ok) {
+          const q = a.stg[stg.id] || (a.stg[stg.id] = { t: 0, stars: 0, score: 0, n: 0 });
+          q.n++; q.stars = Math.max(q.stars, r.starN || 0); q.score = Math.max(q.score, r.score);
+          if (time > 0 && (!q.t || time < q.t)) { q.t = time; pr.fast = 1; }
+        }
+      } else {
+        if (r.score > 0 && !info.trip && (!a.best || r.score > a.best.score)) { a.best = { score: r.score, stars: r.starN || 0, n: ms.length, at }; pr.best = 1; }
+        if (time > 0 && (!a.fast[floor] || time < a.fast[floor].t)) { a.fast[floor] = { t: time, n: ms.length, at, score: r.score }; pr.fast = 1; }
+      }
       if (!a.first) a.first = at; a.last = at;
       pr.got = unlock(a, at);
       pr.shown = shownOf(a);
@@ -269,7 +306,9 @@ function create(dataDir, opts) {
       sum: { runs: a.runs, clears: a.clears, fails: a.fails, deaths: a.deaths, stars: a.stars, star3: a.star3, mined: r1(a.mined), big: a.big,
         revives: a.revives, falls: a.falls, stuns: a.stuns, airs: a.airs, jars: a.jars, kings: Object.assign({}, a.kings),
         best: a.best ? Object.assign({}, a.best) : null, fast: a.fast['1'] ? Object.assign({ score: 0 }, a.fast['1']) : null,
-        mates: a.mates.length, first: a.first, last: a.last },
+        mates: a.mates.length, first: a.first, last: a.last,
+        zones: ZONE_IDS.map((z) => ({ n: z.n, name: z.name, of: z.ids.length, cleared: zoneClears(a, z.n), stars: zoneStars(a, z.n) })) },
+      stg: Object.fromEntries(Object.entries(a.stg).map(([k, v]) => [k, Object.assign({}, v)])),
       titles: TITLES.map((t) => ({ id: t.id, name: t.name, desc: t.desc, rank: t.rank, group: t.group, got: a.titles[t.id] || 0, cur: Math.min(t.goal, Math.floor(t.cnt(a))), goal: t.goal })),
       groups: GROUPS.map((g) => g.slice()),
       wear: a.wear && a.titles[a.wear] ? a.wear : '',
@@ -287,9 +326,12 @@ function create(dataDir, opts) {
   // 명예의 전당 판: 상위 판 + 계정 순위 (통과 · 일으킴 · 캔 보석 · 얻은 칭호 수, 0은 빼고 5명까지)
   function hallFull() {
     const ks = Object.keys(data.acc), top = (f) => ks.map((k) => [k, f(data.acc[k])]).filter((x) => x[1] > 0).sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).slice(0, TOP_N);
-    return { runs: hall(HALL_N), top: { clears: top((a) => a.clears), revives: top((a) => a.revives), mined: top((a) => r1(a.mined)), titles: top((a) => Object.keys(a.titles).filter((k) => BY_ID[k]).length) } };
+    return { runs: hall(HALL_N), stages: stageHalls(), top: { clears: top((a) => a.clears), revives: top((a) => a.revives), mined: top((a) => r1(a.mined)), titles: top((a) => Object.keys(a.titles).filter((k) => BY_ID[k]).length) } };
   }
-  return { recordRun, recordTrip, view, wear, shown: (acct) => shownOf(get(acct)), hall, hallFull, flush, file, _data: () => data };
+  // (스테이지) 스테이지별 명예의 전당: { '1-3': [판…] } (n판까지)
+  const stageHall = (id, n) => (data.sh[id] || []).slice(0, n || STAGE_HALL_N).map((h) => Object.assign({}, h, { who: h.who.map((w) => w.slice()) }));
+  function stageHalls(n) { const o = {}; for (const k of Object.keys(data.sh)) if (data.sh[k].length) o[k] = stageHall(k, n); return o; }
+  return { recordRun, recordTrip, view, wear, shown: (acct) => shownOf(get(acct)), hall, hallFull, stageHall, stageHalls, flush, file, _data: () => data };
 }
 
-module.exports = { create, TITLES, GROUPS, LIGHTNING_S, FRUGAL_S, HALL_N, MAX_ACC, okAcct };
+module.exports = { create, TITLES, GROUPS, LIGHTNING_S, FRUGAL_S, FRUGAL_STAGE, HALL_N, STAGE_HALL_N, MAX_ACC, okAcct };

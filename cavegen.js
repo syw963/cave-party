@@ -29,11 +29,20 @@
   else root.CaveGen = factory(root.CaveSim, root.CavePlan);
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (S, Plan) {
   'use strict';
-  const GW = 4, GH = 5, CW = 10, CH = 10, W = GW * CW, H = GH * CH;
-  const N = { gems: 7, jars: 3, rockKeep: 0.6, tries: 60, hatch: 2, gasHatchP: 0.5, deepNookP: 0.5, sealP: 0.6, hiddenSealP: 0.45, hiddenHatchP: 0.25, gullyP: 0.6 };
+  const CW = 10, CH = 10;
+  let GW = 4, GH = 5, W = GW * CW, H = GH * CH; // (스테이지) 격자 크기는 동굴마다 바뀔 수 있음 (generate가 prof.gw · gh로 잠깐 바꿈)
+  const setDims = (gw, gh) => { GW = gw; GH = gh; W = GW * CW; H = GH * CH; };
+  const N = { gems: 7, jars: 3, rockKeep: 0.6, tries: 60, hatch: 2, gasHatchP: 0.5, deepNookP: 0.5, sealP: 0.6, hiddenSealP: 0.45, hiddenHatchP: 0.25, gullyP: 0.6, hiddenGems: 1 };
   // 산소: 사람은 봇 길 시간의 human배로 셈. 산소가 low초 남기 전에 산소 구역, 독가스에는 가득(O2_MAX)의 full 이상 채우고 들어감.
   // 2026-12-18 정우 "난이도 살짝 올리기": 2배 · 30초 → 1.6배 · 20초 (동굴마다 산소 구역 평균 5.2곳 → 4.1곳, 산소 90초 → 75초와 함께)
   const AIR = { human: 1.6, low: 20, full: 0.88 };
+  // 지금 만드는 동굴의 수 (보통은 N · AIR 그대로. 스테이지는 prof로 바꿈 → generate가 잠깐 NC · AC를 바꿔 끼움)
+  let NC = N, AC = AIR;
+  // (스테이지) 난이도 조절 prof: 스테이지 정의(stages/defs.js)가 넘김. 없으면 무작위 동굴 그대로 (같은 번호 → 같은 동굴)
+  //   gw · gh 격자 (칸 수, 기본 4 × 5) · shafts 깊은 굴 수 · gaps 틈 건너기 수 · keys 열쇠 수정 ['pit' 구덩이, 'gas' 독가스 방]
+  //   vault 보물방(둘이 누르는 문) 수 · nooks [최소, 최대] 막다른 굴 · thin 숨 가쁜 줄 · gems 보석 · jars 기름 항아리 · rockKeep 낙석 자리 남기는 몫
+  //   tools 도구 지형 (false면 없음, 아니면 N의 hatch · gasHatchP · sealP · hiddenSealP · hiddenHatchP · deepNookP · gullyP · hiddenGems를 바꿈)
+  //   air { human, low } 산소 구역을 셀 때 사람 걸음 배수 · 이만큼 남기 전에 · minPath 길 칸 수 최소
   const DIRS = { L: [-1, 0], R: [1, 0], T: [0, -1], B: [0, 1] };
   const OPP = { L: 'R', R: 'L', T: 'B', B: 'T' };
 
@@ -121,8 +130,8 @@
     const special = new Set([0, last]); // 길 번호 (다른 특별한 곳과 겹치지 않게)
     const oneWay = new Set(); // 되돌아올 수 없는 이음 (k → k+1)
     // 밧줄 방: 깊은 굴 (k → k+1이 아래로)
-    const shafts = [];
-    const nShaft = r() < 0.45 ? 2 : 1;
+    const shafts = [], pf = opts && opts.prof;
+    const nShaft = pf ? pf.shafts | 0 : r() < 0.45 ? 2 : 1;
     for (const k of shuffle(r, path.map((p, k) => k))) {
       if (shafts.length >= nShaft) break;
       const a = path[k], b = path[k + 1];
@@ -132,7 +141,7 @@
     }
     // 틈 건너기 (k → k+1이 옆으로)
     const gaps = [];
-    if (r() < 0.7) for (const k of shuffle(r, path.map((p, k) => k))) {
+    if (pf ? (pf.gaps | 0) > 0 : r() < 0.7) for (const k of shuffle(r, path.map((p, k) => k))) {
       const a = path[k], b = path[k + 1];
       if (!b || b.r !== a.r || special.has(k) || special.has(k + 1)) continue;
       if (a.in === OPP[a.out] || a.in === 'T') { gaps.push(k); special.add(k); special.add(k + 1); oneWay.add(k); break; }
@@ -145,8 +154,8 @@
     const usedGate = new Set();
     const chooseGate = (from) => { const ks = []; for (let k = from; k < last; k++) if (gateOk(k) && !usedGate.has(k) && seg[k] === seg[from]) ks.push(k); return ks.length ? ks[ri(r, ks.length)] : -1; };
     // 열쇠 1: 길 위의 구덩이 (옆으로 지나가는 칸)
-    const keys = [];
-    for (const k of shuffle(r, path.map((p, k) => k))) {
+    const keys = [], wantKey = (kind) => !pf || (pf.keys || []).includes(kind);
+    if (wantKey('pit')) for (const k of shuffle(r, path.map((p, k) => k))) {
       const a = path[k];
       if (special.has(k) || !a.in || !a.out || a.in === 'T' || a.out === 'B' || a.in !== OPP[a.out]) continue;
       const g = chooseGate(k); if (g < 0) continue;
@@ -155,7 +164,7 @@
     }
     // 열쇠 2: 독가스 방 (길 옆 · 아래 칸)
     const sideSpots = (k) => { const a = path[k], out = []; for (const d of ['L', 'R', 'B', 'T']) { const [dx, dy] = DIRS[d]; if (free(a.c + dx, a.r + dy)) out.push(d); } return out; };
-    for (const k of shuffle(r, path.map((p, k) => k))) {
+    if (wantKey('gas')) for (const k of shuffle(r, path.map((p, k) => k))) {
       if (special.has(k)) continue;
       const a = path[k];
       const ds = sideSpots(k).filter((d) => d !== 'T' && d !== a.in && d !== a.out);
@@ -195,7 +204,8 @@
     // (7단계) 길 k1 → k2를 건너뛰는 지름길을 내도 되는지: 같은 구간 (밧줄 방을 안 건너뜀), 사이에 잠긴 쇠창살 · 열쇠 곁길이 없음
     const bypassOk = (k1, k2) => seg[k1] === seg[k2] && !gates.some((q) => q.k >= k1 && q.k < k2) && !keys.some((q) => q.k >= k1 && q.k <= k2);
     // 옆방: 보물방 하나, 막다른 굴 몇 개
-    const sides = [['vault', 1], ['nook', 2 + ri(r, 2)]];
+    const sides = pf ? [['vault', pf.vault | 0], ['nook', (pf.nooks || [2, 3])[0] + ri(r, (pf.nooks || [2, 3])[1] - (pf.nooks || [2, 3])[0] + 1)]] : [['vault', 1], ['nook', 2 + ri(r, 2)]];
+    const sideGot = {};
     for (const [tag, n] of sides) {
       let got = 0;
       for (const k of shuffle(r, path.map((p, k) => k))) {
@@ -207,10 +217,11 @@
         take({ role: tag, tag, cells: [Object.assign(cell(a.c + DIRS[d][0], a.r + DIRS[d][1]), { need: new Set([OPP[d]]) })], attach: { k, d } });
         q.need.add(d); got++;
       }
+      sideGot[tag] = got;
     }
     for (const u of units) if (u.c0 == null) { u.c0 = Math.min(...u.cells.map((q) => q.c)); u.r0 = Math.min(...u.cells.map((q) => q.r)); }
-    const thinRow = 2 + ri(r, 2);
-    return { path, units, owner, pathUnit, shafts, gaps, keys, gates, thinRow, seg, bypassOk };
+    const thinRow = !pf ? 2 + ri(r, 2) : pf.thin ? Math.max(1, Math.min(GH - 2, Math.floor((GH - 1) / 2) + ri(r, 2))) : -1; // (-1: 숨 가쁜 줄 없음)
+    return { path, units, owner, pathUnit, shafts, gaps, keys, gates, thinRow, seg, bypassOk, sideGot };
   }
 
   // ---------- 6. 조각 고르기 ----------
@@ -323,15 +334,15 @@
     }
     // 보석: 보물방 것은 그대로, 나머지는 옆방 쪽을 먼저 (모두 7개)
     for (const [x, y, c] of fixed.gems) g[y][x] = c;
-    let left = N.gems - fixed.gems.length;
+    let left = NC.gems - fixed.gems.length;
     const gemPool = shuffle(r, cand.gem.slice()).sort((a, b) => (b.side ? 1 : 0) - (a.side ? 1 : 0));
     for (const q of gemPool) { if (left <= 0) break; g[q.y][q.x] = '*'; left--; }
-    for (const q of shuffle(r, cand.jar.slice()).slice(0, N.jars)) g[q.y][q.x] = 'J';
+    for (const q of shuffle(r, cand.jar.slice()).slice(0, NC.jars)) g[q.y][q.x] = 'J';
     // 낙석 자리: 밧줄 방 안은 뺌 (묶여 버티는 동안은 피할 수 없어서)
     const inRope = (x, y) => rooms.some((rm) => x + 0.5 >= rm.x0 - 1 && x + 0.5 <= rm.x1 + 1 && y >= rm.y0 - 1 && y <= rm.y1);
-    for (const q of cand.rock) if (!inRope(q.x, q.y) && r() < N.rockKeep) g[q.y][q.x] = '!';
+    for (const q of cand.rock) if (!inRope(q.x, q.y) && r() < NC.rockKeep) g[q.y][q.x] = '!';
     // 숨 가쁜 줄
-    zones.push({ kind: 'thin', name: '숨 가쁜 구역', x0: 1, y0: P.thinRow * CH + 0.3, x1: W - 1, y1: P.thinRow * CH + CH - 0.6 });
+    if (P.thinRow >= 0) zones.push({ kind: 'thin', name: '숨 가쁜 구역', x0: 1, y0: P.thinRow * CH + 0.3, x1: W - 1, y1: P.thinRow * CH + CH - 0.6 });
     // 바깥 테두리는 바위
     for (let x = 0; x < W; x++) { g[0][x] = '#'; g[H - 1][x] = '#'; }
     for (let y = 0; y < H; y++) { g[y][0] = '#'; g[y][W - 1] = '#'; }
@@ -379,18 +390,18 @@
       hc.push({ c: a.c, r: a.r });
     });
     for (const h of shuffle(r, hc)) {
-      if (info.hatch + info.gasHatch >= N.hatch) break;
+      if (info.hatch + info.gasHatch >= NC.hatch) break;
       for (const x of shuffle(r, [1, 2, 3, 4, 5, 6, 7, 8].map((i) => h.c * CW + i))) {
         if (used.has(x) || used.has(x - 1) || used.has(x + 1)) continue;
         const F = floorTop(x, h.r * CH); if (F < 0 || !floorSide(x, F)) continue;
         const s = shaft(x, F, 1, 4, (h.r + 2) * CH); if (!s || s.air < (h.r + 1) * CH) continue;
-        if (!info.gasHatch && r() < N.gasHatchP) { // 산소 주머니: 짙은 독가스 굴 (숨 한 번(DEEP_RATE)으로는 다 못 내려감)
+        if (!info.gasHatch && r() < NC.gasHatchP) { // 산소 주머니: 짙은 독가스 굴 (숨 한 번(DEEP_RATE)으로는 다 못 내려감)
           for (let y = F; y < s.land; y++) g[y][x] = 'H';
           zones.push({ kind: 'deep', name: '짙은 독가스', x0: x - 0.1, x1: x + 1.1, y0: F + 0.6, y1: s.land - 1.5 }); // (사다리 칸만. 위 · 아래 바닥을 지나가는 길은 안 막음)
           signNear(x + (x % CW < 5 ? 2 : -2), F - 2, '짙은 독가스 굴: 산소 주머니로 숨 쉬며 내려가요');
           info.gasHatch++;
         } else {
-          const hid = r() < N.hiddenHatchP;
+          const hid = r() < NC.hiddenHatchP;
           g[F][x] = hid ? 'Q' : 'X'; for (let y = F + 1; y < s.land; y++) g[y][x] = 'H';
           info.hatch++; if (hid) info.hidden++;
         }
@@ -400,8 +411,8 @@
     }
     // 3. 곡괭이: 막힌 막다른 굴 (입구를 금 간 바위로). 숨은 입구면 안의 보석 하나를 큰 보석으로 (큰 등불 + 곡괭이 + 둘이 캠)
     let sealedCell = null, deepCell = null;
-    if (r() < N.sealP) for (const u of shuffle(r, P.units.filter((x) => x.role === 'nook'))) {
-      const d = u.attach.d, q = u.cells[0], ox = q.c * CW, oy = q.r * CH, hid = r() < N.hiddenSealP, ch = hid ? 'Q' : 'X';
+    if (r() < NC.sealP) for (const u of shuffle(r, P.units.filter((x) => x.role === 'nook'))) {
+      const d = u.attach.d, q = u.cells[0], ox = q.c * CW, oy = q.r * CH, hid = r() < NC.hiddenSealP, ch = hid ? 'Q' : 'X';
       let cells = [];
       if (d === 'L' || d === 'R') { const x = d === 'R' ? ox : ox + CW - 1; cells = [6, 7, 8].map((y) => [x, oy + y]); if (g[oy + 9][x] !== '#' || cells.some(([cx, cy]) => g[cy][cx] !== ' ')) continue; }
       else if (d === 'T') { const y = oy + CH - 1; for (let x = ox + 1; x < ox + CW - 1; x++) if (g[y][x] === 'H') cells = [[x, y]]; if (!cells.length) continue; }
@@ -415,7 +426,7 @@
       break;
     }
     // 3-2. 산소 주머니: 짙은 독가스가 찬 막다른 굴 (안의 보석은 산소 주머니로 숨 쉬며 캠)
-    if (r() < N.deepNookP) for (const u of shuffle(r, P.units.filter((x) => x.role === 'nook'))) {
+    if (r() < NC.deepNookP) for (const u of shuffle(r, P.units.filter((x) => x.role === 'nook'))) {
       const q = u.cells[0]; if (sealedCell && sealedCell.c === q.c && sealedCell.r === q.r) continue;
       const ox = q.c * CW, oy = q.r * CH;
       let gems = 0; for (let y = oy; y < oy + CH; y++) for (let x = ox; x < ox + CW; x++) if (g[y][x] === '*') gems++;
@@ -434,14 +445,14 @@
         if (roleOf(cc, cr) === 'vault' || (sealedCell && sealedCell.c === cc && sealedCell.r === cr) || (deepCell && deepCell.c === cc && deepCell.r === cr)) continue;
         gems.push([x, y]);
       }
-      const n = Math.min(gems.length, r() < 0.35 ? 2 : 1);
+      const n = Math.min(gems.length, r() < 0.35 ? 2 * NC.hiddenGems : NC.hiddenGems);
       for (const [x, y] of shuffle(r, gems).slice(0, n)) { g[y][x] = '&'; info.hiddenGems++; }
     }
     // 5. 방패: 낙석 골짜기 (옆으로 지나가는 길 칸 하나. 숨 가쁜 줄 · 출발 · 승강기 칸은 뺌)
     //    (8단계) 용암 틈 Y · 무너지는 바닥 C · 용암 $가 있는 칸도 뺌: 불기둥 · 꺼진 바닥을 피하는 자리에 돌까지 떨어지면 피할 데가 없음
     //    금 간 바위 X · Q가 있는 칸도 뺌: 곡괭이로 쪼는 동안 돌이 자꾸 떨어지면 피하느라 못 부숨 (옆 칸 막다른 굴 입구가 칸 끝에 붙은 것까지 보려고 좌우 한 줄 더)
     const hazCell = (a) => { for (let y = a.r * CH; y < (a.r + 1) * CH; y++) for (let x = Math.max(0, a.c * CW - 1); x <= Math.min(W - 1, (a.c + 1) * CW); x++) if ('YC$XQ'.includes(g[y][x])) return true; return false; };
-    if (r() < N.gullyP) {
+    if (r() < NC.gullyP) {
       const cand = P.path.filter((a, k) => roleOf(a.c, a.r) === 'path' && a.r !== P.thinRow && (a.in === 'L' || a.in === 'R' || a.out === 'L' || a.out === 'R') && !hazCell(a));
       if (cand.length) {
         const a = pick(r, cand), ox = a.c * CW, oy = a.r * CH;
@@ -467,10 +478,10 @@
     let o2 = S.P.O2_MAX, since = 0;
     const cost = (k) => { const h = path[k].how; if (!h) return 0; if (h.kind === 'room') return Plan.COST[h.pit ? 'pit' : 'shaft']; return Plan.COST[h.kind] || 0.3; };
     for (let k = 1; k < path.length; k++) {
-      const n = path[k], rate = zoneRate(n.x, n.y), use = cost(k) * AIR.human * rate;
+      const n = path[k], rate = zoneRate(n.x, n.y), use = cost(k) * AC.human * rate;
       // 독가스에 처음 들어가는 곳: 바로 앞에서 가득 채워야 함
       const gasIn = rate >= S.P.GAS_RATE && zoneRate(path[k - 1].x, path[k - 1].y) < S.P.GAS_RATE;
-      if ((gasIn && o2 < AIR.full * S.P.O2_MAX) || o2 - use < AIR.low) {
+      if ((gasIn && o2 < AC.full * S.P.O2_MAX) || o2 - use < AC.low) {
         let best = -1;
         for (let q = k - 1; q > since; q--) if (okSpot(path[q])) { best = q; break; }
         if (best < 0) for (let q = k - 1; q > since; q--) if (!path[q].cl && rows[path[q].y - 1][path[q].x] === ' ') { best = q; break; }
@@ -479,7 +490,7 @@
           airs.push(a); rows[a.y - 1][a.x] = 'O';
           // 그 자리부터 다시 셈
           o2 = S.P.O2_MAX; since = best;
-          for (let q = best + 1; q < k; q++) { const m = path[q]; if (airs.some((x) => covers(x, m))) o2 = S.P.O2_MAX; else o2 -= cost(q) * AIR.human * zoneRate(m.x, m.y); }
+          for (let q = best + 1; q < k; q++) { const m = path[q]; if (airs.some((x) => covers(x, m))) o2 = S.P.O2_MAX; else o2 -= cost(q) * AC.human * zoneRate(m.x, m.y); }
         }
       }
       if (airs.some((a) => covers(a, n))) { o2 = S.P.O2_MAX; since = k; } else o2 -= use;
@@ -491,49 +502,74 @@
 
   // ---------- 동굴 하나 ----------
   // seed: 동굴 번호. pieces: 방 조각 목록 (없으면 pieces/floor1.js). 반환: { ok, src (동굴 지도), route (봇 길), info }
+  // (스테이지) opts.prof: 난이도 조절 (위 NC · AC 설명). 없으면 무작위 동굴 그대로
   function generate(seed, opts) {
     opts = opts || {};
+    const pf = opts.prof || null;
+    if (!pf) return make(seed, opts, null);
+    const was = [GW, GH, NC, AC];
+    setDims(pf.gw || 4, pf.gh || 5);
+    NC = Object.assign({}, N, pf.tools || {}, { gems: pf.gems != null ? pf.gems : N.gems, jars: pf.jars != null ? pf.jars : N.jars, rockKeep: pf.rockKeep != null ? pf.rockKeep : N.rockKeep });
+    AC = Object.assign({}, AIR, pf.air || {});
+    try { return make(seed, Object.assign({}, opts, { tools: pf.tools === false ? false : opts.tools, minPath: pf.minPath || opts.minPath, minKeys: (pf.keys || []).length }), pf); }
+    finally { setDims(was[0], was[1]); NC = was[2]; AC = was[3]; }
+  }
+  function make(seed, opts, pf) {
     const pieces = opts.pieces || (typeof require === 'function' ? require('./pieces/floor1.js').pieces : (globalThis.CavePieces || {}).pieces);
     const L = library(pieces), r = rng((seed | 0) * 7919 + 17);
     const fails = {};
+    const bump = (k) => { fails[k] = (fails[k] || 0) + 1; };
     for (let t = 0; t < (opts.tries || N.tries); t++) {
       const path = makePath(r);
-      if (path.length < (opts.minPath || 9)) { fails.short = (fails.short || 0) + 1; continue; }
+      if (path.length < (opts.minPath || 9)) { bump('short'); continue; }
       const P = plan(r, path, L, opts);
-      if (!P.keys.length || P.keys.length < (opts.minKeys || 2)) { fails.keys = (fails.keys || 0) + 1; continue; }
+      if (P.keys.length < (opts.minKeys != null ? opts.minKeys : 2) || (!pf && !P.keys.length)) { bump('keys'); continue; }
+      // (스테이지) 정한 밧줄 방 · 옆방 수가 다 들어갔는지 (길 모양 때문에 못 넣었으면 다시)
+      if (pf && (P.shafts.length < (pf.shafts | 0) || P.gaps.length < (pf.gaps | 0) || (P.sideGot.vault || 0) < (pf.vault | 0) || (P.sideGot.nook || 0) < (pf.nooks || [0])[0])) { bump('rooms'); continue; }
       const ch = choose(r, L, P.units);
-      if (typeof ch === 'string') { fails[ch] = (fails[ch] || 0) + 1; continue; }
+      if (typeof ch === 'string') { bump(ch); continue; }
       const A = assemble(r, L, P, ch);
-      if (A.gemShort > 0) { fails.gems = (fails.gems || 0) + 1; continue; } // (보석 자리가 7개보다 적음: 옆방이 너무 적은 동굴)
+      if (A.gemShort > 0) { bump('gems'); continue; } // (보석 자리가 7개보다 적음: 옆방이 너무 적은 동굴)
       let src = toSrc(A, seed, opts.name || '수정 동굴 1층');
       let pl = Plan.plan(src);
-      if (!pl.ok) { fails[pl.why] = (fails[pl.why] || 0) + 1; if (opts.debug) return { ok: false, src, why: pl.why, P }; continue; }
-      if (pl.needRope === false) { fails.rope = (fails.rope || 0) + 1; continue; }
-      if (pl.needKeys.some((x) => !x)) { fails.keyless = (fails.keyless || 0) + 1; continue; }
+      if (!pl.ok) { bump(pl.why); if (opts.debug) return { ok: false, src, why: pl.why, P }; continue; }
+      if (pl.needRope === false) { bump('rope'); continue; }
+      if (pl.needKeys.some((x) => !x)) { bump('keyless'); continue; }
       // (7단계) 도구 지형: 도구 없이 가는 길은 그대로인지, 도구를 다 써도 밧줄 · 열쇠 없이는 못 가는지
       let tools = { hatch: 0, gasHatch: 0, sealed: 0, deepNook: 0, hidden: 0, hiddenGems: 0, big: 0, gully: 0 };
       if (opts.tools !== false) {
         const TT = toolTerrain(r, P, A), srcT = toSrc(Object.assign({}, A, TT), seed, src.name);
         const p0 = Plan.plan(srcT), pT = p0.ok && Plan.plan(srcT, { pick: true, hidden: true, bag: true });
         if (p0.ok && pT.ok && pT.needRope !== false && pT.needKeys.every((x) => x)) { src = srcT; pl = p0; tools = TT.info; }
-        else fails.tools = (fails.tools || 0) + 1;
+        else bump('tools');
       }
       const air = placeAir(src, pl, A.cand);
-      if (!air.ok) { fails.air = (fails.air || 0) + 1; continue; }
+      if (!air.ok) { bump('air'); continue; }
       pl = Plan.plan(src);
-      if (!pl.ok) { fails.air2 = (fails.air2 || 0) + 1; continue; }
-      const info = { tries: t + 1, path: path.map((p) => [p.c, p.r]), pieces: P.units.map((u) => ({ id: u.v.id, flip: u.v.flip, role: u.role, c: u.c0, r: u.r0 })), shafts: P.shafts.length, gaps: P.gaps.length, keys: P.keys.map((k) => k.kind), thinRow: P.thinRow, airs: air.airs.length, cost: pl.cost, tools, fails };
+      if (!pl.ok) { bump('air2'); continue; }
+      const info = { tries: t + 1, path: path.map((p) => [p.c, p.r]), pieces: P.units.map((u) => ({ id: u.v.id, flip: u.v.flip, role: u.role, c: u.c0, r: u.r0 })), shafts: P.shafts.length, gaps: P.gaps.length, keys: P.keys.map((k) => k.kind), thinRow: P.thinRow, airs: air.airs.length, cost: pl.cost, tools, fails,
+        sides: Object.assign({}, P.sideGot), grid: [GW, GH] };
+      const br = botRoutes(src, pl, { pick: tools.hatch || tools.sealed, bag: tools.gasHatch });
       src.route = pl.route;
-      // 도구를 든 봇의 길 (도구로 더 빨리 가는 길이 있을 때만): 곡괭이는 보이는 금 간 바위를 부수고, 산소 주머니는 짙은 독가스 굴뚝으로
-      //   (봇 길에 처음부터 넣으면 같은 번호의 동굴 모양은 그대로고 봇 길만 바뀜)
-      const routes = {};
-      //   (곡괭이는 길이 같아도 막힌 방의 보석을 캐러 들르는 곁길이 생기면 그 길)
-      if (tools.hatch || tools.sealed) { const q = Plan.plan(src, { pick: true }); if (q.ok && (q.cost < pl.cost - 0.5 || q.route.some((op) => op[0] === 'dig'))) { routes.pick = q.route; info.costPick = q.cost; } }
-      if (tools.gasHatch) { const q = Plan.plan(src, { bag: true }); if (q.ok && q.cost < pl.cost - 0.5) { routes.bag = q.route; info.costBag = q.cost; } }
-      if (Object.keys(routes).length) src.routes = routes;
-      return { ok: true, src, route: pl.route, routes, info };
+      if (br.costPick != null) info.costPick = br.costPick;
+      if (br.costBag != null) info.costBag = br.costBag;
+      if (Object.keys(br.routes).length) src.routes = br.routes;
+      return { ok: true, src, route: pl.route, routes: br.routes, info };
     }
     return { ok: false, why: '동굴을 못 만들었어요', fails };
+  }
+  // 봇 길: 도구 없이 가는 길(pl, 없으면 셈) + 도구를 든 봇의 길 (도구로 더 빨리 가는 길이 있을 때만): 곡괭이는 보이는 금 간 바위를 부수고,
+  //   산소 주머니는 짙은 독가스 굴뚝으로. (봇 길에 처음부터 넣으면 같은 번호의 동굴 모양은 그대로고 봇 길만 바뀜)
+  //   want: { pick, bag } 어느 도구의 길을 셀지. 없으면 지도를 보고 (금 간 바위가 있으면 곡괭이, 짙은 독가스가 있으면 주머니) — 굳힌 스테이지 지도 · 편집 화면에서 고친 지도
+  function botRoutes(src, pl, want) {
+    pl = pl || Plan.plan(src);
+    if (!pl.ok) return { ok: false, why: pl.why, routes: {} };
+    if (!want) { const txt = src.rows.join(''); want = { pick: /[XQ]/.test(txt), bag: (src.zones || []).some((z) => z.kind === 'deep') }; }
+    const out = { ok: true, route: pl.route, cost: pl.cost, routes: {}, needRope: pl.needRope, needKeys: pl.needKeys };
+    //   (곡괭이는 길이 같아도 막힌 방의 보석을 캐러 들르는 곁길이 생기면 그 길)
+    if (want.pick) { const q = Plan.plan(src, { pick: true }); if (q.ok && (q.cost < pl.cost - 0.5 || q.route.some((op) => op[0] === 'dig'))) { out.routes.pick = q.route; out.costPick = q.cost; } }
+    if (want.bag) { const q = Plan.plan(src, { bag: true }); if (q.ok && q.cost < pl.cost - 0.5) { out.routes.bag = q.route; out.costBag = q.cost; } }
+    return out;
   }
 
   // ---------- 조각 하나 검사 (편집 화면 · 시험) ----------
@@ -618,5 +654,5 @@
   // 동굴 번호 새로 뽑기 (1 ~ 999999)
   const newSeed = () => 1 + Math.floor(Math.random() * 999999);
 
-  return { generate, library, variants, makePath, newSeed, checkPiece, frame, exitList, toolTerrain, GW, GH, CW, CH, W, H, N, AIR, rng };
+  return { generate, botRoutes, library, variants, makePath, newSeed, checkPiece, frame, exitList, toolTerrain, GW, GH, CW, CH, W, H, N, AIR, rng };
 });

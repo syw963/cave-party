@@ -33,7 +33,6 @@ const COUNT = Math.max(1, Number(opt.count) | 0), FROM = Math.max(1, Number(opt.
 const BOTS = String(opt.bots).split(',').map(Number).filter((n) => n >= 1 && n <= 4);
 const STATIC = opt.static, LOG = opt.log;
 const JOBS = Math.max(1, Math.min(Number(opt.jobs) || os.cpus().length || 1, COUNT));
-const T_MAX = 400; // 한 판 최대 (초)
 // 방 조각: 기본 + 편집 화면에서 만든 조각(pieces/custom.json, 서버와 같은 규칙: '무작위 동굴에 쓰기'가 켜져 있고 검사를 통과한 것)
 const fs = require('fs');
 const BASE = require('../pieces/floor1.js').pieces;
@@ -48,38 +47,10 @@ const TRIP = !!opt.trip; // (8단계) 원정: 1 → 2 → 3층
 if (Number(opt.oil) > 0) S.tune('OIL_MAX', Number(opt.oil)); // (8단계) 기름을 줄여 붕괴 시험
 for (const kv of opt.tune) { const [k, v] = kv.split('='); if (!(k in S.P)) { console.error('모르는 숫자: ' + k); process.exit(2); } S.P[k] = Number(v); }
 
-const GEAR_ORDER = ['pick', 'shield', 'lamp', 'bag'];
-const gearOf = (seed, n) => (opt.notools ? [] : GEAR_ORDER.map((_, k) => GEAR_ORDER[(k + seed) % 4]).slice(0, n));
-// 봇 n명이 동굴을 처음부터 끝까지. 반환 { ok, why, t, cnt(일어난 일 수), minO2, cart, tools }
-function botRun(src, route, n, seed, routes, trip) {
-  const w = S.createWorld(src, { seed, trip: trip ? { prev: trip.prev, last: trip.last } : null });
-  if (trip) w.cart = trip.cart;
-  const bots = [], gear = gearOf(seed, n);
-  for (let i = 0; i < n; i++) {
-    const p = S.addPlayer(w, i + 1), t = gear[i] || '';
-    if (t) S.setTool(w, p, t);
-    bots.push({ p, b: Pilot.createPilot((routes && routes[t]) || route) });
-  }
-  w.ev.length = 0;
-  const cnt = {}; let minO2 = Infinity, lastI = bots.map(() => -1), lastChange = 0;
-  const end = (ok, why) => ({ ok, why, t: w.t, cnt, minO2: minO2 === Infinity ? 0 : minO2, cart: w.result ? w.result.cart : w.cart || 0, tools: gear.join(','), result: w.result, pace: w.pace, quakeT: w.quake >= 0 ? w.quake : 0 });
-  for (let f = 0; f < T_MAX / S.P.H; f++) {
-    for (const x of bots) Pilot.drive(w, x.p, x.b, S.P.H);
-    S.step(w);
-    for (const e of w.ev) { cnt[e.k] = (cnt[e.k] || 0) + 1; if (e.k === 'stun' && e.o2) cnt.choke = (cnt.choke || 0) + 1; if (LOG && /stun|tie|untie|die|door|lift|fail|key|wake|rockBreak|rockWarn|collapse|reveal|flash|shieldBlock|bag$|toolMiss|crumble$|lavaHit|batSteal/.test(e.k)) console.log(`    ${w.t.toFixed(1)} ${JSON.stringify(e)}`); }
-    w.ev.length = 0;
-    if (LOG && process.env.DUMP && f % Math.max(1, Math.round(Number(process.env.DUMP) / S.P.H)) === 0) console.log(`    ${w.t.toFixed(1)}   ` + bots.map((x) => `봇${x.p.id} (${x.p.x.toFixed(2)}, ${x.p.y.toFixed(2)}) in(${x.p.ix.toFixed(1)}, ${x.p.iy}) o2 ${x.p.o2.toFixed(0)}${x.p.ground ? ' 땅' : x.p.climb ? ' 사다리' : ' 공중'}${x.p.stun > 0 ? ' 기절' : ''}`).join(' · ')); // (DUMP=0.5면 0.5초마다 자리)
-    for (const x of bots) if (!x.p.dead && x.p.go) minO2 = Math.min(minO2, x.p.o2);
-    if (LOG && process.env.ROUTES) bots.forEach((x) => { if (x.lr !== x.b.route) { x.lr = x.b.route; console.log(`    ${w.t.toFixed(1)} 봇${x.p.id} 새 길${x.b.save ? ' (구하러)' : ''}: ${JSON.stringify(x.b.route.slice(0, 5))}`); } }); // (ROUTES=1이면 길이 바뀔 때마다)
-    bots.forEach((x, k) => { if (x.b.i !== lastI[k]) { lastI[k] = x.b.i; lastChange = w.t; if (LOG) console.log(`    ${w.t.toFixed(1)} 봇${x.p.id} ${x.b.i} ${JSON.stringify(x.b.route[x.b.i] || '끝')} (${x.p.x.toFixed(1)}, ${x.p.y.toFixed(1)})`); } });
-    const bad = bots.find((x) => x.b.failed);
-    if (bad) return end(false, bad.b.failed);
-    if (w.phase === 'done') return end(true, '');
-    if (w.phase === 'fail') return end(false, '모두 쓰러짐');
-    if (w.t - lastChange > 60) return end(false, '60초 동안 진행 없음: ' + bots.map((x) => `봇${x.p.id} ${x.b.i}번째 ${JSON.stringify(x.b.route[x.b.i])} (${x.p.x.toFixed(1)}, ${x.p.y.toFixed(1)})${x.p.stun > 0 ? ' 기절' : ''}`).join(' · '));
-  }
-  return end(false, `${T_MAX}초 안에 못 끝냄`);
-}
+const BR = require('./botrun.js');
+const gearOf = (seed, n) => BR.gearOf(seed, n, opt.notools);
+// 봇 n명이 동굴을 처음부터 끝까지 (tools/botrun.js). 반환 { ok, why, t, cnt(일어난 일 수), minO2, cart, tools }
+const botRun = (src, route, n, seed, routes, trip) => BR.botRun(src, route, n, seed, { routes, trip, notools: opt.notools, log: LOG, dump: process.env.DUMP, routesLog: process.env.ROUTES });
 
 // 동굴 번호 하나 검사
 function checkSeed(seed) {
