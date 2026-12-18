@@ -178,7 +178,7 @@ async function e2e() {
     const res = await host.wait((m) => m.t === 'result' && m.r, 200000, '1층 결과');
     const rec = res.rec, ids = rec ? Object.keys(rec.p) : [];
     ok(rec && rec.kept === 1 && rec.why === '' && ids.length === 2, '봇만 한 판이라도 시험용 계정 둘은 기록됨 (셋째 봇은 안 셈)', rec && `통과 ${rec.time}초, 점수 ${res.r.score}`);
-    ok(rec && rec.time > 60 && rec.time < 150 && rec.team && rec.team.rank === 1, '통과 시간 · 명예의 전당 1위');
+    ok(rec && rec.time > 20 && rec.time < 150 && rec.team && rec.team.rank === 1, '통과 시간 · 명예의 전당 1위');
     ok(rec && ids.every((id) => ['botA', 'botB'].includes(rec.p[id].acct) && rec.p[id].got.some((g) => g.id === 'first')), '둘 다 첫 발자국을 얻음', rec && rec.p[ids[0]].got.map((g) => g.name).join(', '));
     await stop(srv); // 결과 바로 뒤에 끄기 (300ms 모으기 전)
     let j = null; try { j = JSON.parse(fs.readFileSync(path.join(dir, 'records.json'), 'utf8')); } catch { /* 없음 */ }

@@ -12,7 +12,7 @@
 //      위아래 칸은 사다리 자리(조각의 ^ · v 표시)가 같은 줄이어야 하고, 쓰지 않는 출입구는 바위로 막음
 //   7. 보석 7개 · 기름 항아리 3개 · 낙석 자리를 조각에 표시한 후보 중에서 고름
 //   8. 자동 검사 (caveplan.js): 승강기까지 갈 수 있는지, 밧줄 · 열쇠 없이는 못 가는지. 안 되면 같은 씨앗으로 이어서 다시
-//   9. 산소 구역: 봇 길을 따라 사람 걸음(봇의 2배 시간)으로 산소를 셈해서 모자라기 전에 길 위에 놓음 (독가스 방 앞에는 꼭)
+//   9. 산소 구역: 봇 길을 따라 사람 걸음(봇의 1.6배 시간)으로 산소를 셈해서 모자라기 전에 길 위에 놓음 (독가스 방 앞에는 꼭)
 //
 // 조각 글자: 동굴 지도 글자(testcave.js · floor1.js)에 더해
 //   ^ (맨 윗줄) 위 칸에서 사다리가 내려올 수 있는 자리   v (맨 아랫줄) 아래 칸으로 사다리가 내려갈 수 있는 자리
@@ -25,7 +25,9 @@
   'use strict';
   const GW = 4, GH = 5, CW = 10, CH = 10, W = GW * CW, H = GH * CH;
   const N = { gems: 7, jars: 3, rockKeep: 0.6, tries: 60 };
-  const AIR = { human: 2, low: 30, full: 80 }; // 산소: 사람은 봇 길 시간의 2배로 셈. 이만큼 남기 전에 산소 구역
+  // 산소: 사람은 봇 길 시간의 human배로 셈. 산소가 low초 남기 전에 산소 구역, 독가스에는 가득(O2_MAX)의 full 이상 채우고 들어감.
+  // 2026-12-18 정우 "난이도 살짝 올리기": 2배 · 30초 → 1.6배 · 20초 (동굴마다 산소 구역 평균 5.2곳 → 4.1곳, 산소 90초 → 75초와 함께)
+  const AIR = { human: 1.6, low: 20, full: 0.88 };
   const DIRS = { L: [-1, 0], R: [1, 0], T: [0, -1], B: [0, 1] };
   const OPP = { L: 'R', R: 'L', T: 'B', B: 'T' };
 
@@ -345,7 +347,7 @@
       const n = path[k], rate = zoneRate(n.x, n.y), use = cost(k) * AIR.human * rate;
       // 독가스에 처음 들어가는 곳: 바로 앞에서 가득 채워야 함
       const gasIn = rate >= S.P.GAS_RATE && zoneRate(path[k - 1].x, path[k - 1].y) < S.P.GAS_RATE;
-      if ((gasIn && o2 < AIR.full) || o2 - use < AIR.low) {
+      if ((gasIn && o2 < AIR.full * S.P.O2_MAX) || o2 - use < AIR.low) {
         let best = -1;
         for (let q = k - 1; q > since; q--) if (okSpot(path[q])) { best = q; break; }
         if (best < 0) for (let q = k - 1; q > since; q--) if (!path[q].cl && rows[path[q].y - 1][path[q].x] === ' ') { best = q; break; }
@@ -478,5 +480,5 @@
   // 동굴 번호 새로 뽑기 (1 ~ 999999)
   const newSeed = () => 1 + Math.floor(Math.random() * 999999);
 
-  return { generate, library, variants, makePath, newSeed, checkPiece, frame, exitList, GW, GH, CW, CH, W, H, N, rng };
+  return { generate, library, variants, makePath, newSeed, checkPiece, frame, exitList, GW, GH, CW, CH, W, H, N, AIR, rng };
 });

@@ -506,6 +506,7 @@ function saveStep(w, p, b, h, op) {
   const q = w.players.find((x) => x.id === op[1]);
   if (q && !q.dead && q.stun > 0 && b.t < 20) {
     b.t += h;
+    if (p.ground) { const esc = dodge(w, p); if (esc) { S.setInput(p, esc, 0); return; } } // (일으키다가도 떨어지는 돌은 피함)
     const dx = q.x - p.x;
     S.setInput(p, p.ground && Math.abs(dx) > 0.5 ? toward(dx) : 0, 0); return;
   }
@@ -521,6 +522,7 @@ function endSave(w, p, b) {
 // (떠난 곳 조금 앞부터 먼저) 갈 수 있는 가장 가까운 곳으로 가서 거기부터 이어 감. 못 찾으면 resume
 function rejoin(w, p, b, at) {
   const pts = routePoints(w, b.route), B = boardOf(w), taken = (w.keys || []).reduce((m, k, i) => (k.taken ? m | (1 << i) : m), 0);
+  if (airFirst(w, p, b, at, B, taken)) return;
   // 열쇠 수정 곁길 도중에 끊겼고 그 열쇠를 아직 아무도 안 가져갔으면: 먼저 열쇠까지 가서 줍고, 거기서 다시 길 찾기 (replan)
   if (p.ground) for (let j = 0; j < at && j < b.route.length; j++) {
     const op = b.route[j];
@@ -547,6 +549,27 @@ function rejoin(w, p, b, at) {
     return;
   }
   resume(b, w, p);
+}
+// 산소가 모자라 보이면 산소 구역부터 (2026-12-18 산소를 75초로 줄이며 넣음). 길에서 벗어났던 봇(동료를 구하러 갔다 옴 · 쓰러졌다 일어남)은
+// 동굴을 만들 때 셈한 산소 예산 밖이라, 여기서 승강기까지 가는 길을 따라 다음 산소 구역까지 드는 산소(봇 걸음 × 1.3 + 8초)를 셈해 봄.
+// 모자라면 가장 가까운 산소 구역(걸어서 가는 곳만)에 들렀다가 거기서 다시 길 찾기. 그래서 들른 뒤에는 산소가 가득이라 다시 들르지 않음
+function airFirst(w, p, b, at, B, taken) {
+  const c = w.cave;
+  if (!p.ground || !c.airs || !c.airs.length || !c.lift || p.o2 >= S.P.O2_MAX - 1) return false;
+  const lift = Plan.atLift(B), res = Plan.search(B, [here(w, p)], lift, { mask0: taken });
+  if (!res) return false;
+  const path = Plan.pathOf(res); let need = 0;
+  for (let k = 1; k < path.length && !Plan.airAt(c, path[k]); k++) need += Plan.stepCost(path[k]) * Plan.rateAt(c, path[k]);
+  if (p.o2 >= need * 1.3 + 8) return false;
+  const air = Plan.search(B, [here(w, p)], (x, y, cl) => !cl && Plan.airAt(c, { x, y }), { noRooms: true, mask0: taken });
+  if (!air) return false;
+  const ap = Plan.pathOf(air); let use = 0;
+  for (let k = 1; k < ap.length; k++) use += Plan.stepCost(ap[k]) * Plan.rateAt(c, ap[k]);
+  if (use * 1.2 > p.o2) return false; // (거기까지도 못 감: 그냥 길로)
+  b.back = b.route;
+  b.route = [...Plan.emit(ap, B, { gems: false }), ['wait', 0.3], ['replan', at]];
+  b.i = 0; b.t = 0; b.phase = 0; b.done = false; b.failed = null; b.rm = null; b.dm = null;
+  return true;
 }
 // 길 찾기를 시작할 칸: 몸 가운데 칸이 딛고 설 수 없으면 (사다리 굴 위에 걸쳐 섬 등) 몸이 걸친 옆 칸
 function here(w, p) {
