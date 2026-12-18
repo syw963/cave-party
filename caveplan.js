@@ -345,5 +345,5 @@
     return { board: B, has: (x, y, cl) => seen.has(key(x, y, cl || 0)), size: seen.size, nodes: () => [...seen].map(unkey) };
   }
 
-  return { plan, search, pathOf, emit, board, moves, reachable, roomEdges, starts, atLift, key, unkey, COST, MAX_DROP };
+  return { plan, search, pathOf, emit, board, moves, reachable, roomEdges, starts, atLift, key, unkey, COST, MAX_DROP, rateAt, airAt, stepCost };
 });
