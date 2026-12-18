@@ -12,6 +12,7 @@
 // 큰 화면에서 번호를 넣으면 같은 동굴을 다시 할 수 있어요. 층을 마치면 다음 판은 새 동굴, 실패하면 같은 동굴을 다시.
 // 처음 켤 때의 동굴은 CAVE=floor1 (손으로 그린 1층) · CAVE=rope (밧줄 연습 동굴) · CAVE=test (걷기 시험 동굴)로,
 // 무작위 동굴 번호는 SEED=123으로 정할 수 있어요.
+// 8단계(2 · 3층, 층 넘어가기 전): 무작위 동굴의 층은 FLOOR=2 · 3 (큰 화면 번호 칸 옆 층 단추로도), 층별 위험 연습장은 CAVE=lake · lava.
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -24,6 +25,9 @@ const S = require('./sim.js');
 const TestCave = require('./testcave.js');
 const RopeCave = require('./ropecave.js');
 const Floor1 = require('./floor1.js');
+const HazCave = require('./hazcave.js');
+const Floors = require('./floors.js');
+const Plan = require('./caveplan.js');
 const Pilot = require('./pilot.js');
 const CaveGen = require('./cavegen.js');
 const Records = require('./records.js');
@@ -82,9 +86,9 @@ function isLocal(addr) {
 // 사람도 봇도 참가자 목록에 똑같이 들어가요 (봇은 연결만 없음). 참가자 id = 동굴 안 탐험가 id.
 // 밧줄 동굴에서는 줄 순서가 사람 먼저(들어온 차례), 그 뒤에 봇이에요.
 const players = new Map(); // key(폰이 만든 비밀 값) → { key, id, name, color, ws, up, acct, bot, pilot, follower, lostAt, rtt }
-const CAVES = { random: null, floor1: Floor1, rope: RopeCave, test: TestCave }; // random: 무작위 동굴 (지금 번호의 동굴은 rnd)
+const CAVES = { random: null, floor1: Floor1, rope: RopeCave, test: TestCave, lake: HazCave.lake, lava: HazCave.lava }; // random: 무작위 동굴 (지금 번호의 동굴은 rnd). lake · lava: 2 · 3층 위험 연습장 (8단계)
 const CAVE_NAMES = { random: '무작위 동굴' };
-const settings = { bots: Math.max(0, Math.min(MAX_PLAYERS - 1, Number(process.env.BOTS) || 0)), cave: process.env.CAVE in CAVES ? process.env.CAVE : 'random' };
+const settings = { bots: Math.max(0, Math.min(MAX_PLAYERS - 1, Number(process.env.BOTS) || 0)), cave: process.env.CAVE in CAVES ? process.env.CAVE : 'random', floor: Floors.FLOORS.includes(Number(process.env.FLOOR)) ? Number(process.env.FLOOR) : 1 }; // floor: 무작위 동굴의 층 (8단계)
 let rnd = null; // 무작위 동굴: { seed, src, route }
 // 방 조각: 기본(pieces/floor1.js) + 편집 화면(/edit)에서 만든 조각(pieces/custom.json, '무작위 동굴에 쓰기'를 켜고 검사를 통과한 것만)
 const BasePieces = require('./pieces/floor1.js');
@@ -99,12 +103,13 @@ function loadCustom() {
 }
 function pieceOk(pc) { try { const r = CaveGen.checkPiece(pc); return r.length > 0 && r.every((x) => x.ok); } catch { return false; } }
 const piecesNow = () => (custom.used.length ? [...BasePieces.pieces, ...custom.used] : BasePieces.pieces);
+const floorPieces = (n) => Floors.piecesOf(n, custom.used); // (8단계) 그 층의 조각 + 편집 화면에서 그 층으로 만든 조각
 loadCustom();
 // 번호로 무작위 동굴 만들기 (못 만드는 번호면 다음 번호로. 6000개 시험에서 못 만든 번호는 없음)
 function makeRandom(seed) {
   seed = Math.max(1, Math.min(999999, Math.floor(Number(seed)) || CaveGen.newSeed()));
   for (let k = 0; k < 20; k++, seed = seed % 999999 + 1) {
-    const g = CaveGen.generate(seed, { pieces: piecesNow() });
+    const g = settings.floor === 1 ? CaveGen.generate(seed, { pieces: piecesNow() }) : Floors.generate(seed, settings.floor, { more: custom.used }); // (1층은 층을 안 적은 내 조각도 섞음)
     if (g.ok) { rnd = { seed, src: g.src, route: g.route }; return rnd; }
     console.log(`  동굴 ${seed}번은 못 만들어서 다음 번호로`);
   }
@@ -129,7 +134,7 @@ function send(ws, m) { if (ws && ws.readyState === 1) ws.send(typeof m === 'stri
 // - 1층: 봇마다 1층 길을 따라가며 보석을 캐고, 밧줄 방에서는 그 자리에 온 동료(봇이든 사람이든)와 짝을 지어 건너요 (pilot.js '밧줄 방')
 // - 밧줄 동굴 (모두 한 줄로 늘 묶임): 줄 맨 앞이면 길잡이, 아니면 앞사람을 따라오는 봇
 // - 무작위 동굴: 동굴을 만들 때 길 찾기(caveplan.js)가 만든 봇 길 (열쇠 수정 · 가까운 보석 곁길 포함)
-const ROUTES = { floor1: Pilot.FLOOR1_ROUTE, rope: Pilot.ROPE_ROUTE };
+const ROUTES = { floor1: Pilot.FLOOR1_ROUTE, rope: Pilot.ROPE_ROUTE, lake: Plan.plan(HazCave.lake).route, lava: Plan.plan(HazCave.lava).route };
 function botBrain(n) { const r = settings.cave === 'random' ? rnd.route : ROUTES[settings.cave]; return { pilot: Pilot.createPilot(r || [['wait', n * 1.3], ...Pilot.TEST_ROUTE], { loop: !r }), follower: Pilot.createFollower(), rest: 0, wasLead: false }; }
 function resetBots() { let n = 0; for (const p of players.values()) if (p.bot) Object.assign(p, botBrain(n++)); world.botClaims = null; for (const sp of world.players) sp.want = -1; }
 // 사람은 줄에서 마지막 사람 뒤(봇 앞)에 섬
@@ -152,10 +157,12 @@ function syncBots() {
   if (!bots.length) botSeq = 0;
 }
 // 동굴 바꾸기: 새 동굴에 같은 사람들을 같은 줄 순서로 다시 세움. 무작위 동굴은 seed 번호의 동굴 (없으면 새 번호)
-function setCave(id, seed) {
+function setCave(id, seed, floor) {
   if (!(id in CAVES)) return;
   if (id !== 'random' && id === settings.cave) return;
-  if (id === 'random' && settings.cave === 'random' && seed != null && Number(seed) === rnd.seed) return;
+  const newFloor = id === 'random' && Floors.FLOORS.includes(floor) && floor !== settings.floor; // (8단계) 무작위 동굴의 층 바꾸기
+  if (id === 'random' && settings.cave === 'random' && seed != null && Number(seed) === rnd.seed && !newFloor) return;
+  if (newFloor) settings.floor = floor;
   if (id === 'random' && !makeRandom(seed)) id = 'floor1';
   const order = world.players.map((sp) => sp.id);
   clearResult(); run = newRun();
@@ -362,12 +369,13 @@ function hostFrame() { // 계산할 때마다 (큰 화면은 같은 컴퓨터라
   if (world.gems.length) { m.g = S.gemMask(world); m.gp = S.gemProg(world); }
   if (world.loose.length) m.lg = S.looseSnap(world);
   if (world.rocks.length) m.rk = S.rockSnap(world);
+  if (world.hz) m.hz = S.HZ.snap(world);                                // (8단계) 층별 위험: 무너지는 바닥 · 용암 틈 · 박쥐
   if (world.cave.lift) { m.ph = PHASE[world.phase]; m.bag = world.bag; m.cart = world.cart; m.li = [world.liftIn, world.liftNeed, Math.round(world.liftWait * 100) / 100, Math.round(world.liftT * 100) / 100]; }
   const s = JSON.stringify(m);
   for (const ws of hosts) send(ws, s);
 }
 const PHASE = { play: 0, lift: 1, done: 2, fail: 3 };
-function caveMsg() { return { t: 'cave', id: settings.cave, cave: caveSrc(), seed: settings.cave === 'random' ? rnd.seed : 0, caves: Object.keys(CAVES).map((id) => ({ id, name: CAVE_NAMES[id] || CAVES[id].name })), tuneRange: S.TUNE, tuneDef: S.DEFAULTS }; }
+function caveMsg() { return { t: 'cave', id: settings.cave, cave: caveSrc(), seed: settings.cave === 'random' ? rnd.seed : 0, floor: settings.cave === 'random' ? settings.floor : world.cave.floor || 0, floors: Floors.FLOORS, caves: Object.keys(CAVES).map((id) => ({ id, name: CAVE_NAMES[id] || CAVES[id].name })), tuneRange: S.TUNE, tuneDef: S.DEFAULTS }; }
 function tuneOut() { const o = {}; for (const k of Object.keys(S.TUNE)) o[k] = S.P[k]; return o; }
 function hostState() {
   return { t: 'state', max: MAX_PLAYERS, url: joinUrl(), bots: settings.bots, cave: settings.cave, seed: settings.cave === 'random' ? rnd.seed : 0, rope: !!world.rope, tune: tuneOut(), jump: S.jumpInfo(),
@@ -428,7 +436,7 @@ function onHost(ws, m) {
   if (m.t === 'kick') { const p = byId(m.id); if (p && !p.bot) dropPlayer(p); return; }
   if (m.t === 'reset') { resetAll(); return; }  // 모두 처음 자리로 (1층은 처음부터, 같은 동굴)
   if (m.t === 'again') { again(); return; }     // 결과 화면의 '다시 하기' (무작위 동굴을 마쳤으면 새 동굴)
-  if (m.t === 'cave') { if (typeof m.id === 'string') setCave(m.id, m.seed != null && isFinite(m.seed) ? Number(m.seed) : null); return; } // 동굴 바꾸기 · 새 무작위 동굴 · 번호로
+  if (m.t === 'cave') { if (typeof m.id === 'string') setCave(m.id, m.seed != null && isFinite(m.seed) ? Number(m.seed) : null, Number(m.floor) || 0); return; } // 동굴 바꾸기 · 새 무작위 동굴 · 번호로
   if (m.t === 'place') { // 시험용: 큰 화면에서 찍은 자리로 옮김. 딱 그 자리가 바위면 가까운 빈자리를 찾음. 밧줄 동굴에서는 탐험대 전체를 옮김
     const p = byId(m.id), sp = p && !p.bot ? S.getPlayer(world, p.id) : null, x = Number(m.x), y = Number(m.y);
     if (!sp || !isFinite(x) || !isFinite(y)) return;
@@ -534,7 +542,8 @@ const server = http.createServer((req, res) => {
   if (p === '/rope.js') return sendFile(res, path.join(__dirname, 'rope.js')); // (sim.js가 씀)
   if (p === '/light.js') return sendFile(res, path.join(__dirname, 'light.js')); // 등불 빛 · 그림자 계산
   if (p === '/caveplan.js' || p === '/cavegen.js') return sendFile(res, path.join(__dirname, p.slice(1))); // 길 찾기 · 동굴 만들기 (조각 편집 화면이 씀)
-  if (p === '/pieces/floor1.js') return sendFile(res, path.join(__dirname, 'pieces', 'floor1.js'));
+  if (p === '/pieces/floor1.js' || p === '/pieces/floor2.js' || p === '/pieces/floor3.js') return sendFile(res, path.join(__dirname, p.slice(1)));
+  if (p === '/hazards.js' || p === '/floors.js') return sendFile(res, path.join(__dirname, p.slice(1))); // (8단계) 층별 위험 규칙 (sim.js가 씀) · 층마다 무작위 동굴
   if (p === '/hub.js') { // 허브 연결 스크립트 (허브 없이 켰으면 window.HUB = null)
     res.writeHead(200, { 'Content-Type': TYPES['.js'], 'Cache-Control': 'no-store' });
     if (!HUB_URL) return res.end('window.HUB = null;');

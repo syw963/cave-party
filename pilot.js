@@ -86,6 +86,14 @@ function drive(w, p, b, h) {
       else rejoin(w, p, b, b.i);
     }
   }
+  if (p.hzFell && (p.ground || p.climb)) { // (8단계) 무너지는 바닥이 꺼지거나 박쥐에 밀려 길에서 떨어짐 (기절은 안 함): 길 찾기로 돌아감
+    p.hzFell = false;
+    const op0 = b.route[b.i];
+    if (!b.loop && c.lift && p.ground && !b.done && !b.save && !(op0 && (op0[0] === 'room' || op0[0] === 'door'))) {
+      if (b.back) { const last = b.route[b.route.length - 1]; b.route = b.back; b.back = null; rejoin(w, p, b, last[1] - 1); }
+      else rejoin(w, p, b, b.i);
+    }
+  }
   if (b.save) { // 구하러 가는 중: 막혔거나, 동료가 일어났거나 죽었으면 원래 길로
     const q = w.players.find((x) => x.id === b.save.q);
     if (b.failed || b.done || !q || q.dead || !(q.stun > 0)) endSave(w, p, b);
@@ -138,7 +146,8 @@ function drive(w, p, b, h) {
       b.t -= h; S.setInput(p, back2 ? toward(back.x - p.x) : 0, 0); return;
     }
     ix = dx > 0 ? 1 : -1;
-    if (p.ground && crowded(w, p, ix, op[1])) { b.t -= h; S.setInput(p, 0, 0); return; } // 같은 길을 가는 봇 바로 뒤면 조금 떨어져서 (돌 하나에 둘이 같이 맞지 않게)
+    if (p.ground && crowded(w, p, ix, op[1]) && !(S.HZ && S.HZ.onCrumble(w, p))) { b.t -= h; S.setInput(p, 0, 0); return; } // 같은 길을 가는 봇 바로 뒤면 조금 떨어져서 (돌 하나에 둘이 같이 맞지 않게)
+    if (S.HZ && S.HZ.crumbleAhead(w, p, ix)) { b.t -= h; S.setInput(p, 0, 0); return; } // (8단계) 앞의 무너지는 바닥이 금 갔거나 꺼졌으면 다시 생길 때까지
     if (rockAhead(w, p, ix) && (p.ground || !overHole(c, p))) { b.t -= h; S.setInput(p, 0, 0); return; } // 앞에 돌이 떨어지는 중: 기다림 (사다리에서 막 옆으로 내려선 공중이면 멈추지 않음: 사다리 굴로 떨어짐)
     if (Math.abs(dx) < 0.5) ix *= 0.6; // 다 와서는 천천히
     if (p.ground) {
@@ -611,17 +620,21 @@ function boardOf(w) {
 
 // ---------- 두 봇이 같이 쓰는 것 (4단계) ----------
 // 떨어지려는 돌(예고 중이거나 떨어지는 중) 밑에 서 있으면 피할 쪽 (-1 | 1). 아니면 0
+// (8단계) 붉어진 용암 틈 · 솟은 불기둥도 낙석처럼 피함 (hazards.js threats: 같은 모양 { x, y, land, st, w })
+function dangers(w) { const t = S.HZ && w.hz ? S.HZ.threats(w) : null; return t && t.length ? (w.rocks || []).concat(t) : w.rocks; }
 function dodge(w, p) {
-  if (!w.rocks || !w.rocks.length) return 0;
-  const c = w.cave, row = Math.round(p.y), need = S.P.ROCK_W / 2 + S.D.HW + 0.15;
+  const rocks = dangers(w);
+  if (!rocks || !rocks.length) return 0;
+  const c = w.cave, row = Math.round(p.y);
   // 그쪽으로 이 바닥을 따라 어디까지 갈 수 있는지 (벽이나 다칠 낭떠러지 앞까지)
   const room = (dir) => {
     let x = p.x;
-    for (let k = 0; k < 30; k++) { const nx = x + dir * 0.1; if (S.solid(c, Math.floor(nx + dir * S.D.HW), row - 1) || dropAt(c, nx, row) > S.P.STUN_FALL - 1) break; x = nx; }
+    for (let k = 0; k < 30; k++) { const nx = x + dir * 0.1; if (S.solid(c, Math.floor(nx + dir * S.D.HW), row - 1) || dropAt(c, nx, row) > S.P.STUN_FALL - 1 || (S.HZ && S.HZ.crumbleCell(c, Math.floor(nx + dir * S.D.HW), row))) break; x = nx; } // (무너지는 바닥으로는 안 피함)
     return x;
   };
-  for (const r of w.rocks) {
-    if (!crosses(r, p) || Math.abs(r.x - p.x) > S.P.ROCK_W / 2 + S.D.HW + 0.35) continue;
+  for (const r of rocks) {
+    const need = (r.w || S.P.ROCK_W) / 2 + S.D.HW + 0.15;
+    if (!crosses(r, p) || Math.abs(r.x - p.x) > need + 0.2) continue;
     const okL = r.x - room(-1) >= need, okR = room(1) - r.x >= need;
     const away = p.x >= r.x ? 1 : -1;
     if (away > 0 ? okR : okL) return away;     // 돌에서 먼 쪽으로 (벽 앞까지 가면 그 자리에서 버팀)
@@ -634,8 +647,9 @@ function dodge(w, p) {
 const crosses = (r, p) => r.land > p.y - S.D.HT && r.y < p.y;
 // dir 쪽으로 2.5m 안에 돌이 떨어지는 중이거나 곧 떨어짐 (그 밑으로 걸어 들어가거나 뛰어 지나가지 않게)
 function rockAhead(w, p, dir, far) {
-  if (!w.rocks) return false;
-  for (const r of w.rocks) { const d = (r.x - p.x) * dir; if (d > 0 && d < (far || 2.5) && crosses(r, p)) return true; }
+  const rocks = dangers(w);
+  if (!rocks) return false;
+  for (const r of rocks) { const d = (r.x - p.x) * dir; if (d > 0 && d < (far || 2.5) && crosses(r, p)) return true; }
   return false;
 }
 // 같은 높이, 8m 안, 평평하게 이어진 바닥에 쓰러진 동료가 있으면 그 x. 없으면 null
