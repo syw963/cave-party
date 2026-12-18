@@ -193,6 +193,9 @@ function drive(w, p, b, h) {
     if (!p.climb && b.phase === 0 && p.ground) { // 사다리 옆에 비켜서 있으면 (돌을 피했거나, 곁길을 건너뛰었을 때) 가까운 사다리 앞으로
       const lx = ladderNear(c, p, dy > 0);
       if (lx != null && Math.abs(lx - p.x) > 0.25) { S.setInput(p, toward(lx - p.x) || Math.sign(lx - p.x) * 0.4, 0); return; }
+      // 사다리 굴로 돌이 떨어지는 중이거나 곧 떨어짐: 사다리를 타면 못 비키니까 다 떨어질 때까지 기다림
+      const lo = Math.min(op[1], p.y) - S.D.HT;
+      if ((w.rocks || []).some((r) => Math.abs(r.x - p.x) < S.P.ROCK_W / 2 + S.D.HW + 0.2 && r.land > lo && r.y < Math.max(op[1], p.y) && !shielded(w, r, p))) { b.t -= h; S.setInput(p, 0, 0); return; }
     }
     if (p.climb) b.phase = 1;
     else if (b.t > 1.5 && b.phase === 0) return fail(b, p, '사다리를 못 잡음');
@@ -351,6 +354,7 @@ function roomStep(w, p, b, h) {
       if (!p.ground && !p.climb) return go('go2');
       if (airborne(mate) || mate.hang || mate.y > p.y + 0.5) return go('hold'); // (둘이 같이 먼저 가려다 짝이 먼저 내려감: 내가 버팀)
       if (mate.ground && able(mate) && Math.abs(mate.vx) < 0.6 && (!mate.isBot || Math.abs(mate.x - anchorX) < 0.4)) { S.setInput(p, d * 0.5, 0); return; }
+      if (p.ground && (p.x - goX) * d < -0.1) { walk(goX, 0.5); return; } // 내가 버티는 자리에 서 있으면 끝 쪽으로 비켜 줌 (짝이 버티는 자리로 오게)
       stand(); return;
     }
     case 'go2': { // 매달려 내려가기 (틈은 흔들어 건너편으로)
@@ -532,7 +536,8 @@ function saveStep(w, p, b, h, op) {
   const q = w.players.find((x) => x.id === op[1]);
   if (q && !q.dead && q.stun > 0 && b.t < 20) {
     b.t += h;
-    if (p.ground) { const esc = dodge(w, p); if (esc) { S.setInput(p, esc, 0); return; } } // (일으키다가도 떨어지는 돌은 피함)
+    if (p.ground && dodgeStep(w, p, b)) return; // (일으키다가도 떨어지는 돌은 피함. 피하다 턱 아래로 내려서면 구하러 가는 길을 다시 찾음: endSave 뒤 startSave)
+    if (p.ground && !p.climb && Math.abs(p.y - q.y) > 0.6) return endSave(w, p, b); // (곁에 왔는데 높이가 다름: 다시 찾아서 감)
     const dx = q.x - p.x;
     S.setInput(p, p.ground && Math.abs(dx) > 0.5 ? toward(dx) : 0, 0); return;
   }

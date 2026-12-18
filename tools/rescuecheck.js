@@ -57,7 +57,7 @@ function scene(src, route, n, at, lag, seed) {
     const hp = hum.p;
     if (hp.go && goT < 0) goT = w.t;
     for (const e of w.ev) {
-      if (/stun|wake|die|tie|lift|fail|key|spawn|rejoin|saveJump/.test(e.k) && (e.id === 1 || e.near === 1 || e.k === 'lift' || e.k === 'fail' || e.k === 'die')) log(JSON.stringify(e));
+      if (process.env.ALLEV || (/stun|wake|die|tie|lift|fail|key|spawn|rejoin|saveJump/.test(e.k) && (e.id === 1 || e.near === 1 || e.k === 'lift' || e.k === 'fail' || e.k === 'die'))) log(JSON.stringify(e)); // (ALLEV=1이면 모든 일)
       if (e.k === 'saveJump' && e.near === 1) out.jump = true;
       if (e.k === 'wake' && e.id === 1 && out.stunned && !out.woke) { out.woke = true; out.wakeT = w.t - stunAt; }
       if (e.k === 'die' && e.id === 1) out.died = true;

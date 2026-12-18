@@ -974,9 +974,10 @@
   function rescueTo(w, p, q) {
     if (w.rope || w.phase !== 'play' || !q || q === p || q.dead || !(q.stun > 0) || !q.ground || p.dead || p.stun > 0) return false;
     const c = w.cave;
+    const rockOver = (x) => w.rocks.some((r) => Math.abs(r.x - x) < P.ROCK_W / 2 + D.HW + 0.3 && r.y - P.ROCK_W < q.y + 0.2 && r.land > q.y - D.HT - 0.5); // (떨어지는 · 예고된 돌에 맞을 자리로는 안 옮김)
     for (const dx of [-0.6, 0.6, -0.9, 0.9, 0]) {
       const x = q.x + dx;
-      if (!fits(c, x, q.y) || !stand(c, Math.floor(x), Math.round(q.y), -1)) continue;
+      if (!fits(c, x, q.y) || !stand(c, Math.floor(x), Math.round(q.y), -1) || rockOver(x)) continue;
       untieAll(w, p, 'spawn'); dropCoil(w, p);
       loose(p); p.dropT = 0; p.coyote = p.buf = 0;
       moveTo(w, p, x, q.y); p.face = dx > 0 ? -1 : 1;
@@ -1357,12 +1358,24 @@
       if (!inside.length) { s.t = Math.max(s.t, P.FALL_EVERY * 0.5); continue; }
       s.t -= h;
       if (s.t > 0 || stunned >= 2 || w.rocks.some((r) => r.gully === i)) continue;
-      s.t = spawnFall(w, i, inside[Math.floor(w.rnd() * inside.length)]) ? P.FALL_EVERY * (0.7 + w.rnd() * 0.6) : 0.25;
+      const aim = inside.filter((p) => !p.climb && !p.hang); // (사다리 · 줄에 매달린 사람은 비킬 수 없어서 안 노림)
+      s.t = aim.length && spawnFall(w, i, aim[Math.floor(w.rnd() * aim.length)]) ? P.FALL_EVERY * (0.7 + w.rnd() * 0.6) : 0.25;
     }
   }
+  // 골짜기 돌은 맞으면 탐험대가 모두 쓰러질 자리(서 있는 사람이 모두 그 밑)에는 안 떨어짐: 옆으로 비켜 스치게 떨어뜨림.
+  //   (둘이 붙어 걷다 돌 하나에 둘 다 쓰러져 그 층이 바로 실패하지 않게. 쓰러진 동료를 일으키러 온 마지막 사람도)
   function spawnFall(w, i, p) {
     const c = w.cave, z = c.falls[i], L = c.lift;
-    const x = Math.max(z.x0 + 0.5, Math.min(z.x1 - 0.5, p.x + p.vx * 0.4 + (w.rnd() * 2 - 1) * 1.2)), col = Math.floor(x);
+    let x = Math.max(z.x0 + 0.5, Math.min(z.x1 - 0.5, p.x + p.vx * 0.4 + (w.rnd() * 2 - 1) * 1.2));
+    const standing = w.players.filter((q) => !down(q) && !q.away), reachX = P.ROCK_W / 2 + D.HW + 0.35;
+    const allUnder = (v) => { const cx = Math.floor(v) + 0.5; return standing.length > 0 && standing.every((q) => Math.abs(q.x - cx) < reachX && q.y > z.y0 - 1 && q.y < z.y1 + 1.5); }; // (돌은 칸 가운데로 떨어짐)
+    if (allUnder(x)) {
+      const side = x >= p.x ? 1 : -1;
+      x = p.x + side * (reachX + 0.5); if (x < z.x0 + 0.5 || x > z.x1 - 0.5) x = p.x - side * (reachX + 0.5);
+      if (x < z.x0 + 0.5 || x > z.x1 - 0.5 || allUnder(x)) return false;
+    }
+    if (w.players.some((q) => (q.climb || q.hang) && !down(q) && Math.abs(q.x - (Math.floor(x) + 0.5)) < reachX && q.y > z.y0 - 1)) return false; // (사다리 굴 위로는 안 떨어뜨림: 타는 사람은 못 비킴)
+    const col = Math.floor(x);
     if (L && x > L.x0 - 1 && x < L.x1 + 1) return false;
     let y = Math.floor(p.y - 0.5); if (solid(c, col, y)) return false;
     while (y > 0 && !solid(c, col, y - 1) && p.y - y < 12) y--;

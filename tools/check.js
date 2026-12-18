@@ -16,6 +16,7 @@ const RopeCave = require('../ropecave.js');
 const Floor1 = require('../floor1.js');
 const Pilot = require('../pilot.js');
 const Light = require('../light.js');
+const Gen = require('../cavegen.js');
 
 const H = S.P.H;
 let failed = 0;
@@ -989,8 +990,19 @@ console.log('\n도구 (7단계): 곡괭이 · 큰 등불 · 방패 · 산소 주
   const w = S.createWorld({ rows: flat(30), zones }), p = S.addPlayer(w, 1); S.place(w, p, 5, 8); p.go = true; w.goT = 0; w.ev.length = 0;
   run(w, 6);
   ok(!evs(w, 'rockWarn') && S.zoneAt(w.cave, 15, 7) === 0 && S.fallAt(w.cave, 15, 7) === 0, '골짜기 밖에 있으면 안 떨어짐 (골짜기는 산소와 상관없음)');
+  const mate = S.addPlayer(w, 2); S.place(w, mate, 4, 8); mate.go = true; // (골짜기 밖에 서 있는 동료: 맞아도 탐험대가 모두 쓰러지지는 않음)
   S.place(w, p, 15, 8); let n = 0, hits = 0; run(w, 20, () => { n += w.ev.filter((e) => e.k === 'rockWarn' && e.gully).length; if (p.stun > 0) { hits++; p.stun = 0; } w.ev.length = 0; });
   ok(n >= 20 / S.P.FALL_EVERY * 0.6 && hits > 0, `안에 있으면 평균 ${S.P.FALL_EVERY}초마다 근처 천장에서 돌 (가만히 있으면 맞음)`, `20초에 ${n}개, ${hits}번 맞음`);
+  // 돌 하나에 탐험대가 모두 쓰러지지는 않음: 서 있는 사람이 모두 그 밑이면 옆으로 비켜 떨어짐 (혼자 · 둘이 붙어 서 있을 때)
+  const w3 = S.createWorld({ rows: flat(30), zones }), a3 = S.addPlayer(w3, 1), b3 = S.addPlayer(w3, 2); S.place(w3, a3, 15, 8); S.place(w3, b3, 15.4, 8); a3.go = b3.go = true; w3.goT = 0;
+  let n3 = 0, both = 0, any3 = 0; run(w3, 30, () => { n3 += w3.ev.filter((e) => e.k === 'rockWarn' && e.gully).length; w3.ev.length = 0; if (a3.stun > 0 || b3.stun > 0) any3++; if (a3.stun > 0 && b3.stun > 0) both++; a3.stun = b3.stun = 0; });
+  ok(n3 >= 5 && !both, '서 있는 사람이 모두 돌 밑이면 옆으로 비켜 떨어짐 (돌 하나에 모두 쓰러져 바로 실패하지 않게)', `30초에 ${n3}개, 한 사람만 맞음 ${any3}번 · 둘 다 ${both}번`);
+  // 사다리를 타는 사람은 비킬 수 없어서 안 노리고, 그 사다리 굴 위로도 안 떨어뜨림
+  const lad = flat(30).map((r, y) => (y >= 2 && y <= 7 ? r.slice(0, 15) + 'H' + r.slice(16) : r));
+  const w4 = S.createWorld({ rows: lad, zones }), c4 = S.addPlayer(w4, 1), o4 = S.addPlayer(w4, 2); S.place(w4, o4, 4, 8); S.place(w4, c4, 15.5, 8); c4.go = o4.go = true; w4.goT = 0;
+  S.setInput(c4, 0, -1); run(w4, 0.6); S.setInput(c4, 0, 0); const on = c4.climb;
+  let n4 = 0; run(w4, 15, () => { n4 += w4.ev.filter((e) => e.k === 'rockWarn' && e.gully).length; w4.ev.length = 0; });
+  ok(on && c4.climb && !n4 && !c4.stun, '사다리를 타는 사람은 안 노림 (비킬 수 없어서)', `사다리 위 ${c4.climb}, 15초에 돌 ${n4}개`);
   const w2 = S.createWorld({ rows: flat(30), zones }), s = S.addPlayer(w2, 1); S.setTool(w2, s, 'shield'); S.place(w2, s, 15, 8); s.go = true; w2.goT = 0; S.toolDown(w2, s);
   let hit2 = 0; run(w2, 20, () => { if (s.stun > 0) hit2++; });
   ok(!hit2 && s.st.blocks >= 5, '방패를 들고 있으면 다 막음', `${s.st.blocks}개 막음`);
@@ -1062,6 +1074,62 @@ console.log('\n1층에서 마구 누르기 (보석 · 낙석 · 승강기 · 밧
   }
   Object.assign(S.P, keep);
   ok(!bad, `2~4명이 1층에서 ${SEC}초씩 ${games}판 아무렇게나 눌러도 (밧줄 버튼까지) 끼거나 보석 · 밧줄 수가 틀리지 않음 (낙석 2초마다)`, bad || `${(steps / 1e6).toFixed(2)}백만 번 계산`);
+  console.log('    일어난 일: ' + Object.entries(count).map(([k, v]) => `${k} ${v}`).join(', '));
+}
+
+console.log('\n무작위 동굴에서 도구 들고 마구 누르기 (7단계)');
+{
+  const games = Math.ceil((Number(process.argv[2]) || 200) / 10), SEC = 60;
+  let bad = null, steps = 0, made = 0; const count = { mineRock: 0, rockBreak: 0, flash: 0, reveal: 0, shieldBlock: 0, bag: 0, toolMiss: 0, gem: 0, rockLand: 0, stun: 0, fail: 0 };
+  const val = (w) => { let s = 0; w.gems.forEach((g, i) => { if (g.taken) s += w.cave.gems[i].big ? S.P.GEM_BIG : 1; }); return s; };
+  const caves = []; // (동굴은 원래 숫자로 만듦: 산소를 줄이면 산소 구역을 못 놓음)
+  for (let g = 0; caves.length < games && g < games * 4; g++) { const gen = Gen.generate(300 + g * 41); if (gen.ok && (/[XQ]/.test(gen.src.rows.join('')) || gen.src.zones.some((z) => z.kind === 'fall'))) caves.push([g, gen.src]); }
+  const keep = { DIE_T: S.P.DIE_T }; S.P.DIE_T = 8;
+  for (const [g, src] of caves) {
+    if (bad) break;
+    const w = S.createWorld(src, { seed: g + 1 }), c = w.cave;
+    made++;
+    let seed = 777 + g * 7919; const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    const n = 2 + (g % 3), ps = [], nextAt = [];
+    for (let i = 0; i < n; i++) { const p = S.addPlayer(w, i + 1); S.setTool(w, p, S.TOOLS[(g + i) % S.TOOLS.length]); ps.push(p); nextAt.push(0); }
+    // 판마다 도구 지형(금 간 바위 · 낙석 골짜기 · 짙은 독가스 · 숨은 보석) 곁에 놓고 시작
+    const spots = [];
+    for (const k of c.cracks) spots.push([k.cx, k.cy]);
+    for (const z of c.zones) if (z.kind === 'fall') spots.push([(z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2]); else if (z.kind === 'deep') spots.push([z.x0 - 1, z.y1]); // (짙은 독가스는 어귀에)
+    for (const q of c.gems) if (q.hidden) spots.push([q.x, q.y]);
+    const placeNear = (p, sx, sy) => { for (let r = 0; r < 6; r += 0.5) for (let k = 0; k < 16; k++) { const x = sx + Math.cos(k * 0.39) * r, y = Math.round(sy + Math.sin(k * 0.39) * r); if (x > 1 && y > 1 && x < c.w - 1 && y < c.h && S.fits(c, x, y)) { S.place(w, p, x, y); return; } } };
+    const at = spots.length ? spots[Math.floor(rnd() * spots.length)] : null;
+    if (at) for (const p of ps) placeNear(p, at[0] + (rnd() - 0.5) * 2, at[1]);
+    for (const p of ps) p.go = true; w.goT = 0;
+    let lost = 0;
+    for (let i = 0; i < SEC * 120 && !bad; i++) {
+      const t = i * H;
+      for (let k = 0; k < n; k++) {
+        if (t < nextAt[k]) continue;
+        nextAt[k] = t + 0.05 + rnd() * 0.7;
+        const r = rnd(); let ix = 0, iy = 0;
+        if (r < 0.35) ix = rnd() < 0.5 ? -1 : 1; else if (r < 0.5) iy = rnd() < 0.5 ? -1 : 1; else if (r < 0.9) { ix = rnd() * 2 - 1; iy = rnd() * 2 - 1; }
+        S.setInput(ps[k], ix, iy); if (rnd() < 0.3) S.pressJump(ps[k]);
+        if (rnd() < 0.3) S.toolDown(w, ps[k]); else if (rnd() < (ps[k].tool === 'pick' ? 0.1 : 0.4)) S.toolUp(w, ps[k]); // 도구 버튼: 누름 · 뗌 (곡괭이 · 방패는 누르고 있는 동안)
+      }
+      S.step(w); steps++;
+      for (const e of w.ev) if (count[e.k] != null) count[e.k]++;
+      if (w.ev.some((e) => e.k === 'fail')) lost += w.result.lost;
+      w.ev.length = 0;
+      if (w.phase === 'play' && val(w) !== w.bag + w.loose.length + w.cart + lost) bad = `보석 수가 안 맞음 (캔 ${val(w)}, 탐험대 ${w.bag}, 흘린 ${w.loose.length}, 수레 ${w.cart})`;
+      for (const p of ps) {
+        if (!isFinite(p.x) || !isFinite(p.y) || !isFinite(p.o2)) bad = '숫자가 깨짐';
+        else if (!S.fits(c, p.x, p.y)) bad = `바위에 낌 (x ${p.x.toFixed(3)}, y ${p.y.toFixed(3)}, ${p.tool})`;
+      }
+      // 금 간 바위: 부서진 덩어리는 칸이 모두 비고, 안 부서진 것은 모두 바위. 숨은 보석은 드러난 뒤에만 캠
+      for (let k = 0; k < c.cracks.length && !bad; k++) { const s = w.cracks[k]; for (const cell of c.cracks[k].cells) if ((c.tiles[cell] === 1) === s.broken) { bad = `${k}번 금 간 바위 칸이 상태와 다름 (부서짐 ${s.broken})`; break; } }
+      w.gems.forEach((q, k) => { if (!bad && q.taken && !q.seen) bad = `${k}번 숨은 보석을 안 보이는 채로 캠`; });
+      if (bad) bad += ` [동굴 ${300 + g * 41}번 ${t.toFixed(2)}초]`;
+      if (w.phase === 'done' || w.phase === 'fail') { S.resetRun(w); lost = 0; for (const p of ps) S.respawn(w, p); if (at) for (const p of ps) placeNear(p, at[0], at[1]); for (const p of ps) p.go = true; }
+    }
+  }
+  Object.assign(S.P, keep);
+  ok(!bad && made >= Math.min(games, 5) && count.rockBreak > 0 && count.shieldBlock > 0 && count.reveal > 0, `2~4명이 도구를 하나씩 들고 무작위 동굴 ${made}개에서 ${SEC}초씩 아무렇게나 눌러도 끼거나 보석 수 · 금 간 바위가 틀리지 않음 (부수기 · 막기 · 드러내기가 일어남)`, bad || `${(steps / 1e6).toFixed(2)}백만 번 계산`);
   console.log('    일어난 일: ' + Object.entries(count).map(([k, v]) => `${k} ${v}`).join(', '));
 }
 
