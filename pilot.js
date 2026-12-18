@@ -43,6 +43,9 @@ const ROPE_ROUTE = [
 // 무작위 동굴(6단계)은 caveplan.js가 길을 만들고 두 가지를 더 씀:
 //   ['need', 열쇠, n, 구덩이]  열쇠 수정을 가지러 가는 곁길 n개 (아래 needStep)
 //   ['gems', [보석들], n, 산소] 보석을 들렀다 오는 곁길 n개. 다 캤거나 내 산소가 그 숫자보다 적으면 건너뜀
+// 도구(7단계)를 든 봇의 길에는 두 가지가 더 있음:
+//   ['dig', 덩어리]    곡괭이로 그 금 간 바위를 부술 때까지 쪼음 (누가 이미 부쉈으면 건너뜀)
+//   ['deep', 산소]     짙은 독가스로 들어가기 전: 산소 + 산소 주머니가 그만큼 없으면 주머니 없이 가는 길로 다시 찾음
 const FLOOR1_ROUTE = [
   // 1구간 (바닥 8): 1m 턱 옆 보석 → 다락(사다리) 보석 · 항아리 → 밧줄 방 1 (내려가기)
   ['walk', 12.5], ['mine'], ['walk', 14.5], ['climb', 4], ['walk', 19.5], ['mine'], ['walk', 21.5],
@@ -69,7 +72,7 @@ function fail(b, p, why) { b.failed = `${b.i + 1}번째 동작 ${JSON.stringify(
 // 한 번 계산할 때마다 부름. 스틱을 정하고 필요하면 점프를 누름
 function drive(w, p, b, h) {
   const c = w.cave;
-  p.botI = b.done ? 1e9 : b.i; // (길에서 몇 번째 동작인지: 동료 봇이 뒤에 오는지 볼 때 씀)
+  p.botI = b.done ? 1e9 : b.i; p.botB = b; p.botR = b.route; // (길에서 몇 번째 동작인지 · 그 길: 동료 봇이 뒤에 오는지 볼 때 씀)
   if (b.loop && (b.done || b.failed)) { // 시범 봇: 끝났거나 막혔으면 잠깐 쉬고 처음부터
     S.setInput(p, 0, 0);
     b.rest += h;
@@ -77,22 +80,21 @@ function drive(w, p, b, h) {
     return;
   }
   if (p.stun > 0 || p.dead) { S.setInput(p, 0, 0); b.down = true; return; } // 기절: 동료가 일으켜 줄 때까지 기다림 (그 시간은 세지 않음)
+  useTools(w, p, b, h);
   if (b.down) { // 일어남: 떨어져서 길에서 벗어났을 수 있으니 길 찾기로 돌아감 (밧줄 방 안 · 문 앞은 그 동작이 알아서)
     b.down = false;
     const op0 = b.route[b.i];
-    if (!b.loop && c.lift && p.ground && !b.done && !(op0 && (op0[0] === 'room' || op0[0] === 'door'))) {
-      if (b.save) endSave(w, p, b);
-      else if (b.back) { const last = b.route[b.route.length - 1]; b.route = b.back; b.back = null; rejoin(w, p, b, last[1] - 1); }
-      else rejoin(w, p, b, b.i);
-    }
+    if (!b.loop && c.lift && p.ground && !b.done && !(op0 && (op0[0] === 'room' || op0[0] === 'door'))) backOnTrack(w, p, b);
+  }
+  if (b.lost) { // 사다리 위에서 길로 돌아가야 함: 땅에 설 때까지 가던 쪽으로 (rejoin)
+    if (p.ground) { const at = b.lost.at; b.lost = null; rejoin(w, p, b, at); }
+    else if (p.climb && (b.lost.t += h) < 8) { S.setInput(p, 0, b.lost.dir); return; }
+    else b.lost = null;
   }
   if (p.hzFell && (p.ground || p.climb)) { // (8단계) 무너지는 바닥이 꺼지거나 박쥐에 밀려 길에서 떨어짐 (기절은 안 함): 길 찾기로 돌아감
     p.hzFell = false;
     const op0 = b.route[b.i];
-    if (!b.loop && c.lift && p.ground && !b.done && !b.save && !(op0 && (op0[0] === 'room' || op0[0] === 'door'))) {
-      if (b.back) { const last = b.route[b.route.length - 1]; b.route = b.back; b.back = null; rejoin(w, p, b, last[1] - 1); }
-      else rejoin(w, p, b, b.i);
-    }
+    if (!b.loop && c.lift && p.ground && !b.done && !b.save && !(op0 && (op0[0] === 'room' || op0[0] === 'door'))) backOnTrack(w, p, b);
   }
   if (b.save) { // 구하러 가는 중: 막혔거나, 동료가 일어났거나 죽었으면 원래 길로
     const q = w.players.find((x) => x.id === b.save.q);
@@ -105,6 +107,7 @@ function drive(w, p, b, h) {
   }
   let op = b.route[b.i];
   p.isBot = true; b.p = p;
+  if (toolReplan(w, p, b, op)) op = b.route[b.i];
   if (op[0] === 'key') { // 열쇠 수정을 가지러 감. 누가 이미 가져갔으면 건너뜀
     const k = c.keys && c.keys[op[1]];
     if (!k || !w.keys[op[1]] || w.keys[op[1]].taken) { S.setInput(p, 0, 0); return next(b); }
@@ -116,23 +119,30 @@ function drive(w, p, b, h) {
   if (op[0] === 'need') return needStep(w, p, b, h, op);
   if (op[0] === 'gems') { // 곁길의 보석들: 다 캤거나, 갔다 와서 다음 산소 구역까지 갈 산소(op[3])가 모자라면 곁길(n개)을 건너뜀
     const left = (op[1] || []).some((gi) => w.gems && w.gems[gi] && !w.gems[gi].taken);
-    if (!left || (op[3] && p.o2 < op[3])) b.i += op[2] || 0;
+    if (!left || (op[3] && airOf(p) < op[3])) b.i += op[2] || 0;
     S.setInput(p, 0, 0); return next(b);
   }
   // (밧줄 아이템) 지나가다 누가 묶었는데 그 사람이 매달렸거나 떨어지는 중이면 버텨 줌
   if (op[0] !== 'room' && holdFor(p)) { S.setInput(p, 0, 0); return; }
+  if (op[0] === 'deep') { // (짙은 독가스를 지나는 동안은 주머니를 내 몫으로 아껴 둠: useTools)
+    // (주머니는 곁 2m 동료와 나눠 쓰게 되니까, 곁에 산소가 모자란 동료가 있으면 그만큼 더 있어야 함)
+    const share = w.players.reduce((s, q) => (q !== p && !q.dead && !q.away && Math.hypot(q.x - p.x, q.y - p.y) <= S.P.BAG_R + 1 ? s + (S.P.O2_MAX - q.o2) : s), 0);
+    if (p.tool === 'bag' && airOf(p) >= op[1] + share) { b.keep = { t: 30, inside: false }; return next(b); }
+    S.setInput(p, 0, 0); return replan(w, p, b, boardOf(w));
+  }
+  if (op[0] === 'dig') return digStep(w, p, b, h, op);
   if (op[0] === 'room') return roomStep(w, p, b, h);
   if (op[0] === 'door') return doorStep(w, p, b, h);
   // 걷거나 기다리는 중이면: 떨어지는 돌을 피하고, 가까이 쓰러진 동료가 있으면 가서 일으켜 줌 (그 시간은 세지 않음)
   if (p.ground && (op[0] === 'walk' || op[0] === 'mine' || op[0] === 'wait')) {
-    const esc = dodge(w, p); if (esc) { S.setInput(p, esc, 0); return; }
+    if (dodgeStep(w, p, b)) return;
     const tx = rescueX(w, p); if (tx != null) { S.setInput(p, toward(tx - p.x), 0); return; }
   }
   b.t += h;
   if (b.t > OP_LIMIT) return fail(b, p, '막힘');
   let ix = 0, iy = 0;
   if (op[0] === 'mine') { // 손이 닿는 보석을 다 캘 때까지 (큰 보석을 혼자 붙잡고 있으면 8초 뒤 포기)
-    if (!w.gems || !w.gems.some((g) => !g.taken && S.reach(p, g)) || b.t > 8) { S.setInput(p, 0, 0); return next(b); }
+    if (!w.gems || !w.gems.some((g) => !g.taken && g.seen !== false && S.reach(p, g)) || b.t > 8) { S.setInput(p, 0, 0); return next(b); }
     S.setInput(p, 0, 0); return;
   }
   if (op[0] === 'walk') {
@@ -168,6 +178,7 @@ function drive(w, p, b, h) {
       // 뛰기 전에 뒤 줄이 넉넉한지 (뒷사람이 아직 구덩이 밑에 있는데 틈을 뛰면 줄에 당겨져 구덩이로 떨어짐)
       if (jump && back && !back.limp && !(back.stun > 0) && !back.away && Rope.length(rb.g) > S.limitOf(rb) - (jump === 2 ? 3.2 : 1.5)) { b.t -= h; S.setInput(p, 0, 0); return; }
       if (jump && rockAhead(w, p, dir, 4.5)) { b.t -= h; S.setInput(p, 0, 0); return; } // 뛰면 3m쯤 날아가니까 그 너머에 돌이 떨어지는 중이면 기다렸다가
+      if (jump && p.shield) { b.t -= h; S.setInput(p, 0, 0); return; } // 방패를 들고는 천천히 걸어서 멀리 못 뜀: 돌이 다 떨어져 내릴 때까지
       if (jump) S.pressJump(p);
     }
   } else if (op[0] === 'hop') {
@@ -189,6 +200,9 @@ function drive(w, p, b, h) {
     if (!p.climb && b.phase === 0 && p.ground) { // 사다리 옆에 비켜서 있으면 (돌을 피했거나, 곁길을 건너뛰었을 때) 가까운 사다리 앞으로
       const lx = ladderNear(c, p, dy > 0);
       if (lx != null && Math.abs(lx - p.x) > 0.25) { S.setInput(p, toward(lx - p.x) || Math.sign(lx - p.x) * 0.4, 0); return; }
+      // 사다리 굴로 돌이 떨어지는 중이거나 곧 떨어짐: 사다리를 타면 못 비키니까 다 떨어질 때까지 기다림
+      const lo = Math.min(op[1], p.y) - S.D.HT;
+      if ((w.rocks || []).some((r) => Math.abs(r.x - p.x) < S.P.ROCK_W / 2 + S.D.HW + 0.2 && r.land > lo && r.y < Math.max(op[1], p.y) && !shielded(w, r, p))) { b.t -= h; S.setInput(p, 0, 0); return; }
     }
     if (p.climb) b.phase = 1;
     else if (b.t > 1.5 && b.phase === 0) return fail(b, p, '사다리를 못 잡음');
@@ -237,7 +251,19 @@ const airborne = (q) => !q.ground && !q.climb;
 const lostIn = (R, q) => inRect(R, q) && [R.top, R.low, R.bottom, R.out && R.out[1]].every((y) => y == null || Math.abs(q.y - y) > 0.6);
 // 아직 이 방을 안 건넌 동료가 있음 (그 방 위 바닥 높이 이상에 있는 사람)
 //  봇끼리는 같은 길을 따라가니까 높이 대신 길에서 몇 번째 동작인지로 봄 (곁길로 그 방보다 아래에 다녀오는 중일 수 있어서)
-const behindOf = (R, me, q) => (q.isBot && me.isBot && q.botI != null && me.botI != null ? q.botI < me.botI || (q.botI === me.botI && q.y <= R.top + 0.5) : q.y <= R.top + 0.5);
+// (봇은 남은 길에 이 방이 있는지로 봄: 도구를 든 봇은 길이 달라서 몇 번째 동작인지로는 못 견줌)
+const behindOf = (R, me, q) => (q.isBot && q.botB ? comesTo(q.botB, R, q) : q.y <= R.top + 0.5);
+// 봇 b가 앞으로 밧줄 방 R을 지나가는지 (지금 그 방 동작이면 아직 위에 있을 때만). 돌아가는 길 · 구하러 가는 길이면 원래 길에서
+function comesTo(b, R, q) {
+  if (b.done || b.failed) return false;
+  const look = (route, from) => { for (let i = Math.max(0, from); i < route.length; i++) if (route[i][0] === 'room' && route[i][1] === R.i) return i; return -1; };
+  const k = look(b.route, b.i);
+  if (k === b.i) return q.y <= R.top + 0.5;
+  if (k > b.i) return true;
+  const last = b.route[b.route.length - 1];
+  if (b.back && last && (last[0] === 'rejoin' || last[0] === 'replan') && look(b.back, last[1] - 2) >= 0) return true;
+  return !!(b.save && look(b.save.route, b.save.i) >= 0);
+}
 const behind = (w, R, me) => w.players.some((q) => q !== me && !q.dead && !q.away && behindOf(R, me, q));
 // 지나가다 묶인 봇: 묶인 동료가 매달렸거나 공중에 있으면 버텨 줌
 function holdFor(p) { const m = partnerOf(p); return !!m && (p.ground || p.climb) && (m.hang || (airborne(m) && m.y > p.y - 0.5)); }
@@ -274,6 +300,8 @@ function roomStep(w, p, b, h) {
   }
   const pit = R.kind === 'pit';
   if (pit && s.st === 'enter' && !mate && !keysIn(w, R)) { b.rm = null; return next(b); } // 열쇠를 누가 이미 가져감: 건너뜀
+  // (8단계) 숨 가쁜 · 뜨거운 구역 안에서 짝을 기다리다 산소가 산소 구역까지 갈 만큼만 남으면: 산소부터 채우고 이 방으로 돌아옴
+  if (s.st === 'enter' && !mate && p.zone && airBack(w, p, b)) { const cl = w.botClaims; if (cl && cl.get('room' + R.i) === p.id) cl.delete('room' + R.i); return; }
   // 묶인 채 건너는 중인 짝 (나 말고): 그 방 안에서 묶인 사람이 위에 있거나 공중에 있음
   const crossing = w.players.some((q) => q !== p && q !== mate && isTied(q) && inRect(R, q) && !(onLow(R, q) && onLow(R, partnerOf(q))));
   const catcher = () => w.players.find((q) => q !== p && able(q) && onLow(R, q) && !(isTied(q) && partnerOf(q) !== p && !onLow(R, partnerOf(q))));
@@ -300,7 +328,7 @@ function roomStep(w, p, b, h) {
       const cand = w.players.find((q) => q !== p && able(q) && onTop(R, q) && !isTied(q) && Math.abs(q.x - p.x) < 2.6 && (q.isBot ? q.want === R.i : true));
       if (cand && p.coil >= 0 && (cand.coil < 0 || w.players.indexOf(p) < w.players.indexOf(cand))) S.useRope(w, p);
       // 같이 건널 동료가 올 수 없음 (모두 이 방보다 아래로 내려갔거나 나감. 내려간 길은 되돌아올 수 없음): 막힘 → 서버가 동료 곁으로 옮김
-      s.lone = w.players.some((q) => q !== p && !q.dead && !q.away && (inRect(R, q) || behindOf(R, p, q) || (q.isBot && q.botI === p.botI))) ? 0 : (s.lone || 0) + h; // (쓰러진 동료도 셈: 일으키면 옴)
+      s.lone = w.players.some((q) => q !== p && !q.dead && !q.away && (inRect(R, q) || behindOf(R, p, q))) ? 0 : (s.lone || 0) + h; // (쓰러진 동료도 셈: 일으키면 옴)
       if (s.lone > 6) { b.rm = null; return fail(b, p, '같이 건널 동료가 없음'); }
       return;
     }
@@ -335,6 +363,7 @@ function roomStep(w, p, b, h) {
       if (!p.ground && !p.climb) return go('go2');
       if (airborne(mate) || mate.hang || mate.y > p.y + 0.5) return go('hold'); // (둘이 같이 먼저 가려다 짝이 먼저 내려감: 내가 버팀)
       if (mate.ground && able(mate) && Math.abs(mate.vx) < 0.6 && (!mate.isBot || Math.abs(mate.x - anchorX) < 0.4)) { S.setInput(p, d * 0.5, 0); return; }
+      if (p.ground && (p.x - goX) * d < -0.1) { walk(goX, 0.5); return; } // 내가 버티는 자리에 서 있으면 끝 쪽으로 비켜 줌 (짝이 버티는 자리로 오게)
       stand(); return;
     }
     case 'go2': { // 매달려 내려가기 (틈은 흔들어 건너편으로)
@@ -352,7 +381,7 @@ function roomStep(w, p, b, h) {
       s.k = s.k || 0;
       if (s.k < spots.length) {
         if (!walk(spots[s.k], 0.6)) return;
-        if (!w.gems.some((g) => !g.taken && S.reach(p, g)) || s.t > 5) { s.k++; s.t = 0; }
+        if (!w.gems.some((g) => !g.taken && g.seen !== false && S.reach(p, g)) || s.t > 5) { s.k++; s.t = 0; }
         return;
       }
       if (onTop(R, p)) return leave();
@@ -453,9 +482,13 @@ function doorStep(w, p, b, h) {
 //   독가스 · 숨 가쁜 구역 안이거나 산소가 35초도 안 남았으면 기다리지 않고 같이 감)
 function needStep(w, p, b, h, op) {
   const k = op[1], c = w.cave, claims = claimsOf(w), ck = 'need' + k;
+  if (!b.nAt || b.nAt.i !== b.i || b.nAt.r !== b.route) b.nAt = { i: b.i, r: b.route, x: p.x, y: p.y }; // (기다리기 시작한 자리)
   if (!c.keys || !c.keys[k] || !w.keys[k] || w.keys[k].taken) {
     if (claims.get(ck) === p.id) claims.delete(ck);
+    // (8단계) 기다리는 동안 불기둥 · 낙석을 피하느라 자리를 떴으면 건너뛴 다음 동작이 엉뚱한 사다리를 잡을 수 있음: 길 찾기로 돌아감
+    const moved = Math.abs(p.x - b.nAt.x) > 0.6 || Math.abs(p.y - b.nAt.y) > 0.3;
     b.i += op[2] || 0; b.wn = 0; S.setInput(p, 0, 0); next(b);
+    if (moved && !b.done && !b.loop && p.ground && c.lift) return rejoin(w, p, b, b.i);
     // (8단계) 건너뛴 곁길에 산소 구역이 있었으면 산소가 모자랄 수 있음: 모자라 보이면 산소 구역부터
     if (!b.done && p.ground && c.lift) airFirst(w, p, b, b.i, boardOf(w), (w.keys || []).reduce((m, q, i) => (q.taken ? m | (1 << i) : m), 0));
     return;
@@ -492,7 +525,7 @@ function startSave(w, p, b, h) {
     let ops = null;
     if (p.ground && !p.climb) {
       if (Math.abs(q.y - p.y) < 0.6 && rescueX(w, p) === q.x && walksTo(b)) continue; // 같은 바닥: 그냥 걸어감
-      const B = boardOf(w), taken = (w.keys || []).reduce((m, k, i) => (k.taken ? m | (1 << i) : m), 0);
+      const B = boardOf(w, p), taken = takenOf(w);
       const qx = q.x, qy = Math.round(q.y);
       const res = Plan.search(B, [here(w, p)], (x, y, cl) => !cl && y === qy && Math.abs(x + 0.5 - qx) <= 0.8, { noRooms: true, mask0: taken });
       if (res && res.cost * 1.3 + 4 < q.stun) ops = Plan.emit(Plan.pathOf(res), B, { gems: false });
@@ -519,7 +552,8 @@ function saveStep(w, p, b, h, op) {
   const q = w.players.find((x) => x.id === op[1]);
   if (q && !q.dead && q.stun > 0 && b.t < 20) {
     b.t += h;
-    if (p.ground) { const esc = dodge(w, p); if (esc) { S.setInput(p, esc, 0); return; } } // (일으키다가도 떨어지는 돌은 피함)
+    if (p.ground && dodgeStep(w, p, b)) return; // (일으키다가도 떨어지는 돌은 피함. 피하다 턱 아래로 내려서면 구하러 가는 길을 다시 찾음: endSave 뒤 startSave)
+    if (p.ground && !p.climb && Math.abs(p.y - q.y) > 0.6) return endSave(w, p, b); // (곁에 왔는데 높이가 다름: 다시 찾아서 감)
     const dx = q.x - p.x;
     S.setInput(p, p.ground && Math.abs(dx) > 0.5 ? toward(dx) : 0, 0); return;
   }
@@ -531,10 +565,17 @@ function endSave(w, p, b) {
   b.save = null; b.route = s.route; S.setInput(p, 0, 0);
   rejoin(w, p, b, s.i);
 }
+// 길에서 벗어났을 때 (떨어져 기절했다 일어남 · 돌을 피하다 떨어짐): 구하러 가던 중이면 원래 길로, 돌아가던 중이면 그 원래 길로
+function backOnTrack(w, p, b) {
+  if (b.save) return endSave(w, p, b);
+  if (b.back) { const last = b.route[b.route.length - 1]; b.route = b.back; b.back = null; return rejoin(w, p, b, last[1] - 1); }
+  rejoin(w, p, b, b.i);
+}
 // 원래 길로 돌아가는 길 (구하고 났을 때 · 떨어져 기절했다 일어났을 때): 원래 길의 걷기 끝 자리 가운데
 // (떠난 곳 조금 앞부터 먼저) 갈 수 있는 가장 가까운 곳으로 가서 거기부터 이어 감. 못 찾으면 resume
 function rejoin(w, p, b, at) {
-  const pts = routePoints(w, b.route), B = boardOf(w), taken = (w.keys || []).reduce((m, k, i) => (k.taken ? m | (1 << i) : m), 0);
+  if (!p.ground && p.climb) { b.lost = { at, dir: p.iy >= 0 ? 1 : -1, t: 0 }; S.setInput(p, 0, b.lost.dir); return; } // 사다리 위: 내려서거나 올라설 때까지 가던 쪽으로 타고 나서
+  const pts = routePoints(w, b.route), B = boardOf(w, p), taken = takenOf(w);
   if (airFirst(w, p, b, at, B, taken)) return;
   // 열쇠 수정 곁길 도중에 끊겼고 그 열쇠를 아직 아무도 안 가져갔으면: 먼저 열쇠까지 가서 줍고, 거기서 다시 길 찾기 (replan)
   if (p.ground) for (let j = 0; j < at && j < b.route.length; j++) {
@@ -584,6 +625,24 @@ function airFirst(w, p, b, at, B, taken) {
   b.i = 0; b.t = 0; b.phase = 0; b.done = false; b.failed = null; b.rm = null; b.dm = null;
   return true;
 }
+// (8단계) 구역 안에서 기다리는 중 (밧줄 방 짝): 가장 가까운 산소 구역까지 갈 산소에 여유가 얼마 없으면 거기 다녀와서 지금 동작부터 다시 (1초마다 봄)
+function airBack(w, p, b) {
+  const c = w.cave;
+  if (!p.ground || p.climb || !c.airs || !c.airs.length || !c.lift || b.back || b.save || b.loop) return false;
+  if (b.abT > w.t) return false;
+  b.abT = w.t + 1;
+  const B = boardOf(w, p), taken = takenOf(w);
+  const air = Plan.search(B, [here(w, p)], (x, y, cl) => !cl && Plan.airAt(c, { x, y }), { noRooms: true, mask0: taken });
+  if (!air) return false;
+  const ap = Plan.pathOf(air); let use = 0;
+  for (let k = 1; k < ap.length; k++) use += Plan.stepCost(ap[k]) * Plan.rateAt(c, ap[k]);
+  if (p.o2 > use * 1.3 + 12 || use > p.o2) return false;
+  const at = b.i;
+  b.back = b.route;
+  b.route = [...Plan.emit(ap, B, { gems: false }), ['wait', 0.3], ['replan', at]];
+  b.i = 0; b.t = 0; b.phase = 0; b.done = false; b.failed = null; b.rm = null; b.dm = null;
+  return true;
+}
 // 길 찾기를 시작할 칸: 몸 가운데 칸이 딛고 설 수 없으면 (사다리 굴 위에 걸쳐 섬 등) 몸이 걸친 옆 칸
 function here(w, p) {
   const c = w.cave, y = Math.round(p.y);
@@ -612,25 +671,101 @@ function stranded(w) {
   if (alive.length !== 1) return false;
   const p = alive[0];
   if (p.inLift || !p.ground) return false;
-  const B = boardOf(w), taken = (w.keys || []).reduce((m, k, i) => (k.taken ? m | (1 << i) : m), 0);
+  const B = boardOf(w, p), taken = takenOf(w);
   const ly = Math.round(c.lift.y);
   return !Plan.search(B, [here(w, p)], (x, y, cl) => !cl && y === ly && x + 0.5 >= c.lift.x0 && x + 0.5 <= c.lift.x1, { noRooms: true, mask0: taken });
 }
-// 길 찾기 판 (게임 중의 동굴 그대로, 지금 열린 문은 열린 것으로)
-function boardOf(w) {
-  if (!w.planB || w.planB.c !== w.cave) w.planB = { c: w.cave, B: Plan.board(w.cave, (i) => !!(w.doors[i] && w.doors[i].open)) };
-  return w.planB.B;
+// 길 찾기 판 (게임 중의 동굴 그대로, 지금 열린 문은 열린 것으로. 부서진 금 간 바위는 동굴 칸이 바뀌어서 저절로 길이 됨)
+// p를 주면 그 사람의 도구로: 곡괭이는 보이는 금 간 바위를 부수고 가는 길도, 산소 주머니는 짙은 독가스로도
+function boardOf(w, p) {
+  const key = p && (p.tool === 'pick' || p.tool === 'bag') ? p.tool : '';
+  if (!w.planB || w.planB.c !== w.cave) w.planB = { c: w.cave };
+  const open = (i) => !!(w.doors[i] && w.doors[i].open);
+  if (!w.planB[key]) w.planB[key] = Plan.board(w.cave, open, key === 'pick' ? { dig: (g) => !!(w.cracks[g] && w.cracks[g].seen && !w.cracks[g].broken) } : key === 'bag' ? { bag: true } : null);
+  return w.planB[key];
+}
+const takenOf = (w) => (w.keys || []).reduce((m, k, i) => (k.taken ? m | (1 << i) : m), 0);
+// 쓸 수 있는 산소 (산소 주머니를 들었으면 주머니까지)
+const airOf = (p) => p.o2 + (p.tool === 'bag' ? p.bag || 0 : 0);
+
+// ---------- 도구 (7단계) ----------
+// 봇이 도구를 쓰는 때:
+//   방패: 나나 곁의 동료 위로 돌이 떨어지려 하면 듦 (땅에 서 있을 때. 사다리에서는 못 듦). 다 떨어지면 내림
+//   큰 등불: 섬광이 준비됐고 둘레에 드러낼 숨은 것이 있으면 섬광
+//   산소 주머니: 나나 옆 동료의 산소가 모자라면 (35% 아래, 독가스 안이면 1.3초어치 아래) 나눠 줌
+//   곡괭이: 길의 ['dig'] 동작에서 (digStep)
+function useTools(w, p, b, h) {
+  if (!p.tool || w.phase !== 'play') return;
+  if (p.tool === 'shield') {
+    const want = !p.climb && !p.hang && (p.ground || p.shield) && (w.rocks || []).some((r) => crosses(r, p) && Math.abs(r.x - p.x) <= S.P.SHIELD_R + 0.8);
+    if (want && !p.toolHeld) S.toolDown(w, p); else if (!want && p.toolHeld) S.toolUp(w, p);
+    return;
+  }
+  b.tq = (b.tq || 0) - h; if (b.tq > 0) return;
+  b.tq = 0.25;
+  if (p.tool === 'lamp') { if (p.flashCd <= 0 && S.hiddenNear(w, p) > 0) { S.toolDown(w, p); S.toolUp(w, p); } return; }
+  if (p.tool === 'bag') {
+    const k = b.keep; // 짙은 독가스를 지나는 중 (['deep']부터 빠져나올 때까지): 내 산소가 모자랄 때만 씀 (곁의 동료도 같이 받음)
+    if (k) { k.t -= 0.25; if (p.zone === 3) k.inside = true; else if (k.inside || k.t <= 0) b.keep = null; }
+    if (p.bag < 5 || p.bagCd > 0) return;
+    const short = (q) => !q.dead && !q.away && Math.hypot(q.x - p.x, q.y - p.y) <= S.P.BAG_R && q.o2 < Math.max(S.P.O2_MAX * 0.35, S.zoneRate(q.zone || 0) * 1.3);
+    if (b.keep ? short(p) : w.players.some(short)) { S.toolDown(w, p); S.toolUp(w, p); }
+  }
+}
+// ['dig', 덩어리]: 그 금 간 바위에 곡괭이가 닿으면 쪼기 시작 (닿아 있는 동안 저절로 계속). 안 닿으면 그쪽으로 조금씩.
+// 곡괭이가 없거나 (도구를 바꿈) 안 보이면 (숨은 것) 곡괭이 없이 가는 길로 다시 찾음
+function digStep(w, p, b, h, op) {
+  const g = op[1], s = w.cracks && w.cracks[g], k = w.cave.cracks && w.cave.cracks[g];
+  if (!s || !k || s.broken) { S.setInput(p, 0, 0); return next(b); }
+  if (p.tool !== 'pick' || !s.seen) { S.setInput(p, 0, 0); return replan(w, p, b, boardOf(w)); }
+  if (p.ground && dodgeStep(w, p, b)) return;
+  b.t += h;
+  if (b.t > OP_LIMIT) return fail(b, p, '바위를 못 부숨');
+  if (p.dig === g) { S.setInput(p, 0, 0); return; }
+  if (S.digTarget(w, p) === g) { S.setInput(p, 0, 0); S.toolDown(w, p); S.toolUp(w, p); return; }
+  if (p.climb) { S.setInput(p, 0, k.cy < p.y - S.D.HT ? -1 : 1); return; }
+  const dx = k.cx - p.x;
+  S.setInput(p, Math.abs(dx) > 0.15 ? Math.sign(dx) * 0.4 : 0, 0);
+}
+// 지금 자리에서 승강기까지 길을 새로 찾아 그 길로 (B: 길 찾기 판). 못 찾으면 막힘
+function replan(w, p, b, B) {
+  if (b.save) return endSave(w, p, b);
+  const res = p.ground && !p.climb ? Plan.search(B, [here(w, p)], Plan.atLift(B), { mask0: takenOf(w) }) : null;
+  if (!res) return fail(b, p, '갈 길이 없음');
+  b.route = Plan.emit(Plan.pathOf(res), B, {}); b.back = null;
+  b.i = 0; b.t = 0; b.phase = 0; b.done = false; b.failed = null; b.rm = null; b.dm = null;
+  if (!b.route.length) b.done = true;
+}
+// 금 간 바위가 부서졌거나 드러났으면 (w.toolVer가 바뀜): 걷는 중일 때 지금 자리에서 길을 다시 찾아 봐서,
+// 새로 열린 데(부서진 바위 자리 · 내 곡괭이로 부술 바위)로 가는 게 가장 싸면 그 길로 바꿈
+function toolReplan(w, p, b, op) {
+  if (b.cv == null) b.cv = w.toolVer || 0;
+  if (b.cv === (w.toolVer || 0) || b.loop || !w.cave.lift || !p.ground || p.climb || isTied(p) || b.save || b.back || p.inLift) return false;
+  if (!['walk', 'mine', 'wait', 'gems', 'dig', 'climb'].includes(op[0]) || (op[0] === 'climb' && b.phase)) return false;
+  b.cv = w.toolVer || 0;
+  const B = boardOf(w, p), res = Plan.search(B, [here(w, p)], Plan.atLift(B), { mask0: takenOf(w) });
+  if (!res) return false;
+  const path = Plan.pathOf(res), c = w.cave;
+  const opened = (n) => { const g = S.crackOf(c, n.x, n.y - 1); return g >= 0 && w.cracks[g].broken; };
+  if (!path.some((n) => (n.how && n.how.dig != null) || opened(n))) return false;
+  const ops = Plan.emit(path, B, {});
+  if (!ops.length) return false;
+  b.route = ops; b.i = 0; b.t = 0; b.phase = 0; b.done = false; b.failed = null; b.rm = null; b.dm = null;
+  return true;
 }
 
 // ---------- 두 봇이 같이 쓰는 것 (4단계) ----------
 // 떨어지려는 돌(예고 중이거나 떨어지는 중) 밑에 서 있으면 피할 쪽 (-1 | 1). 아니면 0
-// (8단계) 붉어진 용암 틈 · 솟은 불기둥도 낙석처럼 피함 (hazards.js threats: 같은 모양 { x, y, land, st, w })
+// (8단계) 붉어진 용암 틈 · 솟은 불기둥도 낙석처럼 피함 (hazards.js threats: 같은 모양 { x, y, land, st, w, vent })
 function dangers(w) { const t = S.HZ && w.hz ? S.HZ.threats(w) : null; return t && t.length ? (w.rocks || []).concat(t) : w.rocks; }
-function dodge(w, p) {
+function dodge(w, p, b) {
   const rocks = dangers(w);
   if (!rocks || !rocks.length) return 0;
+  if (p.shield) return 0; // (방패를 들었으면 그대로: 돌도 불기둥도 막아 줌)
   const c = w.cave, row = Math.round(p.y);
-  // 그쪽으로 이 바닥을 따라 어디까지 갈 수 있는지 (벽이나 다칠 낭떠러지 앞까지)
+  // 그쪽으로 이 바닥을 따라 어디까지 갈 수 있는지 (벽이나 다칠 낭떠러지 앞까지. 내려서면 길로 돌아감: drive의 dodgeY)
+  // 피하다 턱 아래로 내려선 지 8초가 안 됐으면 턱 끝 앞까지만 (구덩이에 내려섰다 올라오기를 되풀이하지 않게)
+  const maxDrop = b && b.noDrop > w.t ? 0.6 : S.P.STUN_FALL - 1;
   // (8단계) 몸 한쪽이라도 디디고 있으면 서 있는 것으로 봄 (사다리 굴 바로 옆 바닥에 막 내려섰을 때 갈 곳이 없다고 보지 않게)
   //   · 용암 웅덩이 앞에서도 멈춤 (한 칸 낮은 웅덩이라 낭떠러지로는 안 보임)
   const fall = (x) => Math.min(dropAt(c, x - S.D.HW + 0.02, row), dropAt(c, x + S.D.HW - 0.02, row));
@@ -641,32 +776,46 @@ function dodge(w, p) {
     let x = p.x;
     for (let k = 0; k < 30; k++) {
       const nx = x + dir * 0.1;
-      if (S.solid(c, Math.floor(nx + dir * S.D.HW), row - 1) || fall(nx) > S.P.STUN_FALL - 1 || lava(nx)) break;
+      if (S.solid(c, Math.floor(nx + dir * S.D.HW), row - 1) || fall(nx) > maxDrop || lava(nx)) break;
       const drift = fall(nx) > 0 ? 0.5 : 0; // (턱에서 내려서면 공중이라 멈추지 못하고 더 밀려감)
-      if (rocks.some((q) => q !== r && crosses(q, p) && Math.abs(q.x - nx) < needOf(q) + drift && Math.abs(q.x - nx) < Math.abs(q.x - x))) break;
+      if (rocks.some((q) => q !== r && crosses(q, p) && !covered(w, q, p) && Math.abs(q.x - nx) < needOf(q) + drift && Math.abs(q.x - nx) < Math.abs(q.x - x))) break;
       x = nx;
     }
     return x;
   };
   for (const r of rocks) {
     const need = needOf(r);
-    if (!crosses(r, p) || Math.abs(r.x - p.x) > need + 0.2) continue;
+    if (!crosses(r, p) || Math.abs(r.x - p.x) > need + 0.2 || covered(w, r, p)) continue;
     const okL = r.x - room(-1, r) >= need, okR = room(1, r) - r.x >= need;
     const away = p.x >= r.x ? 1 : -1;
     if (away > 0 ? okR : okL) return Math.abs(room(away, r) - p.x) < 0.15 ? 0 : away; // 돌에서 먼 쪽으로 (벽 · 낭떠러지 · 다른 불기둥 앞까지 가면 그 자리에서 버팀)
     if (away > 0 ? okL : okR) return -away;    // 그쪽이 막혔으면 돌 밑을 지나 반대쪽으로
-    if (Math.abs(room(away, r) - p.x) < 0.05) return 0; // (8단계) 양쪽 다 막혔는데 그쪽 바로 앞이 낭떠러지 · 용암이면 그 자리에서 버팀
+    if (Math.abs(room(away, r) - p.x) < 0.05) return 0; // 둘 다 모자라면 먼 쪽 끝까지만 (턱 끝 · 낭떠러지 · 용암 바로 앞이면 그 자리에서 버팀)
     return away;
   }
   return 0;
 }
+// 땅에서 걷거나 기다리는 동작: 떨어지는 돌을 피함 (피하는 중이면 true). 피하다가 턱 아래로 내려섰으면 (낙석 골짜기에서 잦음) 길 찾기로 돌아감
+function dodgeStep(w, p, b) {
+  const esc = dodge(w, p, b);
+  if (esc) { if (b.dodgeY == null) b.dodgeY = p.y; S.setInput(p, esc, 0); return true; }
+  if (b.dodgeY == null) return false;
+  const off = Math.abs(p.y - b.dodgeY) > 0.5; b.dodgeY = null;
+  if (!off || !w.cave.lift || b.loop) return false;
+  b.noDrop = w.t + 8; S.setInput(p, 0, 0); backOnTrack(w, p, b);
+  return true;
+}
 // 돌이 이 사람의 몸 높이를 지나가는지 (아직 위에 있고, 몸보다 아래에 닿음)
 const crosses = (r, p) => r.land > p.y - S.D.HT && r.y < p.y;
+// 같은 바닥의 누가 든 방패가 그 돌을 막아 줌 (sim.js stepRocks의 막는 조건과 같게)
+const shielded = (w, r, p) => w.players.some((s) => s.shield && Math.abs(s.y - p.y) < 0.6 && Math.abs(r.x - s.x) <= S.P.SHIELD_R + S.P.ROCK_W / 2 && (r.top0 == null || r.top0 <= s.y - 1) && r.y < S.domeY(s, r.x - s.x));
+// (8단계) 불기둥은 방패를 든 동료 옆 SHIELD_R 안이면 안 맞음 (hazards.js shielded와 같게). 돌은 위의 shielded
+const covered = (w, r, p) => (r.vent ? w.players.some((s) => s !== p && s.shield && !(s.stun > 0) && !s.dead && Math.abs(s.x - p.x) <= S.P.SHIELD_R + 0.01 && Math.abs(s.y - p.y) < 1.2) : shielded(w, r, p));
 // dir 쪽으로 2.5m 안에 돌이 떨어지는 중이거나 곧 떨어짐 (그 밑으로 걸어 들어가거나 뛰어 지나가지 않게)
 function rockAhead(w, p, dir, far) {
   const rocks = dangers(w);
   if (!rocks) return false;
-  for (const r of rocks) { const d = (r.x - p.x) * dir; if (d > 0 && d < (far || 2.5) && crosses(r, p)) return true; }
+  for (const r of rocks) { const d = (r.x - p.x) * dir; if (d > 0 && d < (far || 2.5) && crosses(r, p) && !covered(w, r, p)) return true; }
   return false;
 }
 // 같은 높이, 8m 안, 평평하게 이어진 바닥에 쓰러진 동료가 있으면 그 x. 없으면 null
@@ -685,7 +834,7 @@ function rescueX(w, p) {
 const GAP = 1.2;
 function crowded(w, p, dir, tx) {
   for (const q of w.players) {
-    if (q === p || !q.isBot || q.botI !== p.botI || !able(q) || !q.ground || Math.abs(q.y - p.y) > 0.3) continue;
+    if (q === p || !q.isBot || q.botI !== p.botI || q.botR !== p.botR || !able(q) || !q.ground || Math.abs(q.y - p.y) > 0.3) continue;
     if ((tx - q.x) * dir <= 0.12) continue; // (그 봇은 다 왔거나 반대쪽으로 감)
     if (q.wdir === -dir) continue;          // (8단계) 마주 오는 봇 (다시 짠 길이 서로 반대쪽: 둘 다 기다리면 안 움직임. 탐험가끼리는 부딪치지 않음)
     const d = (q.x - p.x) * dir; // (앞뒤는 자리로만 정함: 서로 기다리는 일이 없게. 딱 같은 자리면 번호가 작은 쪽이 앞)

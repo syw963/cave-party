@@ -15,6 +15,7 @@
 // 나중 단계에서 새 일(이벤트)을 만들면 아래 EV 표에 한 줄을 더하면 소리가 나요. host.html은 고칠 필요 없어요.
 // 이미 이름을 정해 둔 것 (sim.js가 이 이름으로 w.ev.push 하면 됨, 자리는 e.x · e.y 또는 e.id의 탐험가):
 //   도구      mineRock(곡괭이로 금 간 바위를 칠 때마다) · rockBreak(바위가 부서짐) · flash(큰 등불 섬광) · flashReady(섬광 다시 쓸 수 있음)
+//             (7단계에서 더함) reveal(섬광으로 드러남, e.what 'gem'|'crack') · bag(산소 주머니) · bagFill(주머니가 가득 참) · deep(짙은 독가스) · tool(도구 고름, e.tool에 'bag'도)
 //             hook(갈고리 던짐) · hookCatch(고리에 걸림) · hookMiss(빗나감) · shield(방패 듦, e.on 0이면 내림) · shieldBlock(방패에 막힘)
 //   2층       crumbleWarn(바닥에 금이 감) · crumble(바닥이 꺼짐) · crumbleBack(다시 생김) · batBack(박쥐가 돌아옴) · bats(박쥐 떼 날갯짓, e.k2 세기 0~1) · batSteal(보석을 채 감) · batScatter(빛에 흩어짐) · bubble · splash(e.v)
 //   3층       lavaWarn(틈이 붉어짐) · lava(불기둥) · lavaHit(용암에 닿음) · lavaBubble
@@ -78,6 +79,11 @@ const EV = {
   key: (p) => call(fx, 'gemBig', p),                                              // 열쇠 수정을 주움
   gas: (p) => { call(fx2, 'bubble', p); call(fx2, 'bubble', p); },                // 독가스 굴에 들어섬 (보글보글)
   thin: (p) => call(fx, 'heartbeat', p, 0.35),                                    // 숨 가쁜 구역에 들어섬 (두근)
+  // 7단계 도구 (곡괭이 · 큰 등불 · 방패는 아래 '나중 단계' 줄. 여기는 새로 생긴 일을 있는 소리로)
+  deep: (p) => { call(fx2, 'bubble', p); call(fx2, 'bubble', p); call(fx, 'heartbeat', p, 0.6); }, // 짙은 독가스에 들어섬
+  reveal: (p, e) => call(fx, e.what === 'gem' ? 'gem' : 'pick', p),                // 섬광으로 숨은 보석 · 금 간 바위가 드러남
+  bag: (p) => call(fx, 'tank', p),                                                // 산소 주머니로 산소를 나눠 줌
+  bagFill: (p) => call(fx2, 'bubble', p),                                         // 산소 구역에서 주머니가 가득 참
   // 나중 단계 (위 머리 주석의 이름)
   mineRock: (p) => call(fx2, 'pickSwing', p),
   rockBreak: (p) => call(fx2, 'rockBreak', p),
