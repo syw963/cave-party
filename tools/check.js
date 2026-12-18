@@ -3,6 +3,7 @@
 // 4단계: 보석 · 낙석 · 승강기 · 결과, 1층을 봇으로 끝까지, 1층에서 마구 누르기 (보석 수가 안 맞는 일이 없는지)
 // 5단계: 밧줄 아이템 (상자 · 묶기 · 시간 · 풀기 · 한 줄), 1층 밧줄 방 넷 (혼자는 기절 · 둘이면 건넘), 둘이 누르는 문, 사람 + 봇 짝, 동료 곁으로
 // 7단계: 도구 넷 (곡괭이 · 큰 등불 섬광 · 방패 · 산소 주머니), 금 간 바위 · 숨은 것 · 낙석 골짜기 · 짙은 독가스
+// 8단계: 원정 (층 넘어가기 · 투표 · 원정 점수), 붕괴 (기름이 바닥나면 머리 위로 돌), 완급 (위험 빠르기 0.5~1.5배), 인원별 기름. 원정 수천 번은 cavecheck --trip
 // 6단계: 무작위 동굴 (방 조각 검사 · 같은 번호는 같은 동굴 · 밧줄 · 열쇠 없이는 못 감 · 봇이 끝까지). 수천 개는 tools/cavecheck.js
 //        봇이 쓰러진 동료 구하기 ('동료 곁으로' · 혼자 남아 더 못 가면 실패). 수천 번은 tools/rescuecheck.js
 //   node tools/check.js          → 전부 (40초쯤). 등불 기름 · 빛과 그림자 계산도 봐요
@@ -251,25 +252,26 @@ console.log('\n등불 기름');
   run(w, 5);
   ok(w.oil === S.P.OIL_MAX, '아무도 움직이기 전에는 기름이 줄지 않음');
   S.setInput(p, 0.5, 0); run(w, 10);
-  ok(near(w.oil, S.P.OIL_MAX - 10, 0.05), '누구든 움직이기 시작하면 1초에 1초씩 줆 (탐험대가 함께 씀)', `10초 뒤 ${w.oil.toFixed(1)}초 남음`);
+  // (8단계: 탐험대가 4명보다 적으면 처음 움직이는 순간 기름을 더 받음. 여기는 혼자라 3명 몫)
+  ok(w.oilBonus === Math.round(S.P.OIL_MAX * S.P.OIL_FEW * 3) && near(w.oil, S.P.OIL_MAX + w.oilBonus - 10, 0.05), '누구든 움직이기 시작하면 1초에 1초씩 줆 (탐험대가 함께 씀)', `10초 뒤 ${w.oil.toFixed(1)}초 남음 (혼자라 처음에 ${w.oilBonus}초 더)`);
   ok(near(S.lampR(S.P.OIL_MAX), S.P.LAMP_MAX, 1e-9) && near(S.lampR(S.P.OIL_MAX / 2), (S.P.LAMP_MAX + S.P.LAMP_MIN) / 2, 1e-9) && near(S.lampR(0), S.P.LAMP_MIN, 1e-9) && near(S.lampR(S.P.OIL_MAX * 3), S.P.LAMP_MAX, 1e-9),
     `등불 반지름: 가득 ${S.P.LAMP_MAX}m → 반 ${(S.P.LAMP_MAX + S.P.LAMP_MIN) / 2}m → 바닥 ${S.P.LAMP_MIN}m (넘쳐도 가득일 때 크기)`);
   S.setInput(p, 0, 0); w.ev.length = 0;
-  run(w, S.P.OIL_MAX, () => { p.o2 = S.P.O2_MAX; }); // (산소는 따로 시험)
+  run(w, S.P.OIL_MAX + w.oilBonus, () => { p.o2 = S.P.O2_MAX; }); // (산소는 따로 시험)
   ok(w.oil === 0 && evs(w, 'oilLow') === 1 && evs(w, 'oilOut') === 1 && !(p.stun > 0), `${S.P.OIL_LOW}초 남으면 한 번, 바닥나면 한 번 알림 (등불이 작아질 뿐 쓰러지지는 않음)`);
 }
 {
   const rows = flat(30); rows[7] = '#S    J     J' + rows[7].slice(13);
   const w = S.createWorld({ rows, jarBack: 5 }); const p = S.addPlayer(w, 1); w.ev.length = 0;
   p.go = true; S.setInput(p, 1, 0); run(w, 2.5);
-  ok(near(w.oil, S.P.OIL_MAX - 2.5 + S.P.OIL_JAR * 2, 0.05) && w.jars[0].taken && w.jars[1].taken && evs(w, 'jar') === 2, '기름 항아리에 닿으면 탐험대 기름이 늘어남 (가득 찬 것보다 많아져도 됨)', `${w.oil.toFixed(1)}초`);
+  ok(near(w.oil, S.P.OIL_MAX + w.oilBonus - 2.5 + S.P.OIL_JAR * 2, 0.05) && w.jars[0].taken && w.jars[1].taken && evs(w, 'jar') === 2, '기름 항아리에 닿으면 탐험대 기름이 늘어남 (가득 찬 것보다 많아져도 됨)', `${w.oil.toFixed(1)}초`);
   run(w, 4);
   ok(!w.jars[0].taken && evs(w, 'jarBack') === 1, '시험 동굴에서는 가져간 항아리가 정해진 시간 뒤 다시 생김');
   w.oil = 3; w.oilLow = w.oilOut = true; w.jars[1].taken = true; S.resetFloor(w);
   ok(w.oil === S.P.OIL_MAX && !w.oilLow && !w.oilOut && !w.jars[1].taken, '모두 처음 자리로 돌아가면 기름이 가득 차고 항아리도 다시 놓임');
 }
 {
-  const { w, p } = mk(flat(40)); p.go = true; p.done = true; const o = w.oil; run(w, 3);
+  const { w, p } = mk(flat(40)); p.go = true; p.done = true; run(w, 0.1); const o = w.oil; run(w, 3);
   ok(w.oil === o, '움직일 수 있는 사람이 없으면 (모두 도착 · 쓰러짐 · 끊김) 기름이 멈춤');
 }
 
@@ -500,18 +502,21 @@ function rockCave() {
 }
 {
   const keep = { ROCK_START: S.P.ROCK_START, ROCK_EVERY: S.P.ROCK_EVERY }; S.P.ROCK_START = 0; S.P.ROCK_EVERY = 0.5;
-  const w = rockCave(), p = S.addPlayer(w, 1); S.place(w, p, 9.5, 8); p.go = true; w.goT = 0; w.rockT = 0.01; w.ev.length = 0;
+  // (8단계: 서 있는 사람이 모두 그 밑인 자리에는 안 떨어짐. 그래서 멀리 선 동료를 하나 더 세우고, 돌은 첫 사람을 노리게 rnd를 고정)
+  const w = rockCave(), p = S.addPlayer(w, 1), far = S.addPlayer(w, 2); S.place(w, p, 9.5, 8); S.place(w, far, 17.5, 8); p.go = true; w.goT = 0; w.rockT = 0.01; w.rnd = () => 0; w.ev.length = 0;
   run(w, 0.1);
   const warn = w.ev.find((e) => e.k === 'rockWarn');
   ok(warn && warn.x === 9.5 && w.rocks.length === 1 && w.rocks[0].st === 0, '움직이는 사람 가까이의 낙석 자리(!)에서 예고 (천장이 흔들림)');
   let fallAt = 0, t = 0; run(w, 2, () => { t += H; if (!fallAt && w.ev.some((e) => e.k === 'rockFall')) fallAt = t; });
   ok(near(fallAt + 0.1, S.P.ROCK_WARN, 0.03) && p.stun > 0 && w.ev.some((e) => e.k === 'stun' && e.rock && e.id === 1), `${S.P.ROCK_WARN}초 예고 뒤 떨어지고, 밑에 있으면 맞아 기절`, `${(fallAt + 0.1).toFixed(2)}초에 떨어짐`);
-  const w2 = rockCave(), q = S.addPlayer(w2, 1); S.place(w2, q, 9.5, 8); q.go = true; w2.goT = 0; w2.rockT = 0.01;
+  const w2 = rockCave(), q = S.addPlayer(w2, 1), far2 = S.addPlayer(w2, 2); S.place(w2, q, 9.5, 8); S.place(w2, far2, 17.5, 8); q.go = true; w2.goT = 0; w2.rockT = 0.01; w2.rnd = () => 0;
   run(w2, 0.3); S.setInput(q, 1, 0); run(w2, 2);
   ok(!(q.stun > 0) && w2.ev.some((e) => e.k === 'rockLand' && !e.hit), '예고를 보고 비키면 안 맞음');
   const w3 = rockCave(), a = S.addPlayer(w3, 1), b = S.addPlayer(w3, 2), c3 = S.addPlayer(w3, 3);
   for (const z of [a, b, c3]) { S.place(w3, z, z === c3 ? 12.5 : 9.5, 8); z.go = true; } w3.goT = 0; a.stun = b.stun = 30; w3.rockT = 0.01; run(w3, 1.5); // (셋째는 떨어져 있어 일으키지 않음)
   ok(!w3.ev.some((e) => e.k === 'rockWarn'), '두 사람 이상 쓰러져 있으면 새 낙석이 안 생김 (숨 돌릴 틈)');
+  const w4 = rockCave(), s1 = S.addPlayer(w4, 1); S.place(w4, s1, 9.5, 8); s1.go = true; w4.goT = 0; w4.rockT = 0.01; run(w4, 3);
+  ok(!w4.ev.some((e) => e.k === 'rockWarn'), '(8단계) 서 있는 사람이 모두 그 밑인 자리에는 안 떨어짐 (돌 하나에 탐험대가 모두 쓰러져 바로 실패하지 않게)');
   Object.assign(S.P, keep);
 }
 
@@ -1028,6 +1033,90 @@ console.log('\n도구 (7단계): 곡괭이 · 큰 등불 · 방패 · 산소 주
   const sn = S.snapshot(w)[0];
   ok(sn[10] === 2 && sn[11] > 9 && (sn[5] & 524288), '모습에 든 도구 · 섬광 · 다시 쓰기까지 남은 초가 실림');
   ok(!S.setTool(w, p, 'hook') && p.tool === 'lamp' && S.TOOLS.length === 4, '도구는 넷 (곡괭이 · 큰 등불 · 방패 · 산소 주머니)');
+}
+
+console.log('\n원정 · 붕괴 · 완급 · 인원별 기름 (8단계)');
+{
+  const Trip = require('../trip.js');
+  // 인원별 기름: 4명보다 적으면 모자란 사람마다 OIL_FEW 만큼 더 (처음 움직이는 순간 한 번)
+  const bonusOf = (n) => { const w = S.createWorld({ rows: flat(30) }); const ps = []; for (let i = 0; i < n; i++) ps.push(S.addPlayer(w, i + 1)); ps[0].go = true; run(w, 0.05); return w.oilBonus; };
+  const b = [1, 2, 3, 4].map(bonusOf);
+  ok(b[0] === Math.round(S.P.OIL_MAX * S.P.OIL_FEW * 3) && b[1] === Math.round(S.P.OIL_MAX * S.P.OIL_FEW * 2) && b[2] === Math.round(S.P.OIL_MAX * S.P.OIL_FEW) && b[3] === 0, '탐험대가 4명보다 적으면 처음 기름을 더 받음 (모자란 사람마다 10%)', `1명 +${b[0]} · 2명 +${b[1]} · 3명 +${b[2]} · 4명 +${b[3]}초`);
+}
+{
+  // 완급: 아무도 안 쓰러진 채 움직이면 빨라지고, 쓰러지면 느려짐 (0.5 ~ 1.5배)
+  const w = S.createWorld({ rows: flat(40) }), a = S.addPlayer(w, 1), b = S.addPlayer(w, 2); a.go = true; w.oil = 1e4; // (기름이 바닥나 붕괴 돌에 맞지 않게)
+  ok(w.pace === 1, '완급: 처음은 1배');
+  const air = () => { a.o2 = b.o2 = S.P.O2_MAX; }; // (산소는 따로 시험)
+  run(w, 20, air);
+  ok(near(w.pace, 1 + S.P.PACE_UP * 20, 0.02), `움직이는 동안 1초에 ${S.P.PACE_UP}배씩 빨라짐`, `20초 뒤 ${w.pace.toFixed(2)}배`);
+  run(w, 200, air);
+  ok(w.pace === S.P.PACE_MAX, `가장 빨라도 ${S.P.PACE_MAX}배`);
+  S.place(w, a, 30.5, 7); b.fallFrom = b.y - 5; b.ground = false; b.vy = 12; run(w, 0.3); // (5m에서 떨어져 기절. 동료는 멀리 있어 안 일으킴)
+  ok(b.stun > 0 && near(w.pace, S.P.PACE_MAX - S.P.PACE_STUN, 1e-9), `쓰러지면 ${S.P.PACE_STUN}배 느려지고`, `${w.pace.toFixed(2)}배`);
+  const p0 = w.pace; run(w, 2);
+  ok(w.pace === p0, '쓰러진 사람이 있는 동안은 안 빨라짐');
+  for (let i = 0; i < 6; i++) { b.stun = 0; b.dead = false; b.fallFrom = b.y - 5; b.ground = false; b.vy = 12; run(w, 0.3); }
+  ok(w.pace === S.P.PACE_MIN, `가장 느려도 ${S.P.PACE_MIN}배`);
+  // 낙석은 완급만큼 빨리, 골짜기 돌은 그대로
+  const keep = { ROCK_START: S.P.ROCK_START }; S.P.ROCK_START = 0;
+  const gap = (pace) => { const w2 = S.createWorld({ rows: (() => { const r = flat(30); r[1] = '#   !       !        !     #'.padEnd(29) + '#'; return r; })() }); const p = S.addPlayer(w2, 1), q = S.addPlayer(w2, 2); S.place(w2, p, 4.5, 8); S.place(w2, q, 25.5, 8); p.go = true; w2.goT = 0; w2.pace = pace; w2.rockT = 6; let t = 0; run(w2, 10, () => { t += H; w2.pace = pace; if (w2.ev.some((e) => e.k === 'rockWarn')) return false; }); return t; };
+  const g1 = gap(1), g15 = gap(1.5);
+  ok(near(g1, 6, 0.05) && near(g15, 4, 0.05), '낙석은 완급만큼 빨리 옴 (1.5배면 6초 → 4초)', `1배 ${g1.toFixed(2)}초 · 1.5배 ${g15.toFixed(2)}초`);
+  Object.assign(S.P, keep);
+}
+{
+  // 붕괴: 기름이 바닥나 있는 동안 땅에 선 사람 근처 천장에서 돌 (시간제한 없음: 판을 끝내지는 않음). 항아리로 기름이 생기면 멈춤
+  const rows = ['#'.repeat(40), ...Array(9).fill('#' + ' '.repeat(38) + '#'), '#S' + ' '.repeat(37) + '#', '#'.repeat(40)];
+  const w = S.createWorld({ rows }), a = S.addPlayer(w, 1), b = S.addPlayer(w, 2); S.place(w, a, 8.5, 10); S.place(w, b, 28.5, 10); a.go = true;
+  run(w, 0.1); w.oil = 0.05; w.ev.length = 0;
+  let first = -1, warns = 0, hitAll = false, t = 0;
+  run(w, 30, () => { t += H; a.o2 = b.o2 = S.P.O2_MAX; for (const e of w.ev) { if (e.k === 'rockWarn' && e.quake) { warns++; if (first < 0) first = t; } if (e.k === 'fail' || e.k === 'wipe') hitAll = true; } w.ev.length = 0; if (a.stun > 0) { a.stun = 0; } if (b.stun > 0) { b.stun = 0; } });
+  ok(w.quake > 25 && first > 0 && first < 2, '기름이 바닥나면 붕괴: 곧 천장에서 돌이 떨어지기 시작함', `처음 돌 ${first.toFixed(1)}초`);
+  const expect = 30 / ((S.P.QUAKE_EVERY + S.P.QUAKE_MIN) / 2);
+  ok(warns >= expect * 0.6 && warns <= 30 / S.P.QUAKE_MIN * 1.3 + 2, `돌 간격은 ${S.P.QUAKE_EVERY}초에서 ${S.P.QUAKE_MIN}초까지 차츰 짧아짐`, `30초에 ${warns}개`);
+  ok(!hitAll, '붕괴 돌 하나에 탐험대가 모두 쓰러져 판이 끝나는 일은 없음');
+  const keep = w.jars.length; w.oil = 20; run(w, 0.1);
+  ok(w.quake < 0, '기름이 생기면 (항아리) 붕괴가 멈춤', keep ? '' : '기름을 넣어 봄');
+  // 혼자면 머리 위로는 안 떨어뜨림
+  const w2 = S.createWorld({ rows }), s1 = S.addPlayer(w2, 1); S.place(w2, s1, 8.5, 10); s1.go = true; run(w2, 0.1); w2.oil = 0;
+  let over = 0; run(w2, 20, () => { s1.o2 = S.P.O2_MAX; s1.stun = 0; for (const e of w2.ev) if (e.k === 'rockWarn' && Math.abs(e.x - s1.x) < S.P.ROCK_W / 2 + S.D.HW + 0.35) over++; w2.ev.length = 0; });
+  ok(over === 0, '혼자 남은 사람 머리 위로는 붕괴 돌이 안 떨어짐 (옆으로 비켜 떨어짐)');
+}
+{
+  // 원정 점수: 앞 층 점수 + 이 층 + 수레, 마지막 층이면 완주 보너스
+  const w = S.createWorld(Floor1, { trip: { prev: 250, last: true } }); S.addPlayer(w, 1); w.cart = 40; w.carried = 0; w.goT = 0; w.oil = 100;
+  const r = S.makeResult(w, true, 0, 0);
+  ok(r.trip === 1 && r.prev === 250 && r.bonus === Math.round(40 * S.P.TRIP_BONUS) && r.score === 250 + r.floorPts + 40 + r.bonus, '원정 점수 = 앞 층들 점수 + 이 층(도착 · 별 · 기름) + 수레 보석, 3층까지 마치면 수레의 반만큼 완주 보너스', `점수 ${r.score} = 250 + ${r.floorPts} + 40 + ${r.bonus}`);
+  const w2 = S.createWorld(Floor1, { trip: { prev: 120, last: false } }); S.addPlayer(w2, 1); w2.cart = 30; w2.goT = 0;
+  const r2 = S.makeResult(w2, false, 3, 15);
+  ok(r2.score === 120 + 30 && r2.bonus === 0 && r2.floorPts === 0, '실패한 층은 점수가 없고 앞 층 점수와 남은 수레만', `점수 ${r2.score}`);
+}
+{
+  const Trip = require('../trip.js');
+  const t = Trip.create(77, 1), res = (floor, ok, floorPts, cart, score) => ({ floor, ok, floorPts, cart, score, starN: 3, gems: 5, time: 80, bonus: 0 });
+  ok(t.floor === 1 && !t.end && !Trip.canGoDown(t), '원정은 1층부터 (층을 마치기 전에는 투표 없음)');
+  Trip.addFloor(t, res(1, true, 150, 20, 170));
+  ok(!t.end && Trip.canGoDown(t) && Trip.info(t).prev === 150 && !Trip.info(t).last, '1층을 마치면 투표할 수 있고, 다음 층은 앞 층 점수를 이어받음');
+  let v = Trip.openVote(t, 0);
+  Trip.cast(t, 1, true); Trip.cast(t, 2, false);
+  ok(Trip.step(t, 5000, [1, 2, 3]) === '' && t.vote, '투표 중에는 아직 안 정함');
+  ok(Trip.step(t, Trip.P.VOTE_T * 1000, [1, 2, 3]) === 'up' && t.end === 'up', '동률(1:1)이면 올라감 (누르지 않은 사람은 세지 않음)');
+  const t2 = Trip.create(77, 1); Trip.addFloor(t2, res(1, true, 150, 20, 170)); Trip.openVote(t2, 0);
+  Trip.cast(t2, 1, true); Trip.cast(t2, 2, true); Trip.cast(t2, 3, false);
+  ok(Trip.step(t2, 1000, [1, 2, 3]) === '' && t2.vote.until === 1000 + Trip.P.VOTE_QUICK * 1000, `모두 누르면 ${Trip.P.VOTE_QUICK}초만 더 기다림 (마음 바꿀 틈)`);
+  Trip.cast(t2, 3, true);
+  ok(Trip.step(t2, 3000, [1, 2, 3]) === 'down' && t2.floor === 2 && !t2.end, '과반이 "더 내려간다"면 다음 층');
+  Trip.addFloor(t2, res(2, true, 140, 60, 370));
+  ok(Trip.info(t2).prev === 290 && Trip.addFloor(t2, res(2, true, 999, 0, 0)) === '' && t2.floors.length === 2, '같은 층 결과는 두 번 안 들어감');
+  Trip.openVote(t2, 0); ok(Trip.step(t2, Trip.P.VOTE_T * 1000, [1]) === 'up', '아무도 안 누르면 올라감 (원정 끝)');
+  const t3 = Trip.create(5, 1); Trip.addFloor(t3, res(1, true, 150, 20, 170)); Trip.openVote(t3, 0); Trip.cast(t3, 1, true); Trip.step(t3, 99999, [1]);
+  Trip.addFloor(t3, res(2, false, 0, 10, 160));
+  ok(t3.end === 'fail' && !Trip.canGoDown(t3), '어느 층이든 실패하면 원정 끝');
+  const t4 = Trip.create(5, 3); Trip.addFloor(t4, res(3, true, 150, 20, 180));
+  ok(t4.end === 'clear' && Trip.info(t4).last, '3층까지 마치면 원정 완주');
+  const t5 = Trip.create(5, 1); Trip.addFloor(t5, res(1, true, 150, 20, 170)); Trip.openVote(t5, 0); Trip.cast(t5, 1, true); Trip.cast(t5, 2, false); Trip.drop(t5, 2);
+  ok(Trip.decide(t5) === 'down', '나간 사람의 표는 뺌');
 }
 
 console.log('\n1층에서 마구 누르기 (보석 · 낙석 · 승강기 · 밧줄 아이템 포함)');

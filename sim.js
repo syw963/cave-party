@@ -110,6 +110,19 @@
     BAG_CD: 1,         // 산소 주머니를 한 번 누르고 다시 누를 수 있기까지
     DEEP_RATE: 30,     // 짙은 독가스 (산소 주머니로 지나가는 사다리 굴 · 막다른 굴): 산소가 이만큼 배로 빨리 줆 (75초 산소면 2.5초: 9m 사다리 굴을 숨 한 번으로는 못 내려감)
     FALL_EVERY: 2.6,   // 낙석 골짜기: 안에 사람이 있으면 평균 이 간격으로 그 사람 근처 천장에서 돌이 떨어짐
+    // ---- 8단계: 붕괴 · 완급 조절 · 원정 ----
+    // 붕괴: 기름이 바닥나면 동굴이 무너지기 시작함. 위에서 쫓아 내려오는 벽은 없음 (2026-12-07 정우 "시간제한은 하지마").
+    //   대신 서 있는 사람 머리 근처 천장에서 돌이 쉼 없이 떨어짐 (1초 예고 · 방패로 막힘). 기름 항아리를 주우면 멈춤
+    QUAKE_EVERY: 5,    // 붕괴가 막 시작됐을 때 돌 간격 (초)
+    QUAKE_MIN: 2,      // 기름 없이 오래 버틸수록 짧아져 QUAKE_RAMP초 뒤에는 이 간격
+    QUAKE_RAMP: 60,
+    // 완급 조절: 낙석 · 골짜기 돌 · 용암 분출이 나오는 빠르기 배율 (층마다 1에서 시작). 낙석은 12초 → 8 ~ 24초
+    PACE_MIN: 0.5,
+    PACE_MAX: 1.5,
+    PACE_UP: 0.01,     // 아무도 쓰러져 있지 않은 채 움직이는 동안 초마다 이만큼 빨라짐 (1 → 1.5까지 50초)
+    PACE_STUN: 0.25,   // 누가 쓰러질 때마다 이만큼 느려짐
+    OIL_FEW: 0.1,      // 탐험대가 4명보다 적으면 한 명 모자랄 때마다 처음 기름이 이만큼 더 (3명 1.1배 · 2명 1.2배 · 1명 1.3배. 봇도 한 명)
+    TRIP_BONUS: 0.5,   // 원정: 3층까지 마치면 수레 보석의 이만큼을 더 줌 (완주 보너스. 기획서 '1.5배')
   };
   const P = Object.assign({}, DEFAULTS);
   // 큰 화면에서 켜 둔 채 바꿔 볼 수 있는 값: [가장 작게, 가장 크게, 한 칸]
@@ -121,6 +134,7 @@
     OIL_MAX: [30, 600, 10], OIL_JAR: [5, 60, 5], LAMP_MAX: [3, 10, 0.5], LAMP_MIN: [1, 4, 0.5],
     GEM_T: [0.2, 3, 0.1], GEM_BIG_T: [0.5, 5, 0.1], ROCK_EVERY: [3, 60, 1], ROCK_WARN: [0.3, 2, 0.1],
     PICK_T: [0.5, 4, 0.1], FLASH_CD: [3, 30, 1], FLASH_R: [4, 16, 0.5], SHIELD_WALK: [0.2, 1, 0.05], BAG_MAX: [20, 200, 5], DEEP_RATE: [5, 40, 1], FALL_EVERY: [1, 10, 0.2],
+    QUAKE_EVERY: [1, 20, 0.5], QUAKE_MIN: [0.5, 10, 0.5], PACE_UP: [0, 0.05, 0.005], PACE_STUN: [0, 1, 0.05], OIL_FEW: [0, 0.5, 0.05],
   };
   // 위 숫자에서 따라 나오는 값
   const D = { G_UP: 0, JUMP_V: 0, HW: 0, HT: 0 };
@@ -302,6 +316,8 @@
       phase: 'play', bag: 0, cart: 0, carried: 0, liftWait: 0, liftT: 0, liftIn: 0, liftNeed: 0, goT: -1, mined: { small: 0, big: 0 }, result: null,
       boxes: cave.boxes.map(() => ({ out: 0 })), doors: cave.doors.map(() => ({ open: false, t: 0, n: 0 })), keys: cave.keys.map(() => ({ taken: false })),
       cracks: cave.cracks.map((k) => ({ broken: false, seen: !k.hidden, prog: 0, n: 0 })), falls: cave.falls.map(() => ({ t: 0 })), toolVer: 0,
+      pace: 1, quake: -1, quakeT: 0, oilBonus: 0,
+      trip: (opts && opts.trip) || null, // (8단계 원정) { prev: 앞 층들에서 받은 점수, last: 원정의 마지막 층인지 } · 서버가 넣음
       rnd: rng((opts && opts.seed) || 12345) };
     resetRun(w);
     return w;
@@ -314,6 +330,7 @@
     w.oil = P.OIL_MAX; w.oilLow = false; w.oilOut = false;
     for (const g of w.gems) { g.taken = false; g.prog = 0; g.n = 0; g.seen = !g.hidden; }
     w.loose = []; w.rocks = []; w.rockT = P.ROCK_EVERY; w.goT = -1;
+    w.pace = 1; w.quake = -1; w.quakeT = P.QUAKE_EVERY; w.oilBonus = 0; // (8단계) 완급 · 붕괴 · 인원별 기름
     w.phase = 'play'; w.bag = 0; w.carried = 0; w.liftWait = 0; w.liftT = 0; w.liftIn = 0; w.liftNeed = 0; w.result = null; w.wiped = false;
     w.mined = { small: 0, big: 0 };
     if (!w.rope) for (const r of w.ropes.slice()) untie(w, r, 'reset', true);
@@ -514,7 +531,7 @@
     } else if (!p.dead) w.ev.push({ k: 'land', id: p.id, v: Math.round(v * 10) / 10 });
   }
   // 쓰러짐 (높이 떨어짐 · 산소 떨어짐 · 낙석): DIE_T 안에 동료가 일으켜 주지 않으면 사망. 탐험대가 캔 보석을 몇 개 흘림
-  function faint(w, p) { p.stun = P.DIE_T; p.revive = 0; p.rescuer = 0; p.buf = 0; p.st.stuns++; dropGems(w, p); }
+  function faint(w, p) { p.stun = P.DIE_T; p.revive = 0; p.rescuer = 0; p.buf = 0; p.st.stuns++; dropGems(w, p); w.pace = Math.max(P.PACE_MIN, (w.pace || 1) - P.PACE_STUN); } // (8단계 완급: 쓰러지면 위험이 느려짐)
   // 흘린 보석: 쓰러진 자리 양옆 바닥에 흩어짐. 멀쩡한 사람이 닿으면 다시 주움
   function dropGems(w, p) {
     const n = Math.min(P.GEM_DROP, Math.floor(w.bag)); if (n <= 0 || w.phase !== 'play') return;
@@ -1358,7 +1375,7 @@
       const z = c.falls[i], s = w.falls[i];
       const inside = w.goT < 0 ? [] : w.players.filter((p) => !down(p) && !p.away && !p.inLift && p.x >= z.x0 && p.x <= z.x1 && waist(p) >= z.y0 && waist(p) <= z.y1);
       if (!inside.length) { s.t = Math.max(s.t, P.FALL_EVERY * 0.5); continue; }
-      s.t -= h;
+      s.t -= h; // (8단계 완급은 골짜기에 안 씀: 방패로 넘게 7단계에서 맞춘 빠르기 그대로. 빨라지면 돌이 한 사람을 붙잡아 둠)
       if (s.t > 0 || stunned >= 2 || w.rocks.some((r) => r.gully === i)) continue;
       const aim = inside.filter((p) => !p.climb && !p.hang); // (사다리 · 줄에 매달린 사람은 비킬 수 없어서 안 노림)
       s.t = aim.length && spawnFall(w, i, aim[Math.floor(w.rnd() * aim.length)]) ? P.FALL_EVERY * (0.7 + w.rnd() * 0.6) : 0.25;
@@ -1427,11 +1444,16 @@
   // (7단계) 낙석 골짜기의 돌(gully)은 따로 셈. 방패 빛막에 닿은 돌은 거기서 부서짐
   function stepRocks(w, h) {
     const c = w.cave, stunned = w.players.filter((p) => p.stun > 0).length;
-    if (c.rockSpots.length && w.goT >= 0 && w.t - w.goT >= P.ROCK_START && !w.rocks.some((r) => !(r.gully >= 0)) && stunned < 2) {
-      w.rockT -= h;
+    if (c.rockSpots.length && w.goT >= 0 && w.t - w.goT >= P.ROCK_START && !w.rocks.some((r) => !(r.gully >= 0) && !r.quake) && stunned < 2) {
+      w.rockT -= h * (w.pace || 1); // (8단계 완급 조절: 0.5 ~ 1.5배)
       if (w.rockT <= 0) w.rockT = spawnRock(w) ? P.ROCK_EVERY * (2 / 3 + w.rnd() * 2 / 3) : 1;
     }
     if (c.falls.length) stepFalls(w, h, stunned);
+    // 붕괴 (8단계): 기름이 바닥난 동안. 두 사람 이상 쓰러져 있으면 쉼 (기획서는 붕괴만 예외였지만, 시간제한 없이 하기로 해서 붕괴가 판을 강제로 끝내지 않게)
+    if (w.quake >= 0 && stunned < 2) {
+      w.quakeT -= h;
+      if (w.quakeT <= 0) w.quakeT = spawnQuake(w) ? quakeGap(w) * (0.75 + w.rnd() * 0.5) : 0.4;
+    }
     const shields = w.players.filter((p) => p.shield);
     for (let k = w.rocks.length - 1; k >= 0; k--) {
       const r = w.rocks[k]; r.t += h;
@@ -1456,11 +1478,44 @@
       if (r.y >= r.land) { w.ev.push({ k: 'rockLand', rid: r.id, x: r.x, y: r.land, hit: r.hit.length }); w.rocks.splice(k, 1); }
     }
   }
+  // 붕괴 돌 간격: 시작할 때 QUAKE_EVERY에서 QUAKE_RAMP초에 걸쳐 QUAKE_MIN까지
+  function quakeGap(w) { return P.QUAKE_EVERY + (P.QUAKE_MIN - P.QUAKE_EVERY) * Math.min(1, Math.max(0, w.quake) / P.QUAKE_RAMP); }
+  // 붕괴 돌: 땅에 선 사람 하나를 골라 그 근처(가는 쪽으로 조금 앞) 천장에서. 골짜기 돌과 같은 공정 규칙:
+  //   서 있는 사람이 모두 그 밑이면 안 떨어뜨림 (돌 하나에 탐험대가 모두 쓰러지지 않게. 혼자면 머리 위로는 안 떨어짐), 사다리 · 줄에 매달린 사람 위로도 안 떨어뜨림
+  function spawnQuake(w) {
+    const c = w.cave, L = c.lift;
+    // (밧줄 방 안 · 밧줄에 묶인 사람은 안 노림: 구덩이 · 틈에서는 비킬 데가 없고, 묶인 짝까지 같이 무너짐)
+    const inRoom = (x, y) => roomAt(c, x, y) >= 0;
+    const who = w.players.filter((p) => !down(p) && !p.away && !p.inLift && p.ground && !p.climb && !p.hang && !p.rp && !p.rn && !inRoom(p.x, p.y - 0.5) && !(HZ && HZ.onCrumble(w, p))); // (무너지는 바닥 위에서도 안 노림: 기다리면 꺼짐)
+    if (!who.length) return false;
+    const p = who[Math.floor(w.rnd() * who.length)];
+    const standing = w.players.filter((q) => !down(q) && !q.away), reachX = P.ROCK_W / 2 + D.HW + 0.35;
+    for (let k = 0; k < 4; k++) {
+      const col = Math.floor(p.x + p.vx * 0.5 + (w.rnd() * 2 - 1) * 1.5), cx = col + 0.5;
+      if (L && cx > L.x0 - 1 && cx < L.x1 + 1) continue;
+      if (inRoom(cx, p.y - 0.5)) continue;
+      let y = Math.floor(p.y - 0.5); if (solid(c, col, y)) continue;
+      while (y > 0 && !solid(c, col, y - 1) && p.y - y < 10) y--;
+      if (!solid(c, col, y - 1) || p.y - y < 2.2) continue; // 천장이 없거나 너무 낮음
+      const land = landRow(c, col, y);
+      if (standing.length && standing.every((q) => Math.abs(q.x - cx) < reachX && q.y > y && q.y <= land + 0.05)) continue;
+      if (w.players.some((q) => (q.climb || q.hang) && !down(q) && Math.abs(q.x - cx) < reachX && q.y > y - 1 && q.y <= land + 1)) continue;
+      if (w.rocks.some((r) => Math.abs(r.x - cx) < 1)) continue;
+      const r = { id: w.rockId++, x: cx, y, top0: y, land, st: 0, t: 0, vy: 0, hit: [], gully: -1, quake: 1 };
+      w.rocks.push(r);
+      w.ev.push({ k: 'rockWarn', rid: r.id, x: r.x, y, land, quake: 1 });
+      return true;
+    }
+    return false;
+  }
   function spawnRock(w) {
     const c = w.cave, who = w.players.filter((p) => !down(p) && !p.away && !p.inLift && (p.ground || p.climb || p.hang));
     if (!who.length) return false;
     const p = who[Math.floor(w.rnd() * who.length)], L = c.lift;
-    const near = c.rockSpots.filter((s) => Math.abs(s.x - p.x) <= P.ROCK_NEAR && s.land >= p.y - 1.2 && s.land <= p.y + 1.2 && s.top < p.y - D.HT - 0.5 && !(L && s.x > L.x0 - 1 && s.x < L.x1 + 1));
+    // (8단계) 골짜기 · 붕괴 돌과 같은 공정 규칙: 서 있는 사람이 모두 그 밑인 자리는 빼고 (둘이 붙어 사다리를 타려다 돌 하나에 같이 쓰러져 바로 실패하지 않게)
+    const standing = w.players.filter((q) => !down(q) && !q.away), reachX = P.ROCK_W / 2 + D.HW + 0.35;
+    const allUnder = (s) => standing.length > 0 && standing.every((q) => Math.abs(q.x - s.x) < reachX && q.y > s.top && q.y <= s.land + 0.05);
+    const near = c.rockSpots.filter((s) => Math.abs(s.x - p.x) <= P.ROCK_NEAR && s.land >= p.y - 1.2 && s.land <= p.y + 1.2 && s.top < p.y - D.HT - 0.5 && !(L && s.x > L.x0 - 1 && s.x < L.x1 + 1) && !allUnder(s));
     if (!near.length) return false;
     const s = near[Math.floor(w.rnd() * near.length)];
     const r = { id: w.rockId++, x: s.x, y: s.top, top0: s.top, land: s.land, st: 0, t: 0, vy: 0, hit: [], gully: -1 };
@@ -1497,7 +1552,11 @@
     const chokes = ps.reduce((s, p) => s + (p.st.chokes || 0), 0);
     // 목표는 승강기까지 도착. 별: 아무도 사망하지 않음 · 기절이 인원 수 이하 · 숨 막혀 쓰러진 사람 없음. 보석은 덤
     const stars = ok ? [deaths === 0, stuns <= ps.length, chokes === 0] : [false, false, false], starN = stars.filter(Boolean).length;
-    const score = ok ? P.CLEAR_PTS + starN * P.STAR_PTS + w.cart + oilPts : 0;
+    // (8단계 원정) 점수는 원정 전체: 앞 층들에서 받은 점수(도착 · 별 · 기름) + 이 층 + 수레 보석 (실패해도 앞 층 점수와 남은 수레는 그대로).
+    //   원정의 마지막 층(3층)까지 마치면 완주 보너스로 수레 보석의 TRIP_BONUS를 더함
+    const prev = (w.trip && w.trip.prev) || 0, floorPts = ok ? P.CLEAR_PTS + starN * P.STAR_PTS + oilPts : 0;
+    const bonus = ok && w.trip && w.trip.last ? Math.round(w.cart * P.TRIP_BONUS) : 0;
+    const score = w.trip ? prev + floorPts + w.cart + bonus : ok ? floorPts + w.cart : 0;
     const titles = [];
     for (const [k, key] of [['rescue', 'revives'], ['miner', 'mined'], ['faller', 'falls']]) {
       let best = 0; for (const p of ps) best = Math.max(best, p.st[key]);
@@ -1505,6 +1564,7 @@
     }
     return { ok, floor: w.cave.floor || 1, name: w.cave.name, mult: mult(w), gems, small: w.mined.small, big: w.mined.big, total,
       lost: lost || 0, cartLost: cartLost || 0, cart: w.cart, oil, oilPts, clearPts: ok ? P.CLEAR_PTS : 0, starPts: starN * P.STAR_PTS, score, stuns, deaths, chokes, n: ps.length, stars, starN, titles,
+      prev, floorPts, bonus, trip: w.trip ? 1 : 0,
       time: w.goT >= 0 ? Math.round((w.t - w.goT) * 10) / 10 : 0,
       players: ps.map((p) => ({ id: p.id, mined: Math.round(p.st.mined * 10) / 10, revives: p.st.revives, falls: p.st.falls, stuns: p.st.stuns, dead: p.dead ? 1 : 0,
         tool: p.tool || '', digs: p.st.digs || 0, finds: p.st.finds || 0, blocks: p.st.blocks || 0, gives: p.st.gives || 0 })) };
@@ -1562,6 +1622,11 @@
       if (w.oil <= P.OIL_LOW && !w.oilLow) { w.oilLow = true; w.ev.push({ k: 'oilLow' }); }
       if (w.oil <= 0 && !w.oilOut) { w.oilOut = true; w.ev.push({ k: 'oilOut' }); }
     }
+    // 붕괴 (8단계): 기름이 바닥나 있는 동안. 항아리를 주워 기름이 생기면 멈춤
+    if (w.goT >= 0 && w.oil <= 0) { if (w.quake < 0) { w.quake = 0; w.quakeT = 1.5; w.ev.push({ k: 'collapse' }); } else w.quake += h; }
+    else if (w.quake >= 0) { w.quake = -1; w.ev.push({ k: 'collapseEnd' }); }
+    // 완급 조절 (8단계): 아무도 쓰러져 있지 않은 채 움직이는 동안 위험이 조금씩 빨라짐 (쓰러지면 faint에서 느려짐)
+    if (w.goT >= 0 && !w.players.some((p) => p.stun > 0 && !p.dead) && w.players.some((p) => !down(p) && !p.away && !p.done && !p.inLift)) w.pace = Math.min(P.PACE_MAX, w.pace + P.PACE_UP * h);
     // 기름 항아리: 닿으면 탐험대 기름에 더함 (가득 찬 것보다 많아져도 됨. 남긴 기름은 나중에 점수가 됨)
     for (let i = 0; i < w.jars.length; i++) {
       const j = w.jars[i];
@@ -1574,7 +1639,12 @@
         break;
       }
     }
-    if (w.goT < 0 && w.players.some((p) => p.go)) w.goT = w.t;
+    if (w.goT < 0 && w.players.some((p) => p.go)) {
+      w.goT = w.t;
+      // (8단계) 사람 수에 따라 기름: 탐험대가 4명보다 적으면 처음 기름을 더 줌 (판이 벌어지는 순간의 인원, 봇 포함)
+      const n = w.players.filter((p) => !p.away).length;
+      w.oilBonus = Math.round(P.OIL_MAX * P.OIL_FEW * Math.max(0, 4 - n)); w.oil += w.oilBonus;
+    }
     stepGems(w, h);
     stepRocks(w, h);
     if (c.hz) HZ.step(w, h); // (8단계 층별 위험: 무너지는 바닥 · 물 · 용암 · 분출 · 박쥐)
@@ -1658,8 +1728,9 @@
   // 층별 위험(hazards.js)에 이 파일의 규칙을 넘겨줌
   const HZ = Haz ? Haz.bind({ P, D, T, solid, stand, fits, faint, lampR, Rope }) : null;
 
-  return { P, D, DEFAULTS, TUNE, T, HZ, tune, tuneReset, jumpInfo, parseCave, tileAt, solid, thin, stand, fits, support, createWorld, addPlayer, removePlayer, getPlayer, respawn, place, moveTo, setInput, pressJump, step, snapshot, ropeSnap, jarMask, keyMask, resetFloor, resetRun, lampR, limitOf, supportRope, waist,
+  return { P, D, DEFAULTS, TUNE, T, HZ, tune, tuneReset, jumpInfo, makeResult, parseCave, tileAt, solid, thin, stand, fits, support, createWorld, addPlayer, removePlayer, getPlayer, respawn, place, moveTo, setInput, pressJump, step, snapshot, ropeSnap, jarMask, keyMask, resetFloor, resetRun, lampR, limitOf, supportRope, waist,
     gemMask, gemProg, looseSnap, rockSnap, gemTotal, mult, reach,
     useRope, tieTarget, untie, untieAll, chains, roomAt, zoneAt, joinNear, rejoin, canRejoin, rescueTo, failFloor, ropeTimes, boxSnap, doorMask, plateSnap, setDoor, shutDoors,
+    quakeGap, spawnQuake,
     TOOLS, TOOL_CODE, setTool, toolDown, toolUp, digTarget, crackOf, setCrack, breakCrack, crackSnap, gemSeen, hiddenNear, coverOf, domeY, zoneRate, fallAt, landRow, los };
 });

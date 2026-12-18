@@ -12,7 +12,10 @@
 // 큰 화면에서 번호를 넣으면 같은 동굴을 다시 할 수 있어요. 층을 마치면 다음 판은 새 동굴, 실패하면 같은 동굴을 다시.
 // 처음 켤 때의 동굴은 CAVE=floor1 (손으로 그린 1층) · CAVE=rope (밧줄 연습 동굴) · CAVE=test (걷기 시험 동굴)로,
 // 무작위 동굴 번호는 SEED=123으로 정할 수 있어요.
-// 8단계(2 · 3층, 층 넘어가기 전): 무작위 동굴의 층은 FLOOR=2 · 3 (큰 화면 번호 칸 옆 층 단추로도), 층별 위험 연습장은 CAVE=lake · lava.
+// 8단계: 무작위 동굴은 원정이에요. 같은 번호의 1층 수정 동굴 → 2층 버섯 호수 → 3층 용암굴을 이어 내려가고, 층을 마칠 때마다
+// 폰으로 15초 투표("더 내려간다" 과반이면 다음 층, 아니면 올라가서 끝). 수레의 보석은 층을 넘어 이어지고(층마다 1 · 2 · 3배),
+// 실패하면 그 층 보석은 사라지고 수레도 절반을 잃고 원정이 끝나요 (trip.js). 원정을 시작할 층은 FLOOR=2 · 3 (큰 화면 층 단추로도),
+// 층별 위험 연습장은 CAVE=lake · lava (한 층짜리). 기름이 바닥나면 붕괴(돌이 쉼 없이), 위험 빈도는 완급 조절 (sim.js).
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -31,6 +34,7 @@ const Plan = require('./caveplan.js');
 const Pilot = require('./pilot.js');
 const CaveGen = require('./cavegen.js');
 const Records = require('./records.js');
+const Trip = require('./trip.js');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 let port = Number(process.env.PORT) || 3005;
@@ -105,21 +109,28 @@ function pieceOk(pc) { try { return Floors.checkPiece(pc, Plan).ok; } catch { re
 const piecesNow = () => { const mine = custom.used.filter((pc) => (pc.floor || 1) === 1); return mine.length ? [...BasePieces.pieces, ...mine] : BasePieces.pieces; };
 const floorPieces = (n) => Floors.piecesOf(n, custom.used); // (8단계) 그 층의 조각 + 편집 화면에서 그 층으로 만든 조각
 loadCustom();
-// 번호로 무작위 동굴 만들기 (못 만드는 번호면 다음 번호로. 6000개 시험에서 못 만든 번호는 없음)
-function makeRandom(seed) {
+// 번호로 무작위 동굴 만들기: floor층 (못 만드는 번호면 다음 번호로. 6000개 시험에서 못 만든 번호는 없음)
+function makeRandom(seed, floor) {
+  floor = floor || settings.floor;
   seed = Math.max(1, Math.min(999999, Math.floor(Number(seed)) || CaveGen.newSeed()));
   for (let k = 0; k < 20; k++, seed = seed % 999999 + 1) {
-    const g = settings.floor === 1 ? CaveGen.generate(seed, { pieces: piecesNow() }) : Floors.generate(seed, settings.floor, { more: custom.used }); // (1층은 층을 안 적은 내 조각도 섞음)
-    if (g.ok) { rnd = { seed, src: g.src, route: g.route }; return rnd; }
-    console.log(`  동굴 ${seed}번은 못 만들어서 다음 번호로`);
+    const g = floor === 1 ? CaveGen.generate(seed, { pieces: piecesNow() }) : Floors.generate(seed, floor, { more: custom.used }); // (1층은 층을 안 적은 내 조각도 섞음)
+    if (g.ok) { rnd = { seed, floor, src: g.src, route: g.route }; return rnd; }
+    console.log(`  동굴 ${seed}번 ${floor}층은 못 만들어서 다음 번호로`);
   }
   settings.cave = 'floor1'; rnd = null; return null;
 }
-if (settings.cave === 'random') makeRandom(process.env.SEED);
+// (8단계) 원정: 무작위 동굴일 때만 (trip.js). tripFlags: 원정 가운데 조작감을 바꿨거나 G로 옮긴 층이 있었는지 (원정 기록용)
+let trip = null, tripFlags = { tuned: false, moved: false };
+if (settings.cave === 'random' && makeRandom(process.env.SEED)) trip = Trip.create(rnd.seed, settings.floor);
 const caveSrc = () => (settings.cave === 'random' ? rnd.src : CAVES[settings.cave]);
 const caveName = () => (settings.cave === 'random' ? `${rnd.src.name} · ${rnd.seed}번` : caveSrc().name);
 let world = newWorld();
-function newWorld() { const src = caveSrc(); return S.createWorld(src, { rope: !!src.rope, seed: (Date.now() % 2147483647) || 1 }); } // (낙석 자리 · 때는 판마다 다르게)
+function newWorld() { // (낙석 자리 · 때는 판마다 다르게)
+  const src = caveSrc(), w = S.createWorld(src, { rope: !!src.rope, seed: (Date.now() % 2147483647) || 1, trip: trip ? Trip.info(trip) : null });
+  if (trip) w.cart = trip.cart; // (원정: 앞 층에서 실어 온 수레)
+  return w;
+}
 const hosts = new Set();
 let nextId = 1, botSeq = 0;
 const byId = (id) => { for (const p of players.values()) if (p.id === id) return p; return null; };
@@ -192,17 +203,41 @@ function syncBots() {
   }
   if (!bots.length) botSeq = 0;
 }
-// 동굴 바꾸기: 새 동굴에 같은 사람들을 같은 줄 순서로 다시 세움. 무작위 동굴은 seed 번호의 동굴 (없으면 새 번호)
+// 동굴 바꾸기: 새 동굴에 같은 사람들을 같은 줄 순서로 다시 세움. 무작위 동굴은 seed 번호의 원정을 floor층부터 (번호가 없으면 새 번호)
 function setCave(id, seed, floor) {
   if (!(id in CAVES)) return;
   if (id !== 'random' && id === settings.cave) return;
-  const newFloor = id === 'random' && Floors.FLOORS.includes(floor) && floor !== settings.floor; // (8단계) 무작위 동굴의 층 바꾸기
-  if (id === 'random' && settings.cave === 'random' && seed != null && Number(seed) === rnd.seed && !newFloor) return;
-  if (newFloor) settings.floor = floor;
-  if (id === 'random' && !makeRandom(seed)) id = 'floor1';
+  if (id === 'random') {
+    const f = Floors.FLOORS.includes(floor) ? floor : settings.floor;
+    // (같은 번호 · 같은 층을 다시 넣었는데 원정이 아직 그 층에서 아무것도 안 했으면 그대로)
+    if (settings.cave === 'random' && trip && seed != null && Number(seed) === trip.seed && f === trip.start && trip.floor === trip.start && !trip.floors.length) return;
+    startTrip(seed, f); return;
+  }
+  settings.cave = id; trip = null;
+  rebuild();
+  console.log(`  동굴: ${caveName()}`);
+}
+// (8단계) 새 원정: seed 번호(없으면 새 번호)의 start층부터
+function startTrip(seed, start) {
+  settings.floor = start || settings.floor;
+  if (makeRandom(seed, settings.floor)) { settings.cave = 'random'; trip = Trip.create(rnd.seed, settings.floor); }
+  else trip = null; // (못 만듦: 손으로 그린 1층으로)
+  tripFlags = { tuned: false, moved: false };
+  rebuild();
+  console.log(trip ? `  원정 시작: ${caveName()}` : `  동굴: ${caveName()}`);
+}
+// (8단계) 투표로 다음 층: 같은 원정 번호의 다음 층 동굴을 만들고 모두 그 층 출발 자리에서 (사망한 사람도 살아남, 수레는 그대로)
+function nextFloor() {
+  if (!makeRandom(trip.seed, trip.floor)) { console.log('  다음 층을 못 만들어서 원정을 끝냄'); trip.floor--; trip.end = 'up'; endTrip(); return; }
+  rebuild();
+  hostEv({ k: 'floor', n: trip.floor });
+  console.log(`  ${trip.floor}층으로 내려감: ${caveName()} · 수레 ${trip.cart}`);
+}
+// 지금 동굴을 새로 세움: 같은 사람들을 같은 줄 순서로 각자 출발 자리에 (도구 · 봇 길도 새 동굴에 맞춤)
+function rebuild() {
   const order = world.players.map((sp) => sp.id);
   clearResult(); run = newRun();
-  settings.cave = id; world = newWorld();
+  world = newWorld();
   for (const pid of order) S.addPlayer(world, pid);
   for (const sp of world.players) S.respawn(world, sp); // 각자 출발 자리로
   applyGear(); resetBots(); syncBots(); world.ev.length = 0;
@@ -210,12 +245,20 @@ function setCave(id, seed, floor) {
   const s = JSON.stringify(caveMsg()); for (const ws of hosts) send(ws, s);
   for (const p of players.values()) if (p.ws) { p.lastSent = ''; phoneState(p); }
   pushAll();
-  console.log(`  동굴: ${caveName()}`);
 }
-// 결과 화면 뒤 처음부터: 무작위 동굴을 마쳤으면 새 동굴, 실패했으면 같은 동굴을 다시
+// 결과 화면 뒤 처음부터.
+//   원정(무작위 동굴): 끝났으면 새 원정 (실패했으면 같은 번호를 처음 층부터 다시, 마쳤거나 올라왔으면 새 번호). 투표 중에는 안 함
+//   한 층짜리 동굴: 같은 동굴을 처음부터
 function again() {
-  if (settings.cave === 'random' && shown && shown.ok) { setCave('random'); console.log('  층을 마쳐서 새 동굴로'); }
-  else resetAll();
+  if (trip) {
+    if (trip.vote) return;
+    if (!trip.end) { resetAll(); return; } // (결과 없이 '다시 하기': 지금 층을 처음부터)
+    const same = trip.end === 'fail';
+    startTrip(same ? trip.seed : null, trip.start);
+    console.log(same ? '  실패해서 같은 원정을 처음부터' : '  원정을 마쳐서 새 원정으로');
+    return;
+  }
+  resetAll();
 }
 // 이번 판에서 센 것 (기록용): 탐험가 id → 같이 캔 큰 보석 · 산소 구역에서 산소를 채운 횟수 · 주운 기름 항아리 · 사망했는지,
 // 승강기가 출발한 시각(동굴 시계), 조작감을 바꿨는지 · G로 옮겼는지, 기록한 결과와 그 결과 메시지에 붙일 rec
@@ -227,16 +270,20 @@ let wipeAt = 0;   // (연습 동굴) 모두 쓰러진 뒤 처음 자리로 돌�
 let resultAt = 0; // (1층) 실패를 보여 준 뒤 결과 화면을 띄울 시각
 let againAt = 0, shownAt = 0, shown = null; // 결과 화면: 처음부터 다시 할 시각, 띄운 시각, 띄운 결과
 // 처음부터 다시: 1층이면 수레 · 사람마다 센 것까지 비우고, 연습 동굴이면 기름 항아리 · 기름만 처음처럼
+// (원정이면 지금 층을 처음부터: 수레는 이 층에 들어올 때의 수레로)
 function resetAll() {
+  if (trip && trip.vote) return; // (투표 중에는 다시 하지 않음)
   clearResult(); run = newRun();
   if (world.cave.lift) S.resetRun(world); else S.resetFloor(world); // 기름 항아리 · 기름 · 보석을 처음처럼 (죽은 사람도 다시 살아남)
+  if (trip) world.cart = trip.cart;
   for (const sp of world.players) S.respawn(world, sp);
   world.ev.push({ k: 'reset' }); // (큰 화면: 다녀간 곳 지도를 지움)
   resetBots(); for (const p of players.values()) if (p.follower) Pilot.resetFollower(p.follower);
 }
 function dropPlayer(p) {
   players.delete(p.key); S.removePlayer(world, p.id);
-  if (!world.players.length) resetAll(); // 모두 나갔으면 다음에 올 사람은 처음부터
+  if (trip) Trip.drop(trip, p.id);
+  if (!world.players.length) { if (trip && (trip.floors.length || trip.vote)) startTrip(trip.seed, trip.start); else resetAll(); } // 모두 나갔으면 다음에 올 사람은 처음부터 (원정도 처음 층부터)
   if (p.ws) { p.ws.player = null; send(p.ws, { t: 'you', id: null }); }
   syncBots(); pushAll();
 }
@@ -260,6 +307,7 @@ function tick() {
   if (wipeAt && now >= wipeAt) { wipeAt = 0; if (world.wiped) { console.log('  탐험대가 모두 쓰러짐: 처음 자리로'); resetAll(); } }
   if (resultAt && now >= resultAt) { resultAt = 0; showResult(); }
   if (againAt && now >= againAt) { console.log('  처음부터 다시'); again(); }
+  if (trip && trip.vote) stepVote(now);
   hostFrame();
   for (const p of players.values()) if (p.ws) phoneState(p);
 }
@@ -350,6 +398,8 @@ function events(list) {
   }
   if (hosts.size) { const s = JSON.stringify({ t: 'ev', e: list }); for (const ws of hosts) send(ws, s); }
 }
+// 서버가 만든 일(투표 · 새 층)을 큰 화면 소리 · 알림으로
+function hostEv(e) { if (hosts.size) { const s = JSON.stringify({ t: 'ev', e: [e] }); for (const ws of hosts) send(ws, s); } }
 // 폰을 떨게 할 일 (밧줄): 줄에 걸려 멈춤, 버티다 끌려가기 시작. 밧줄 아이템: 밧줄을 집음 (묶임 · 풀림 · 10초 남음은 위에서 두 사람에게)
 // 산소: 얼마 안 남음, 산소 구역에서 가득 참, 독가스 · 숨 가쁜 구역에 들어섬. 기름 항아리를 주움 (기름이 얼마 안 남음 · 바닥남은 모든 폰에)
 // 보석: 캔 사람에게(위에서), 흘린 보석을 주운 사람에게
@@ -359,8 +409,11 @@ const PHONE_FX = { catch: 'catch', slip: 'slip', hold: 'hold', o2low: 'o2low', a
 function resultMsg() {
   const who = {}; for (const p of players.values()) who[p.id] = [p.name, p.color, p.bot ? 1 : 0];
   // next: 다음 판이 새 동굴('new')인지 같은 동굴('same')인지 (무작위 동굴만), seed: 이 동굴 번호
-  const next = settings.cave === 'random' ? (shown && shown.ok ? 'new' : 'same') : '';
-  return { t: 'result', r: shown, who, again: Math.max(0, Math.round((againAt - performance.now()) / 1000)), rec: shown && run.result === shown ? run.rec : null, next, seed: settings.cave === 'random' ? rnd.seed : 0 };
+  //   (8단계 원정) next: 'vote' 투표 중 · 'new' 새 원정 · 'same' 같은 원정을 처음 층부터. trip: 원정 요약 (trip.js summary, 투표 중이면 vote)
+  const now = performance.now();
+  const next = trip ? (trip.vote ? 'vote' : trip.end === 'fail' ? 'same' : 'new') : settings.cave === 'random' ? (shown && shown.ok ? 'new' : 'same') : '';
+  return { t: 'result', r: shown, who, again: trip && trip.vote ? 0 : Math.max(0, Math.round((againAt - now) / 1000)), rec: shown && run.result === shown ? run.rec : null, next,
+    seed: trip ? trip.seed : settings.cave === 'random' ? rnd.seed : 0, trip: trip && shown && run.result === shown ? Trip.summary(trip, now) : null, key: run.key || 0 };
 }
 function clearResult() {
   wipeAt = 0; resultAt = 0; againAt = 0;
@@ -369,28 +422,102 @@ function clearResult() {
   for (const ws of hosts) send(ws, s); for (const p of players.values()) if (p.ws) send(p.ws, s);
 }
 // 결과 화면 띄우기: 큰 화면과 모든 폰에 같은 결과 (이름 · 색을 붙여서). AGAIN_MS 뒤 처음부터
+let resultKey = 0; // (결과마다 하나씩 늘어나는 번호: 원정이 끝나 같은 결과를 다시 보낼 때 화면이 처음부터 다시 그리지 않게)
 function showResult() {
   const r = world.result; if (!r) return;
   shown = r; shownAt = performance.now(); againAt = shownAt + (humans() ? AGAIN_MS : AGAIN_BOT_MS);
-  if (run.result !== r) { run.result = r; run.rec = recordRun(r); } // (한 결과에 한 번만 기록)
-  const s = JSON.stringify(resultMsg());
-  for (const ws of hosts) send(ws, s);
-  for (const p of players.values()) if (p.ws) send(p.ws, s);
-  console.log(`  ${r.ok ? '층을 마침' : '실패'}: 수레 ${r.cart} · 기름 ${r.oil}초 · 점수 ${r.score} · 별 ${r.starN}개`);
+  if (run.result !== r) { // (한 결과에 한 번만 기록)
+    run.result = r; run.key = ++resultKey; run.rec = recordRun(r);
+    if (trip) { // (8단계 원정) 층 결과를 쌓고, 끝났으면 원정 기록 · 이어지면 투표
+      Trip.addFloor(trip, r);
+      tripFlags.tuned = tripFlags.tuned || run.tuned || !tuneDefault(); tripFlags.moved = tripFlags.moved || run.moved;
+      if (trip.end) endTrip(true);
+      else if (Trip.canGoDown(trip)) openVote();
+    }
+  }
+  if (trip && trip.vote) againAt = 0;
+  sendResult();
+  console.log(`  ${r.ok ? '층을 마침' : '실패'}: 수레 ${r.cart} · 기름 ${r.oil}초 · 점수 ${r.score} · 별 ${r.starN}개${trip && trip.vote ? ' · 투표 시작' : ''}`);
   if (run.rec && run.rec.kept) { // 기록이 바뀐 폰 · 큰 화면(대표 칭호 · 명예의 전당)에 알림
     for (const p of players.values()) if (p.ws && run.rec.p[p.id]) sendRec(p.ws);
     pushAll();
   }
 }
+function sendResult() {
+  const s = JSON.stringify(resultMsg());
+  for (const ws of hosts) send(ws, s);
+  for (const p of players.values()) if (p.ws) send(p.ws, s);
+}
+
+// ---------- 원정 투표 (8단계) ----------
+// 층을 마치면 15초 동안 폰에 "더 내려간다" · "올라간다". 사람만 투표 (봇은 안 셈). 사람이 없는 판(봇만)은 봇들이 3초 뒤 내려가자고 누름
+let voteLeft = -1;
+function openVote() {
+  Trip.openVote(trip, performance.now()); voteLeft = -1;
+  hostEv({ k: 'voteOpen', next: trip.floor + 1 });
+  for (const p of players.values()) if (p.ws) send(p.ws, { t: 'fx', k: 'vote' });
+}
+const voters = () => [...players.values()].filter((p) => !p.bot && p.up && S.getPlayer(world, p.id)).map((p) => p.id);
+function stepVote(now) {
+  const v = trip.vote, who = voters();
+  if (!who.length && !humans() && now - v.at >= Trip.P.BOT_VOTE * 1000 && !v.votes.size) { // 봇만: 봇들이 내려가자고
+    for (const p of players.values()) if (p.bot) Trip.cast(trip, p.id, 1);
+    voteSent(1);
+  }
+  const left = Math.ceil((v.until - now) / 1000);
+  if (left !== voteLeft) { voteLeft = left; if (left <= 5 && left > 0) hostEv({ k: 'voteTick', left }); }
+  const bots = !humans() ? [...players.values()].filter((p) => p.bot).map((p) => p.id) : [];
+  const d = Trip.step(trip, now, who.length ? who : bots);
+  if (!d) return;
+  hostEv({ k: 'voteEnd', down: d === 'down' ? 1 : 0 });
+  console.log(`  투표: ${d === 'down' ? '더 내려감' : '올라감'}`);
+  if (d === 'down') nextFloor();
+  else endTrip(false);
+}
+// 투표가 바뀜: 큰 화면 · 폰에 지금 표 (결과 메시지를 다시 보내지 않고 작은 메시지로)
+function voteSent(down, id) {
+  const m = JSON.stringify({ t: 'vote', v: Trip.summary(trip, performance.now()).vote });
+  for (const ws of hosts) send(ws, m); for (const p of players.values()) if (p.ws) send(p.ws, m);
+  hostEv({ k: 'vote', down: down ? 1 : 0, id: id || 0 });
+}
+// 원정이 끝남 (실패 · 3층 마침 · 올라감): 원정 기록 (명예의 전당 · 개인 최고) → 층 기록과 합쳐 결과에 붙임. 처음부터 다시까지 30초
+function endTrip(atResult) {
+  const rec = recordTrip();
+  if (run.rec && rec) run.rec = mergeRec(run.rec, rec);
+  console.log(`  원정 끝 (${trip.end === 'clear' ? '3층까지 완주' : trip.end === 'up' ? '올라감' : '실패'}): 원정 점수 ${trip.total} · 수레 ${trip.cart}${trip.bonus ? ` (완주 보너스 +${trip.bonus})` : ''}`);
+  if (!atResult) { // (투표로 올라감: 같은 결과 화면에 원정 기록 · 다시 하기를 붙여 다시 보냄)
+    againAt = performance.now() + (humans() ? AGAIN_MS : AGAIN_BOT_MS);
+    sendResult();
+    if (run.rec && run.rec.kept) { for (const p of players.values()) if (p.ws && run.rec.p[p.id]) sendRec(p.ws); pushAll(); }
+  }
+}
+function recordTrip() {
+  const members = recMembers();
+  const rec = REC.recordTrip({ trip: Trip.summary(trip, 0), at: Date.now(), hub: !!HUB_URL, tuned: tripFlags.tuned || !tuneDefault(), moved: tripFlags.moved, members });
+  if (rec.kept && rec.team) console.log(`  원정 기록: 명예의 전당 ${rec.team.rank}위`);
+  return rec;
+}
+// 층 기록 + 원정 기록: 사람마다 새 칭호를 합치고, 최고 점수는 원정 것, 명예의 전당은 원정 것
+function mergeRec(a, b) {
+  const out = Object.assign({}, a, { team: b.team || a.team || null, trip: 1, p: {} });
+  for (const id of new Set([...Object.keys(a.p || {}), ...Object.keys(b.p || {})])) {
+    const x = (a.p || {})[id], y = (b.p || {})[id];
+    out.p[id] = Object.assign({}, x || {}, y ? { best: y.best, prevBest: y.prevBest, shown: y.shown } : {}, { got: [...((x && x.got) || []), ...((y && y.got) || [])] });
+  }
+  return out;
+}
 // 기록에 남길 사람: 결과가 뜰 때 동굴에 있던 모두 (봇 · 손님 · 안 움직인 사람은 records.js가 뺌)
 const recAcct = (p) => (!p ? null : p.bot ? p.testAcct || null : p.acct);
-function recordRun(r) {
-  const members = world.players.map((sp) => {
+function recMembers() {
+  return world.players.map((sp) => {
     const p = byId(sp.id), t = tally(sp.id);
     return { id: sp.id, name: p ? p.name : '?', acct: recAcct(p), bot: !p || (p.bot && !p.testAcct), moved: !!sp.go, big: t.big, airs: t.airs, jars: t.jars, died: t.died };
   });
+}
+function recordRun(r) {
+  const members = recMembers();
   const time = r.ok && run.liftAt >= 0 && world.goT >= 0 ? run.liftAt - world.goT : 0;
-  const rec = REC.recordRun({ r, time, at: Date.now(), hub: !!HUB_URL, tuned: run.tuned || !tuneDefault(), moved: run.moved, members });
+  const rec = REC.recordRun({ r, time, at: Date.now(), hub: !!HUB_URL, tuned: run.tuned || !tuneDefault(), moved: run.moved, members, trip: trip ? 1 : 0 });
   const WHY = { nohub: '허브 없이 켬', bots: '봇만 있음', tuned: '조작감을 바꿈', moved: 'G로 옮김', nologin: '로그인한 사람이 없음' };
   if (!rec.kept) console.log(`  기록 안 함: ${WHY[rec.why] || rec.why}`);
   else {
@@ -416,12 +543,14 @@ function hostFrame() { // 계산할 때마다 (큰 화면은 같은 컴퓨터라
   if (world.loose.length) m.lg = S.looseSnap(world);
   if (world.rocks.length) m.rk = S.rockSnap(world);
   if (world.hz) m.hz = S.HZ.snap(world);                                // (8단계) 층별 위험: 무너지는 바닥 · 용암 틈 · 박쥐
+  if (world.quake >= 0) m.qk = Math.round(world.quake * 10) / 10;        // (8단계) 붕괴 중: 시작한 지 몇 초
+  if (world.goT >= 0) m.pc = Math.round(world.pace * 100) / 100;        // (8단계) 완급 조절: 위험 빈도 배율
   if (world.cave.lift) { m.ph = PHASE[world.phase]; m.bag = world.bag; m.cart = world.cart; m.li = [world.liftIn, world.liftNeed, Math.round(world.liftWait * 100) / 100, Math.round(world.liftT * 100) / 100]; }
   const s = JSON.stringify(m);
   for (const ws of hosts) send(ws, s);
 }
 const PHASE = { play: 0, lift: 1, done: 2, fail: 3 };
-function caveMsg() { return { t: 'cave', id: settings.cave, cave: caveSrc(), seed: settings.cave === 'random' ? rnd.seed : 0, floor: settings.cave === 'random' ? settings.floor : world.cave.floor || 0, floors: Floors.FLOORS, caves: Object.keys(CAVES).map((id) => ({ id, name: CAVE_NAMES[id] || CAVES[id].name })), tuneRange: S.TUNE, tuneDef: S.DEFAULTS }; }
+function caveMsg() { return { t: 'cave', id: settings.cave, cave: caveSrc(), seed: settings.cave === 'random' ? rnd.seed : 0, floor: settings.cave === 'random' ? rnd.floor : world.cave.floor || 0, start: trip ? trip.start : 0, trip: trip ? { seed: trip.seed, cart: trip.cart, pts: trip.pts, floors: trip.floors.length } : null, floors: Floors.FLOORS, caves: Object.keys(CAVES).map((id) => ({ id, name: CAVE_NAMES[id] || CAVES[id].name })), tuneRange: S.TUNE, tuneDef: S.DEFAULTS }; }
 function tuneOut() { const o = {}; for (const k of Object.keys(S.TUNE)) o[k] = S.P[k]; return o; }
 function hostState() {
   return { t: 'state', max: MAX_PLAYERS, url: joinUrl(), bots: settings.bots, cave: settings.cave, seed: settings.cave === 'random' ? rnd.seed : 0, rope: !!world.rope, tune: tuneOut(), jump: S.jumpInfo(),
@@ -441,7 +570,7 @@ function phoneState(p) {
   const view = viewOf(p);
   const m = { t: 'me', n: players.size, v: view.v, nv: view.nv, stun: sp.stun > 0 ? Math.ceil(sp.stun) : 0, rev: sp.stun > 0 && sp.revive > 0,
     dead: sp.dead ? 1 : 0, wiped: world.wiped ? 1 : 0, o2: Math.ceil(sp.o2), o2m: S.P.O2_MAX, low: sp.low && !sp.dead ? 1 : 0, go: sp.go ? 1 : 0,
-    oil: Math.ceil(world.oil), oilm: S.P.OIL_MAX, oilLow: world.oilLow ? 1 : 0,
+    fl: world.cave.floor || 1, oil: Math.ceil(world.oil), oilm: S.P.OIL_MAX + (world.oilBonus || 0), oilLow: world.oilLow ? 1 : 0, qk: world.quake >= 0 ? 1 : 0,
     done: sp.done, time: sp.done ? Math.round(sp.runT * 10) / 10 : 0, best: Math.round(sp.best * 10) / 10,
     rope: world.rope ? 1 : 0, hang: sp.hang && !sp.ground ? 1 : 0, slip: sp.slip ? 1 : 0, strain: sp.strain > 0 && !sp.slip ? 1 : 0, load: Math.round(sp.load * 10) / 10 };
   if (!world.rope && world.cave.boxes.length) { // 밧줄 아이템: 들고 있는지, 지금 묶을 수 있는 동료, 묶인 동료와 남은 시간
@@ -528,6 +657,7 @@ function onHost(ws, m) {
   if (m.t === 'tune') { if (typeof m.k === 'string' && S.tune(m.k, Number(m.v))) { if (!tuneDefault()) run.tuned = true; pushAll(); } return; } // (기본값과 다르게 한 판은 기록하지 않음)
   if (m.t === 'tuneReset') { S.tuneReset(); pushAll(); return; }
   if (m.t === 'hall') { send(ws, Object.assign({ t: 'hall' }, REC.hallFull())); return; } // 명예의 전당 판
+  if (m.t === 'decide') { if (trip && trip.vote) { trip.vote.forced = m.down ? 1 : 0; trip.vote.until = 0; } return; } // (8단계 시험용) 투표를 바로 정함
 }
 function onPhone(ws, m) {
   if (m.t === 'auth' && HUB_URL) return hubWho(m.hub, (id) => { ws.acct = id || null; if (ws.player) ws.player.acct = ws.acct; send(ws, { t: 'acct', ok: !!id, id: id || null }); sendRec(ws); pushAll(); });
@@ -557,7 +687,10 @@ function onPhone(ws, m) {
       p.color = freeColor();
       const sp = S.addPlayer(world, p.id, humanSlot()); // 밧줄 동굴: 마지막 사람 뒤에 이어 섬 (그 사람 자리에서 시작)
       p.gear = freeGear(p); if (toolsOn()) S.setTool(world, sp, p.gear); // (도구: 아무도 안 든 것 가운데 앞의 것)
-      if (midGame() && !run.people) { console.log('  봇만 하던 판에 사람이 들어옴 → 처음부터 같이'); resetAll(); } // (봇이 먼저 멀리 가 있지 않게)
+      if (midGame() && !run.people) { // (봇이 먼저 멀리 가 있지 않게. 원정이 이미 다음 층까지 갔으면 원정을 처음 층부터)
+        console.log('  봇만 하던 판에 사람이 들어옴 → 처음부터 같이');
+        if (trip && trip.floors.length) startTrip(trip.seed, trip.start); else resetAll();
+      }
       else if (midGame()) S.joinNear(world, sp);          // 1층: 판이 벌어졌으면 동료 곁에서
       run.people = true;
       console.log(`  + ${name}`);
@@ -580,6 +713,7 @@ function onPhone(ws, m) {
     S.respawn(world, sp); return;
   }
   if (m.t === 'again') { if (shown && performance.now() - shownAt >= AGAIN_PHONE_MS) again(); return; } // 결과 화면에서 '다시 하기'
+  if (m.t === 'vote') { if (trip && trip.vote && Trip.cast(trip, p.id, !!m.down)) voteSent(m.down, p.id); return; } // (8단계) 층 사이 투표: down 1 더 내려간다 · 0 올라간다
   if (m.t === 'leave') { console.log(`  - ${p.name}`); dropPlayer(p); }
 }
 function attach(ws, p) {
@@ -712,7 +846,7 @@ server.on('error', (err) => {
 server.on('listening', () => {
   const hostUrl = `http://localhost:${port}/host`;
   console.log('');
-  console.log(`  동굴 탐험대 서버가 켜졌어요 (6단계: 무작위 동굴 · 동굴 번호 · 조각 편집 화면) · 지금 동굴: ${caveName()}`);
+  console.log(`  동굴 탐험대 서버가 켜졌어요 (8단계: 원정 1 → 2 → 3층 · 투표 · 붕괴 · 완급) · 지금 동굴: ${caveName()}`);
   console.log('');
   console.log(`  메인 화면 (이 컴퓨터) : ${hostUrl}`);
   console.log(`  폰 접속 주소          : ${joinUrl()}`);

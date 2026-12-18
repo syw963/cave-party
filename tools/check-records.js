@@ -54,7 +54,7 @@ function unit() {
     r = R(); m = team([{ acct: 'idle', moved: false }, { bot: 1 }], r);
     const x = B.recordRun(info(r, m));
     ok(x.why === 'nologin' && !x.kept && B.view('idle').sum.runs === 0, '로그인했어도 한 번도 안 움직였으면 안 셈');
-    ok(B.view(null) === null && B.view('새사람').sum.runs === 0 && B.view('새사람').titles.length === 28, '로그인 안 했으면 null, 기록 없는 계정은 0과 칭호 28개(모두 잠김)');
+    ok(B.view(null) === null && B.view('새사람').sum.runs === 0 && B.view('새사람').titles.length === Records.TITLES.length && Records.TITLES.length === 31, `로그인 안 했으면 null, 기록 없는 계정은 0과 칭호 ${Records.TITLES.length}개(모두 잠김)`);
   }
   { // 첫 판: 칭호 · 개인 최고 · 명예의 전당
     const B = Records.create(tmp('first'), quiet);
@@ -112,6 +112,29 @@ function unit() {
     const f = B.hallFull();
     ok(f.runs.length === 10 && f.top.clears[0][0] === 'h' && f.top.titles.length >= 2 && f.runs[0].who[0][1] === 'champ', "명예의 전당 판: 상위 판 + 계정 순위 (통과 · 일으킴 · 캔 보석 · 칭호 수)");
   }
+  { // (8단계) 원정: 층마다는 층 기록만, 끝날 때 명예의 전당 · 개인 최고 · 완주
+    const B = Records.create(tmp('trip'), quiet);
+    const fl = (floor, score, o) => { const r = R(Object.assign({ floor, score, starN: 2, ok: true }, o)); return B.recordRun(info(r, team([{ acct: 'jw' }, { acct: 'ms' }, { bot: 1 }], r), { trip: 1, time: 90 })); };
+    const a = fl(1, 150), b = fl(2, 320, { starN: 3 });
+    ok(a.kept && b.kept && a.team === null && b.team === null && !a.p[1].best && B.hall().length === 0, '원정의 층 기록은 명예의 전당 · 최고 점수에 안 넣음');
+    ok(has(a, 1, 'clear1') && has(b, 1, 'clear2') && B.view('jw').sum.clears === 2 && B._data().acc.jw.fast['2'].t === 90, '층마다 통과 · 층별 가장 빠름 · 버섯 호수 통과 칭호');
+    const c = fl(3, 600);
+    const trip = { total: 600, stars: 7, time: 270, end: 'clear', floors: [{ floor: 1, ok: 1 }, { floor: 2, ok: 1 }, { floor: 3, ok: 1 }] };
+    const members = team([{ acct: 'jw' }, { acct: 'ms' }, { bot: 1 }], R());
+    const t = B.recordTrip({ trip, at: Date.now(), hub: true, members });
+    const h = B.hall();
+    ok(has(c, 1, 'clear3') && t.kept && t.team && t.team.rank === 1 && h.length === 1 && h[0].score === 600 && h[0].stars === 7 && h[0].floors === 3 && h[0].deep === 3 && h[0].end === 'clear' && h[0].trip === 1 && h[0].bots === 1,
+      '원정이 끝나면 명예의 전당 한 판 (원정 점수 · 별 합 · 통과한 층 수)', JSON.stringify(h[0]).slice(0, 120));
+    ok(t.p[1].best === 1 && B.view('jw').sum.best.score === 600 && B._data().acc.jw.feats.trip === 1, '개인 최고 점수는 원정 점수, 완주 1번');
+    const up = B.recordTrip({ trip: { total: 120, stars: 2, time: 80, end: 'up', floors: [{ floor: 1, ok: 1 }] }, hub: true, members });
+    ok(up.team && up.team.rank === 2 && B._data().acc.jw.feats.trip === 1 && !up.p[1].best && up.p[1].prevBest === 600, '1층에서 올라간 원정: 명예의 전당 2위, 완주는 안 셈');
+    ok(B.recordTrip({ trip, hub: true, tuned: true, members }).why === 'tuned' && B.hall().length === 2, '조작감을 바꾼 원정은 안 남김');
+    for (let i = 0; i < 9; i++) B.recordTrip({ trip, hub: true, members });
+    ok(B._data().acc.jw.feats.trip === 10 && titleOf(B.view('jw'), 'abyss').got > 0, '원정 완주 10번째에 심연의 단골');
+    B.flush();
+    const D = Records.create(path.dirname(B.file), quiet);
+    ok(D.hall()[0].trip === 1 && D.hall()[0].floors === 3 && D.hall()[0].end === 'clear', '다시 열어도 원정 칸(통과한 층 수 · 끝난 까닭)이 그대로');
+  }
   { // 다시 켜도 그대로 · 깨진 파일 · 이상한 이름 · 한도
     const dir = tmp('disk'), B = Records.create(dir, quiet);
     const r = R(); B.recordRun(info(r, team([{ acct: 'p', revives: 4 }, { acct: '__proto__' }, { acct: 'constructor' }], r)));
@@ -167,6 +190,8 @@ const stop = (ch) => new Promise((res) => { if (ch.exitCode !== null) return res
 
 async function e2e() {
   console.log('\n진짜 서버 + 가짜 허브 (봇 셋이 1층을 끝까지, 1분 40초쯤)');
+  // (8단계 원정: 층을 마치면 투표가 열리고, 원정이 끝나야 명예의 전당 · 최고 점수에 올라감.
+  //  여기서는 1층 결과가 뜨면 큰 화면 시험용 { t: 'decide', down: 0 }으로 바로 올라가게 해서 원정을 1층에서 끝냄)
   const S = require(path.join(ROOT, 'sim.js'));
   const hubPort = await freePort(), port = await freePort(), dir = tmp('e2e');
   const hub = spawn(process.execPath, [path.join(__dirname, 'fakehub.js')], { env: Object.assign({}, process.env, { PORT: String(hubPort) }), stdio: 'ignore' });
@@ -175,14 +200,18 @@ async function e2e() {
   try {
     await srv.ready;
     host = client(port); await host.open; host.send({ t: 'host' });
-    const res = await host.wait((m) => m.t === 'result' && m.r, 200000, '1층 결과');
+    const first = await host.wait((m) => m.t === 'result' && m.r, 200000, '1층 결과');
+    ok(first.next === 'vote' && first.trip && first.trip.vote && first.trip.vote.next === 2 && first.rec && !first.rec.team, '(8단계) 1층을 마치면 투표가 열리고, 명예의 전당은 원정이 끝날 때', first.trip && `투표 ${first.trip.vote && first.trip.vote.left}초`);
+    host.send({ t: 'decide', down: 0 });
+    const res = await host.wait((m) => m.t === 'result' && m.r && m.key === first.key && m.trip && m.trip.end === 'up', 10000, '원정 끝 결과');
+    ok(res.next === 'new' && res.trip.total === res.r.score && res.again > 0, '투표로 올라가면 같은 결과 화면에 원정 끝 · 다시 하기 (다음은 새 원정)', `원정 점수 ${res.trip.total}`);
     const rec = res.rec, ids = rec ? Object.keys(rec.p) : [];
     ok(rec && rec.kept === 1 && rec.why === '' && ids.length === 2, '봇만 한 판이라도 시험용 계정 둘은 기록됨 (셋째 봇은 안 셈)', rec && `통과 ${rec.time}초, 점수 ${res.r.score}`);
     ok(rec && rec.time > 20 && rec.time < 150 && rec.team && rec.team.rank === 1, '통과 시간 · 명예의 전당 1위');
     ok(rec && ids.every((id) => ['botA', 'botB'].includes(rec.p[id].acct) && rec.p[id].got.some((g) => g.id === 'first')), '둘 다 첫 발자국을 얻음', rec && rec.p[ids[0]].got.map((g) => g.name).join(', '));
     await stop(srv); // 결과 바로 뒤에 끄기 (300ms 모으기 전)
     let j = null; try { j = JSON.parse(fs.readFileSync(path.join(dir, 'records.json'), 'utf8')); } catch { /* 없음 */ }
-    ok(j && j.acc.botA && j.acc.botA.runs === 1 && j.acc.botB.runs === 1 && j.hall.length === 1 && j.hall[0].bots === 1 && j.hall[0].who.length === 3, '결과 바로 뒤에 꺼도 records.json에 남음 (명예의 전당: 3명 중 봇 1)');
+    ok(j && j.acc.botA && j.acc.botA.runs === 1 && j.acc.botB.runs === 1 && j.hall.length === 1 && j.hall[0].bots === 1 && j.hall[0].who.length === 3 && j.hall[0].trip === 1 && j.hall[0].floors === 1 && j.hall[0].end === 'up', '결과 바로 뒤에 꺼도 records.json에 남음 (명예의 전당: 원정 하나, 3명 중 봇 1)');
     // 다시 켜기: 로그인한 폰이 내 기록을 받음
     srv = startServer(Object.assign({}, env, { REC_TEST_BOTS: '', BOTS: '0' })); await srv.ready;
     host = client(port); await host.open; host.send({ t: 'host' });
@@ -194,7 +223,7 @@ async function e2e() {
     ok(guest.r === null && guest.hub === 1, '로그인 전에는 r = null, hub = 1');
     phone.send({ t: 'auth', hub: 'faketoken-botA' });
     const mine = await phone.wait((m) => m.t === 'rec' && m.r, 5000, '로그인 rec');
-    ok(mine.r.id === 'botA' && mine.r.sum.runs === 1 && mine.r.titles.length === 28 && mine.r.shown, '로그인하면 내 기록 (판 1 · 칭호 28개 · 대표 칭호)', mine.r.shown && mine.r.shown.name);
+    ok(mine.r.id === 'botA' && mine.r.sum.runs === 1 && mine.r.titles.length === Records.TITLES.length && mine.r.shown, '로그인하면 내 기록 (판 1 · 칭호 모두 · 대표 칭호)', mine.r.shown && mine.r.shown.name);
     phone.send({ t: 'wear', id: 'first' });
     const worn = await phone.wait((m) => m.t === 'rec' && m.r && m.r.wear === 'first', 3000, '대표 칭호');
     ok(worn.r.shown.id === 'first', "대표 칭호 고르기 → 새 'rec'");
@@ -215,9 +244,14 @@ async function e2e() {
     host.send({ t: 'tune', k: 'WALK', v: 7 }); place();
     const r2 = await host.wait((m) => m.t === 'result' && m.r, 15000, '조작감 바꾼 판 결과');
     ok(r2.rec && r2.rec.kept === 0 && r2.rec.why === 'tuned', '조작감을 바꾼 판은 기록 안 함 (why tuned)');
+    host.send({ t: 'again' }); await sleep(200); // (투표 중에는 '다시 하기'가 안 먹음)
+    ok(!host.msgs.slice(host.msgs.indexOf(r2) + 1).some((m) => m.t === 'result' && m.r === null), "투표 중에는 큰 화면 '다시 하기'가 안 먹음");
+    phone.send({ t: 'vote', down: 0 }); phone2.send({ t: 'vote', down: 1 }); // 1:1 동률 → 둘 다 눌러서 2초 뒤 올라감
+    const v2 = await host.wait((m) => m.t === 'result' && m.r && m.key === r2.key && m.trip && m.trip.end, 6000, '동률 투표 끝');
+    ok(v2.trip.end === 'up' && v2.rec.why === 'tuned', '동률이면 올라감 (원정 끝, 조작감을 바꿔서 원정 기록도 안 함)');
     host.send({ t: 'tuneReset' }); host.send({ t: 'again' }); await sleep(300);
     phone.send({ t: 'in', x: 1, y: 0 }); await sleep(300); phone.send({ t: 'in', x: 0, y: 0 }); place();
-    const r3 = await host.wait((m) => m.t === 'result' && m.r && m !== r2, 15000, 'G로 옮긴 판 결과');
+    const r3 = await host.wait((m) => m.t === 'result' && m.r && m.key !== r2.key, 15000, 'G로 옮긴 판 결과');
     ok(r3.rec && r3.rec.kept === 0 && r3.rec.why === 'moved', '기본값으로 되돌린 다음 판에서 G로 옮기면 기록 안 함 (why moved)');
     phone.send({ t: 'hello', key: 'checkrecphone01' });
     const again = await phone.wait((m) => m.t === 'result' && m.r && m.rec, 3000, '다시 붙은 폰 결과');
