@@ -41,6 +41,10 @@
   #seedRow input { width: 100%; min-width: 0; padding: 7px 6px; border: 0; border-radius: 8px; font: inherit; font-weight: 700; font-size: 14px; background: rgba(255,255,255,.9); color: #111; }
   #seedRow button { padding: 8px 6px; font-size: 13px; font-weight: 700; background: rgba(255,255,255,.13); white-space: nowrap; }
   #seedRow button#seedNew { background: #3d7dff; }
+  #floorRow { display: none; grid-template-columns: auto 1fr 1fr 1fr; gap: 5px; align-items: center; margin-bottom: 6px; font-size: 13px; white-space: nowrap; }
+  #floorRow.on { display: grid; }
+  #floorRow button { padding: 7px 4px; font-size: 12px; font-weight: 700; background: rgba(255,255,255,.13); white-space: nowrap; }
+  #floorRow button.on { background: #3d7dff; }
   .btns.b3 button { padding: 8px 2px; font-size: 12.5px; letter-spacing: -.3px; white-space: nowrap; }
   #hint { margin: 6px 0 0; color: var(--dim); font-size: 12px; line-height: 1.45; }
   #hint b { color: #fff; }
@@ -199,6 +203,7 @@
   <ul id="plist"></ul>
   <div class="btns" id="caves"></div>
   <div id="seedRow"><span>번호</span><input id="seedIn" inputmode="numeric" maxlength="6" placeholder="동굴 번호" title="같은 번호 = 같은 동굴"><button id="seedGo">가기</button><button id="seedNew">새 동굴</button></div>
+  <div id="floorRow" title="층 넘어가기(투표)가 생기기 전 시험용: 그 층의 무작위 동굴을 바로 켜요"><span>층</span><button data-fl="1">1 수정</button><button data-fl="2">2 호수</button><button data-fl="3">3 용암</button></div>
   <div class="row">시범 봇 <span class="sp"></span><button class="step" id="botm">−</button><b id="botn">0</b><button class="step" id="botp">+</button></div>
   <div class="btns"><button id="kbBtn">키보드로 참가</button><button id="resetBtn">모두 처음 자리로</button></div>
   <div class="btns b3"><button id="tuneBtn">조작감 조절</button><button id="sndBtn">소리 조절</button><button id="hallBtn">명예의 전당</button></div>
@@ -355,6 +360,9 @@ $('caves').addEventListener('click', (e) => { const id = e.target && e.target.da
 $('seedNew').onclick = () => send({ t: 'cave', id: 'random' });
 const seedGo = () => { const n = parseInt($('seedIn').value, 10); if (n >= 1 && n <= 999999) send({ t: 'cave', id: 'random', seed: n }); $('seedIn').blur(); };
 $('seedGo').onclick = seedGo;
+// (8단계) 층 단추: 그 층의 새 무작위 동굴 (층 넘어가기 · 투표가 생기기 전 시험용)
+let caveFloorNow = 1;
+for (const b of $('floorRow').querySelectorAll('button')) b.onclick = () => { send({ t: 'cave', id: 'random', floor: Number(b.dataset.fl) }); b.blur(); };
 $('seedIn').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') seedGo(); }); // (방향키 · 스페이스가 키보드 탐험가로 가지 않게)
 $('seedIn').addEventListener('keyup', (e) => e.stopPropagation());
 $('plist').addEventListener('click', (e) => { const id = e.target && e.target.dataset && e.target.dataset.kick; if (id) send({ t: 'kick', id: Number(id) }); });
@@ -446,6 +454,8 @@ function connect() {
       cave = S.parseCave(m.cave); tuneRange = m.tuneRange; tuneDef = m.tuneDef; caveList = m.caves; caveName = m.cave.name || ''; caveSeed = m.seed || 0;
       $('stage').textContent = `6단계 · ${caveName}${caveSeed ? ` · ${caveSeed}번` : ''}`;
       $('seedRow').classList.toggle('on', !!caveSeed); if (caveSeed) $('seedIn').value = caveSeed;
+      caveFloorNow = m.floor || 1; $('floorRow').classList.toggle('on', !!caveSeed);
+      for (const b of $('floorRow').querySelectorAll('button')) b.classList.toggle('on', Number(b.dataset.fl) === caveFloorNow);
       frames.length = 0; actors.clear(); parts.length = 0; ropesNow = null; ropeTNow = null; boxNow = null; plateNow = null; keysNow = 0; doorNow = 0; doorOpenAt.length = 0; floats.length = 0; looseFx.clear(); rockSeen.clear();
       art = createCaveArt(cave, S, artQ()); buildTune(); paintTune(); paintCaves();
       cams.clear(); miniMap = null; hzSetup(); lightSetup(); liftSetup(); zoneSetup();

@@ -16,7 +16,7 @@
 // 이미 이름을 정해 둔 것 (sim.js가 이 이름으로 w.ev.push 하면 됨, 자리는 e.x · e.y 또는 e.id의 탐험가):
 //   도구      mineRock(곡괭이로 금 간 바위를 칠 때마다) · rockBreak(바위가 부서짐) · flash(큰 등불 섬광) · flashReady(섬광 다시 쓸 수 있음)
 //             hook(갈고리 던짐) · hookCatch(고리에 걸림) · hookMiss(빗나감) · shield(방패 듦, e.on 0이면 내림) · shieldBlock(방패에 막힘)
-//   2층       crumbleWarn(바닥에 금이 감) · crumble(바닥이 꺼짐) · bats(박쥐 떼 날갯짓, e.k2 세기 0~1) · batSteal(보석을 채 감) · batScatter(빛에 흩어짐) · bubble · splash(e.v)
+//   2층       crumbleWarn(바닥에 금이 감) · crumble(바닥이 꺼짐) · crumbleBack(다시 생김) · batBack(박쥐가 돌아옴) · bats(박쥐 떼 날갯짓, e.k2 세기 0~1) · batSteal(보석을 채 감) · batScatter(빛에 흩어짐) · bubble · splash(e.v)
 //   3층       lavaWarn(틈이 붉어짐) · lava(불기둥) · lavaHit(용암에 닿음) · lavaBubble
 //   5단계     coil · tie · untie(e.why) · ropeWarn · plate(e.n · e.need) · door(e.lock) · key · gas · thin (아래 EV 표에 이미 있음)
 //   봇 구하기 saveJump(봇이 쓰러진 동료 곁으로 달려감, e.id 봇 · e.near 쓰러진 사람. 아래 EV 표에 있음)
@@ -90,9 +90,11 @@ const EV = {
   shieldBlock: (p) => call(fx2, 'shieldBlock', p),
   crumbleWarn: (p) => call(fx2, 'crumbleWarn', p),
   crumble: (p) => call(fx2, 'crumble', p),
+  crumbleBack: (p) => call(fx2, 'crumbleBack', p),                                // (8단계) 꺼졌던 바닥이 다시 생김
   bats: (p, e) => call(fx2, 'bats', p, e.k2 == null ? 0.7 : e.k2),
   batSteal: (p) => call(fx2, 'batSteal', p),
   batScatter: (p) => call(fx2, 'batScatter', p),
+  batBack: (p) => call(fx2, 'bats', p, 0.2),                                      // (8단계) 흩어진 박쥐 떼가 둥지로 돌아옴 (작은 날갯짓)
   bubble: (p) => call(fx2, 'bubble', p),
   splash: (p, e) => call(fx2, 'splash', p, e.v || 5),
   lavaWarn: (p) => call(fx2, 'lavaWarn', p),

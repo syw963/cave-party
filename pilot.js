@@ -145,7 +145,7 @@ function drive(w, p, b, h) {
       const back2 = back.ix && Math.sign(back.ix) !== Math.sign(p.x - back.x) && w.players.some((q) => q.stun > 0 && !q.dead);
       b.t -= h; S.setInput(p, back2 ? toward(back.x - p.x) : 0, 0); return;
     }
-    ix = dx > 0 ? 1 : -1;
+    ix = dx > 0 ? 1 : -1; p.wdir = ix; // (가려는 쪽: 마주 오는 봇끼리 서로 기다리지 않게 crowded가 봄)
     const cr = S.HZ ? S.HZ.crumbleAhead(w, p, ix) : 0; // (8단계) 앞의 무너지는 바닥: 1 꺼졌거나 곧 꺼짐 → 다시 생길 때까지 기다림 · 2 금 갔지만 지금 건너면 됨 → 앞사람에 붙어 바로 건넘
     if (p.ground && cr !== 2 && crowded(w, p, ix, op[1]) && !(S.HZ && S.HZ.onCrumble(w, p))) { b.t -= h; S.setInput(p, 0, 0); return; } // 같은 길을 가는 봇 바로 뒤면 조금 떨어져서 (돌 하나에 둘이 같이 맞지 않게)
     if (cr === 1) { b.t -= h; S.setInput(p, 0, 0); return; }
@@ -631,18 +631,31 @@ function dodge(w, p) {
   if (!rocks || !rocks.length) return 0;
   const c = w.cave, row = Math.round(p.y);
   // 그쪽으로 이 바닥을 따라 어디까지 갈 수 있는지 (벽이나 다칠 낭떠러지 앞까지)
-  const room = (dir) => {
+  // (8단계) 몸 한쪽이라도 디디고 있으면 서 있는 것으로 봄 (사다리 굴 바로 옆 바닥에 막 내려섰을 때 갈 곳이 없다고 보지 않게)
+  //   · 용암 웅덩이 앞에서도 멈춤 (한 칸 낮은 웅덩이라 낭떠러지로는 안 보임)
+  const fall = (x) => Math.min(dropAt(c, x - S.D.HW + 0.02, row), dropAt(c, x + S.D.HW - 0.02, row));
+  const lava = (x) => S.HZ && fall(x) > 0 && S.HZ.lavaAt(c, Math.floor(x), row + Math.min(fall(x), 12) - 1);
+  //   · 다른 돌 · 불기둥 밑으로 다가가지도 않음 (돌을 피하다 옆 틈의 불기둥에 맞지 않게)
+  const needOf = (r) => (r.w || S.P.ROCK_W) / 2 + S.D.HW + 0.15;
+  const room = (dir, r) => {
     let x = p.x;
-    for (let k = 0; k < 30; k++) { const nx = x + dir * 0.1; if (S.solid(c, Math.floor(nx + dir * S.D.HW), row - 1) || dropAt(c, nx, row) > S.P.STUN_FALL - 1) break; x = nx; }
+    for (let k = 0; k < 30; k++) {
+      const nx = x + dir * 0.1;
+      if (S.solid(c, Math.floor(nx + dir * S.D.HW), row - 1) || fall(nx) > S.P.STUN_FALL - 1 || lava(nx)) break;
+      const drift = fall(nx) > 0 ? 0.5 : 0; // (턱에서 내려서면 공중이라 멈추지 못하고 더 밀려감)
+      if (rocks.some((q) => q !== r && crosses(q, p) && Math.abs(q.x - nx) < needOf(q) + drift && Math.abs(q.x - nx) < Math.abs(q.x - x))) break;
+      x = nx;
+    }
     return x;
   };
   for (const r of rocks) {
-    const need = (r.w || S.P.ROCK_W) / 2 + S.D.HW + 0.15;
+    const need = needOf(r);
     if (!crosses(r, p) || Math.abs(r.x - p.x) > need + 0.2) continue;
-    const okL = r.x - room(-1) >= need, okR = room(1) - r.x >= need;
+    const okL = r.x - room(-1, r) >= need, okR = room(1, r) - r.x >= need;
     const away = p.x >= r.x ? 1 : -1;
-    if (away > 0 ? okR : okL) return away;     // 돌에서 먼 쪽으로 (벽 앞까지 가면 그 자리에서 버팀)
+    if (away > 0 ? okR : okL) return Math.abs(room(away, r) - p.x) < 0.15 ? 0 : away; // 돌에서 먼 쪽으로 (벽 · 낭떠러지 · 다른 불기둥 앞까지 가면 그 자리에서 버팀)
     if (away > 0 ? okL : okR) return -away;    // 그쪽이 막혔으면 돌 밑을 지나 반대쪽으로
+    if (Math.abs(room(away, r) - p.x) < 0.05) return 0; // (8단계) 양쪽 다 막혔는데 그쪽 바로 앞이 낭떠러지 · 용암이면 그 자리에서 버팀
     return away;
   }
   return 0;
@@ -674,6 +687,7 @@ function crowded(w, p, dir, tx) {
   for (const q of w.players) {
     if (q === p || !q.isBot || q.botI !== p.botI || !able(q) || !q.ground || Math.abs(q.y - p.y) > 0.3) continue;
     if ((tx - q.x) * dir <= 0.12) continue; // (그 봇은 다 왔거나 반대쪽으로 감)
+    if (q.wdir === -dir) continue;          // (8단계) 마주 오는 봇 (다시 짠 길이 서로 반대쪽: 둘 다 기다리면 안 움직임. 탐험가끼리는 부딪치지 않음)
     const d = (q.x - p.x) * dir; // (앞뒤는 자리로만 정함: 서로 기다리는 일이 없게. 딱 같은 자리면 번호가 작은 쪽이 앞)
     if ((d > 1e-9 || (d > -1e-9 && q.id < p.id)) && d < GAP) return true;
   }

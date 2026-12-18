@@ -395,6 +395,6 @@
 
   // sim.js가 자기 함수들을 넘겨줌: { P, D, T, solid, stand, fits, faint, lampR, Rope }
   function bind(api) { A = api; return HZ; }
-  const HZ = { P, GLYPH, bind, parse, reset, step, soft, snap, threats, crumbleAhead, onCrumble, crumbleCell, inWater: (c, p) => !!c.hz && inWater(c, p), lavaUnder: (c, p) => !!c.hz && lavaUnder(c, p), sees };
+  const HZ = { P, GLYPH, bind, parse, reset, step, soft, snap, threats, crumbleAhead, onCrumble, crumbleCell, inWater: (c, p) => !!c.hz && inWater(c, p), lavaUnder: (c, p) => !!c.hz && lavaUnder(c, p), lavaAt: (c, x, y) => !!c.hz && cellOf(c, c.hz.lava, x, y), sees };
   return HZ;
 });

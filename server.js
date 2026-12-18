@@ -101,8 +101,8 @@ function loadCustom() {
   custom = { all, used };
   if (all.length) console.log(`  직접 만든 방 조각 ${all.length}개 (무작위 동굴에 쓰는 것 ${used.length}개)`);
 }
-function pieceOk(pc) { try { const r = CaveGen.checkPiece(pc); return r.length > 0 && r.every((x) => x.ok); } catch { return false; } }
-const piecesNow = () => (custom.used.length ? [...BasePieces.pieces, ...custom.used] : BasePieces.pieces);
+function pieceOk(pc) { try { return Floors.checkPiece(pc, Plan).ok; } catch { return false; } } // (8단계) 길 + 2 · 3층 위험 글자 규칙 · 무너지는 바닥 함정까지
+const piecesNow = () => { const mine = custom.used.filter((pc) => (pc.floor || 1) === 1); return mine.length ? [...BasePieces.pieces, ...mine] : BasePieces.pieces; };
 const floorPieces = (n) => Floors.piecesOf(n, custom.used); // (8단계) 그 층의 조각 + 편집 화면에서 그 층으로 만든 조각
 loadCustom();
 // 번호로 무작위 동굴 만들기 (못 만드는 번호면 다음 번호로. 6000개 시험에서 못 만든 번호는 없음)
@@ -578,6 +578,7 @@ function apiPieces(req, res) {
       if (!pc || typeof pc.id !== 'string' || !/^[\w가-힣-]{1,40}$/.test(pc.id) || !Array.isArray(pc.rows) || pc.rows.some((r) => typeof r !== 'string')) return out(400, { ok: false, why: '조각 형식이 틀렸어요' });
       const keep = { id: pc.id, name: String(pc.name || pc.id).slice(0, 40), tags: Array.isArray(pc.tags) ? pc.tags.filter((t) => typeof t === 'string').slice(0, 4) : ['path'], rows: pc.rows.slice(0, 40).map((r) => r.slice(0, 40)), use: pc.use !== false };
       for (const k of ['w', 'h', 'weight']) if (Number.isFinite(pc[k])) keep[k] = pc[k];
+      if (Floors.FLOORS.includes(pc.floor) && pc.floor !== 1) keep.floor = pc.floor; // (8단계) 어느 층 조각인지 (적지 않으면 1층)
       for (const k of ['flow', 'rooms', 'zones', 'signs', 'noFlip']) if (pc[k] != null) keep[k] = pc[k];
       clean.push(keep);
     }

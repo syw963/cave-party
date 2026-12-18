@@ -32,11 +32,12 @@
     }
     return g;
   }
-  // 무너지는 바닥 검사 (시험 도구가 씀): 봇이 디딜 수 있는 바닥마다 꺼져 떨어진 곳이 2m 안 · 물인지, 거기서 승강기까지 갈 수 있는지 (바닥이 다시 생긴 뒤로 봄)
-  // 반환: 문제 목록 (없으면 빈 배열)
-  function traps(src, Plan) {
+  // 무너지는 바닥 검사 (시험 도구 · 편집 화면 · 서버가 씀): 봇이 디딜 수 있는 바닥마다 꺼져 떨어진 곳이 2m 안 · 물인지, 거기서 승강기까지 갈 수 있는지 (바닥이 다시 생긴 뒤로 봄)
+  // side: 옆방 조각을 검사할 때 (승강기가 없으니 들어온 곳까지). 반환: 문제 목록 (없으면 빈 배열)
+  function traps(src, Plan, side) {
     const rows = src.rows, out = [];
-    const B = Plan.board(src), lift = Plan.atLift(B), R = Plan.reachable(src, Plan.starts(B), { plates: true, mask0: 63 });
+    const B = Plan.board(src), st = Plan.starts(B), R = Plan.reachable(src, st, { plates: true, mask0: 63 });
+    const lift = side ? (x, y) => st.some((s) => s.x === x && s.y === y) : Plan.atLift(B);
     for (let y = 0; y < rows.length; y++) for (let x = 0; x < rows[0].length; x++) {
       if (rows[y][x] !== 'C' || !R.has(x, y, 0)) continue;
       const opts = { plates: true, mask0: 63 };
@@ -49,5 +50,59 @@
     }
     return out;
   }
-  return { FLOORS, INFO, piecesOf, generate, traps };
+  // 방 조각의 위험 글자 규칙 (pieces/floor2.js · floor3.js 머리 주석과 같음). 반환: 문제 목록
+  //   ~ $  물 · 용암: 밑이 바위(또는 같은 글자), 사다리 줄 · 출입구 · 밧줄 방 안이 아님
+  //   C    무너지는 바닥: 위가 비어 있고, 사다리 줄 · 사다리 바로 위아래가 아니고, 위에 출발 · 승강기 · 발판 · 열쇠 · 문 · 상자가 없음
+  //   Y    용암 틈: 밑이 바위, 사다리 줄 · 출입구 · 밧줄 방 안이 아님, 옆 칸이 사다리 굴(밑으로 이어지는 사다리)이나 용암이 아님
+  //   B    박쥐 둥지: 위가 바위, 사다리 줄이 아님
+  function rules(pc) {
+    const rows = pc.rows, H = rows.length, W = rows[0].length, out = [];
+    const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? '#' : rows[y][x]);
+    const ladCols = new Set();
+    for (let x = 0; x < W; x++) { if (rows[0][x] === '^' || rows[H - 1][x] === 'v') ladCols.add(x); for (let y = 0; y < H; y++) if (rows[y][x] === 'H') ladCols.add(x); }
+    // 사다리 굴: 그 칸부터 밑으로 사다리가 이어지는 자리
+    const ladderBelow = (x, y) => { for (let yy = y; yy < H; yy++) { const c = at(x, yy); if (c === 'H' || (c === 'v' && yy === H - 1)) return true; if (c !== ' ' && c !== '^') return false; } return false; };
+    const inRoom = (x, y) => (pc.rooms || []).some((r) => x + 0.5 >= r.x0 && x + 0.5 <= r.x1 && y + 0.5 >= r.y0 && y + 0.5 <= r.y1);
+    const exitCell = (x, y) => (x === 0 || x === W - 1) && (y % 10) >= 6 && (y % 10) <= 8;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const c = rows[y][x], here = `${c}(${x},${y})`;
+      if (c === '~' || c === '$') {
+        const b = at(x, y + 1); if (!(b === '#' || b === c)) out.push(`${here} 밑이 바위가 아님`);
+        if (ladCols.has(x)) out.push(`${here} 사다리 줄`);
+        if (exitCell(x, y)) out.push(`${here} 출입구`);
+        if (inRoom(x, y)) out.push(`${here} 밧줄 방 안`);
+      } else if (c === 'C') {
+        if ('#C'.includes(at(x, y - 1))) out.push(`${here} 위가 막힘`);
+        if (ladCols.has(x)) out.push(`${here} 사다리 줄`);
+        if (at(x, y + 1) === 'H' || at(x, y - 1) === 'H') out.push(`${here} 사다리 위 · 아래`);
+        if ('SEPKDRL'.includes(at(x, y - 1))) out.push(`${here} 위에 ${at(x, y - 1)}`);
+      } else if (c === 'Y') {
+        if (at(x, y + 1) !== '#') out.push(`${here} 밑이 바위가 아님`);
+        if (ladCols.has(x)) out.push(`${here} 사다리 줄`);
+        if (inRoom(x, y)) out.push(`${here} 밧줄 방 안`);
+        if (exitCell(x, y)) out.push(`${here} 출입구`);
+        for (const d of [-1, 1]) {
+          if (ladderBelow(x + d, y)) out.push(`${here} 옆이 사다리 굴`);
+          if (at(x + d, y) === '$' || at(x + d, y + 1) === '$') out.push(`${here} 옆이 용암`);
+        }
+      } else if (c === 'B') {
+        if (at(x, y - 1) !== '#') out.push(`${here} 위가 바위가 아님`);
+        if (ladCols.has(x)) out.push(`${here} 사다리 줄`);
+      }
+    }
+    return out;
+  }
+  // 조각 하나 검사 (편집 화면 · 서버 · tools/floorcheck.js): 출입구 사이 길(cavegen.checkPiece) + 위험 글자 규칙 + 무너지는 바닥 함정
+  // 반환: { res (checkPiece 결과), probs (규칙 · 함정 문제 글), ok }
+  function checkPiece(pc, Plan) {
+    let res; try { res = Gen.checkPiece(pc); } catch (e) { res = [{ ok: false, why: e.message }]; }
+    const probs = rules(pc);
+    if (pc.rows.join('').includes('C')) {
+      const seen = new Set();
+      for (const r of res) if (r.ok && r.src) for (const t of traps(r.src, Plan, r.to === '-')) seen.add(`${r.from}${r.to !== '-' ? '→' + r.to : ''}: ${t}`);
+      probs.push(...[...seen].slice(0, 4));
+    }
+    return { res, probs, ok: res.length > 0 && res.every((r) => r.ok) && !probs.length };
+  }
+  return { FLOORS, INFO, piecesOf, generate, traps, rules, checkPiece };
 });
