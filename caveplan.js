@@ -14,22 +14,44 @@
   'use strict';
   const T = S.T;
   const MAX_DROP = 2;          // 이 높이까지만 내려섬 (STUN_FALL 3m부터 기절)
-  const COST = { walk: 0.2, step: 0.45, drop: 0.35, gap: 0.6, grab: 0.15, climb: 0.34, top: 0.3, side: 0.25, shaft: 22, gap_room: 22, pit: 26 };
+  const COST = { walk: 0.2, step: 0.45, drop: 0.35, gap: 0.6, grab: 0.15, climb: 0.34, top: 0.3, side: 0.25, shaft: 22, gap_room: 22, pit: 26, dig: 2.1 }; // dig: 곡괭이로 금 간 바위를 부수는 데 (7단계)
 
   // 동굴 하나의 길 찾기 판. mask: 가진 열쇠 수정 (비트), plates: 둘이 누르는 문을 열린 것으로 볼지
   // src: 글자 지도, 또는 이미 읽은 동굴(sim.js parseCave, 봇이 게임 중에 쓸 때). isOpen(문 번호): 지금 열려 있는 문 (게임 중)
-  function board(src, isOpen) {
+  // (7단계 도구) tools.dig(덩어리 번호): 곡괭이로 부술 수 있다고 볼 금 간 바위 (부순 뒤 모양으로 보고, 지나가는 움직임에 COST.dig를 더함)
+  //              tools.bag: 산소 주머니가 있음 (없으면 짙은 독가스 안으로는 안 감)
+  function board(src, isOpen, tools) {
     const c = src && src.tiles ? src : S.parseCave(src), W = c.w, H = c.h;
     const doorAt = new Int16Array(W * H).fill(-1);
     c.doors.forEach((d, i) => { for (const k of d.cells) doorAt[k] = i; });
-    const tile = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? T.ROCK : c.tiles[y * W + x]);
+    const dig = tools && tools.dig && c.cracks && c.cracks.length ? tools.dig : null;
+    const raw = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? T.ROCK : c.tiles[y * W + x]);
+    // 부술 수 있는 금 간 바위 덩어리 (지금 바위인 칸만). 없으면 -1
+    const digAt = (x, y) => { if (!dig || raw(x, y) !== T.ROCK) return -1; const g = c.crackAt[y * W + x]; return g >= 0 && dig(g, c) ? g : -1; };
+    const tile = !dig ? raw : (x, y) => (digAt(x, y) >= 0 ? c.crackAfter[y * W + x] : raw(x, y));
+    // 짙은 독가스 칸 (노드 자리: 몸 가운데 높이로 봄). 산소 주머니가 없으면 안 들어감
+    //   (isDeep: 짙은 독가스 칸인지. 봇 길에 ['deep', 드는 산소]를 넣을 때 씀)
+    let deep = null;
+    if (c.zones.some((z) => z.kind === 'deep')) { deep = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (S.zoneAt(c, x + 0.5, y - 0.45) === 3) deep[y * W + x] = 1; }
+    const isDeep = (x, y) => !!deep && x >= 0 && y >= 0 && x < W && y < H && deep[y * W + x] === 1;
+    const deepAt = tools && tools.bag ? () => false : isDeep;
     // 문이 막는지: 잠긴 쇠창살은 딸린 열쇠를 모두 가졌으면 열림. 둘이 누르는 문은 plates일 때만 열림
     const doorShut = (i, mask, plates) => { const d = c.doors[i]; if (isOpen && isOpen(i)) return false; if (d.lock) return !d.keys.length || d.keys.some((k) => !(mask >> k & 1)); return !plates; };
     const solid = (x, y, mask, plates) => { const t = tile(x, y); if (t === T.ROCK) return true; if (t === T.DOOR) return doorShut(doorAt[y * W + x], mask, plates); return false; };
     const thin = (x, y) => { const t = tile(x, y); return t === T.PLANK || (t === T.LADDER && tile(x, y - 1) !== T.LADDER); };
     const stand = (x, y, m, pl) => solid(x, y, m, pl) || thin(x, y);
     const ladder = (x, y) => tile(x, y) === T.LADDER;
-    return { c, W, H, tile, solid, thin, stand, ladder, doorAt };
+    return { c, W, H, tile, solid, thin, stand, ladder, doorAt, digAt: dig ? digAt : null, deepAt, isDeep };
+  }
+  // 움직임 하나가 부숴야 하는 금 간 바위 덩어리 (몸이 지나가는 칸으로 봄). 없으면 -1
+  function digOf(B, x, y, mv) {
+    const at = (xx, yy) => B.digAt(xx, yy);
+    let g = -1;
+    if (mv.kind === 'step') { g = at(mv.x, mv.y - 1); if (g < 0) g = at(x, mv.y - 1); }
+    else if (mv.kind === 'drop') { for (let yy = y - 1; yy <= mv.y - 1 && g < 0; yy++) g = at(mv.x, yy); }
+    else if (mv.kind === 'gap') { for (let xx = x + mv.d; xx !== mv.x + mv.d && g < 0; xx += mv.d) { g = at(xx, y - 1); if (g < 0) g = at(xx, y - 2); } }
+    else g = at(mv.x, mv.y - 1);
+    return g;
   }
 
   // 칸 하나에서 갈 수 있는 곳들. 노드: (x, y, 사다리 여부). y는 발 높이 (그 칸 윗면)
@@ -125,7 +147,12 @@
         const nid = key(nx, ny, ncl), m2 = nmask | (ncl ? 0 : kspots.get(nid) || 0), ns = st(nid, m2), nd = d + cost;
         if (nd < (dist.has(ns) ? dist.get(ns) : Infinity)) { dist.set(ns, nd); prev.set(ns, [s, info]); push(ns, nd); }
       };
-      for (const mv of moves(B, n.x, n.y, n.cl, mask, plates)) step(mv.x, mv.y, mv.cl, mask, mv.cost, { kind: mv.kind, d: mv.d });
+      for (const mv of moves(B, n.x, n.y, n.cl, mask, plates)) {
+        if (B.deepAt(mv.x, mv.y)) continue; // (짙은 독가스: 산소 주머니가 있을 때만)
+        const g = B.digAt ? digOf(B, n.x, n.y, mv) : -1;
+        if (g >= 0) step(mv.x, mv.y, mv.cl, mask, mv.cost + COST.dig, { kind: mv.kind, d: mv.d, dig: g });
+        else step(mv.x, mv.y, mv.cl, mask, mv.cost, { kind: mv.kind, d: mv.d });
+      }
       if (!n.cl && roomAt.has(id)) for (const r of roomAt.get(id)) {
         if (r.kind === 'pit') { if ((mask & r.keys) !== r.keys) step(r.to.x, r.to.y, 0, mask | r.keys, r.cost, { kind: 'room', room: r.i, pit: true }); }
         else step(r.to.x, r.to.y, 0, mask, r.cost, { kind: 'room', room: r.i });
@@ -146,15 +173,27 @@
   // 칸 길을 pilot.js의 동작으로: 같은 쪽으로 이어 걷는 것은 ['walk', x, 도착 높이] 하나 (높이는 봇이 길로 돌아갈 자리를 찾을 때 씀), 사다리는 ['walk', 사다리] + ['climb', y],
   // 밧줄 방은 ['room', i], 열쇠 수정을 가지러 갔다 오는 곁길은 ['need', 열쇠, n] (누가 이미 가져갔으면 n개 건너뜀)
   // 칸 길 → 동작 목록. cut: 이 칸에서 걷기를 끊고 그 자리(동작 번호)를 marks에 적음
+  // 짙은 독가스로 들어가기 전에는 ['deep', 드는 산소] (산소 주머니를 든 봇이 산소 + 주머니가 모자라면 다른 길로: pilot.js deepStep)
   function core(path, B, cut) {
     const ops = [], marks = [];
     let walk = null; // { d, x, y }
     const flush = () => { if (walk) { ops.push(['walk', walk.x, walk.y]); walk = null; } };
+    const isDeep = (n) => B.isDeep(n.x, n.y);
+    let inDeep = path.length > 0 && isDeep(path[0]);
+    const deepGate = (k0, k1) => { // path[k0..k1]로 가기 전에
+      if (!inDeep) for (let j = k0; j <= k1; j++) if (isDeep(path[j])) {
+        let use = 0; for (let i = j; i < path.length && isDeep(path[i]); i++) use += stepCost(path[i]) * rateAt(B.c, path[i]);
+        flush(); ops.push(['deep', Math.ceil(use * 1.3 + 8)]); break;
+      }
+      inDeep = isDeep(path[k1]);
+    };
     const curX = () => { for (let k = ops.length - 1; k >= 0; k--) if (ops[k][0] === 'walk') return ops[k][1]; return null; };
     for (let k = 1; k < path.length; k++) {
       const a = path[k - 1], b = path[k], h = b.how || {};
       if (cut.has(k - 1)) { flush(); marks.push({ k: k - 1, at: ops.length }); }
+      if (h.dig != null) { flush(); if (!ops.some((o) => o[0] === 'dig' && o[1] === h.dig)) ops.push(['dig', h.dig]); } // 곡괭이로 부수고 지나감 (7단계)
       if (h.kind === 'walk' || h.kind === 'step' || h.kind === 'gap' || h.kind === 'side' || h.kind === 'drop') {
+        deepGate(k, k);
         if (walk && walk.d !== h.d) flush();
         if (!walk) walk = { d: h.d, x: 0, y: 0 };
         walk.x = b.x + 0.5; walk.y = b.y;
@@ -163,13 +202,14 @@
         flush();
         if (h.kind === 'grab' && curX() !== a.x + 0.5) ops.push(['walk', a.x + 0.5, a.y]);
         // 사다리를 떠날 때까지 모아서 climb 하나로
-        let e = k; while (e + 1 < path.length && path[e + 1].cl && !cut.has(e)) e++;
+        let e = k; while (e + 1 < path.length && path[e + 1].cl && !cut.has(e) && path[e + 1].how.dig == null) e++;
         const nxt = path[e + 1]; let yEnd = path[e].y;
-        if (path[e].cl && nxt && (nxt.how.kind === 'top' || nxt.how.kind === 'bottom')) { yEnd = nxt.y; e++; }
+        if (path[e].cl && nxt && (nxt.how.kind === 'top' || nxt.how.kind === 'bottom') && nxt.how.dig == null) { yEnd = nxt.y; e++; }
+        deepGate(k, e);
         ops.push(['climb', yEnd]);
         k = e;
       } else if (h.kind === 'room') {
-        flush();
+        flush(); inDeep = isDeep(b);
         const R = B.c.rooms[h.room];
         if (!h.pit && R.bot) { // 끝에서 1.6m 앞까지만 걸어가고 나머지는 밧줄 방 동작이 함
           const bx = R.bot.edge - R.bot.dir * 1.6, last = ops[ops.length - 1];
@@ -200,6 +240,7 @@
     // 보석마다: 가장 싼 입구, 문을 지나는지
     const one = [];
     c.gems.forEach((g, gi) => {
+      if (g.hidden) return; // (숨은 보석은 섬광으로 드러나야 보임)
       const res = search(B, from, reachG(g), { plates: true, noRooms: true, mask0: ALL(B) });
       if (!res || res.cost > limit) return;
       const fwd = pathOf(res), src = fwd[0], k = path.findIndex((n) => !n.cl && n.x === src.x && n.y === src.y);
@@ -248,9 +289,9 @@
     return tours;
   }
   // 산소: 칸 길의 한 칸이 독가스 · 숨 가쁜 구역이면 몇 배로 주는지, 산소 구역 안인지
-  const rateAt = (c, n) => { const z = S.zoneAt(c, n.x + 0.5, n.y - 0.45); return z === 2 ? S.P.GAS_RATE : z === 1 ? S.P.THIN_RATE : 1; };
+  const rateAt = (c, n) => S.zoneRate(S.zoneAt(c, n.x + 0.5, n.y - 0.45));
   const airAt = (c, n) => c.airs.some((a) => Math.abs(n.x + 0.5 - a.x) <= S.P.AIR_W / 2 && n.y <= a.y + 0.4 && n.y >= a.y - S.P.AIR_H);
-  const stepCost = (n) => { const h = n.how; if (!h) return 0; if (h.kind === 'room') return COST[h.pit ? 'pit' : 'shaft']; return COST[h.kind] || 0.3; };
+  const stepCost = (n) => { const h = n.how; if (!h) return 0; if (h.kind === 'room') return COST[h.pit ? 'pit' : 'shaft']; return (COST[h.kind] || 0.3) + (h.dig != null ? COST.dig : 0); };
   // 곁길에 드는 산소 + 곁길에서 돌아와 다음 산소 구역까지 드는 산소 (봇 걸음 기준, 넉넉히)
   function tourAir(B, path, t) {
     const c = B.c; let use = 0;
@@ -314,9 +355,10 @@
   }
 
   // 동굴 하나 검사 + 봇 길. 반환 { ok, why, route, cost, path, needRope, needKeys }
+  // opts.pick: 곡괭이로 보이는 금 간 바위(X)를 부수고 감 · opts.hidden: 숨은 금 간 바위(Q)도 · opts.bag: 산소 주머니로 짙은 독가스로도 감 (7단계)
   function plan(src, opts) {
     opts = opts || {};
-    const B = board(src);
+    const B = board(src, null, toolsOf(src, opts));
     const st = starts(B);
     if (!B.c.lift) return { ok: false, why: '승강기(E)가 없어요' };
     if (!st.length) return { ok: false, why: '출발 자리(S)가 없어요' };
@@ -331,6 +373,11 @@
     return out;
   }
 
+  // plan의 도구 설정 → board의 tools
+  function toolsOf(src, opts) {
+    if (!opts.pick && !opts.bag) return null;
+    return { dig: opts.pick ? (g, c) => !!opts.hidden || !c.cracks[g].hidden : null, bag: !!opts.bag };
+  }
   // 어느 칸들에 갈 수 있는지 (편집 화면 · 검사용). 열쇠를 모두 가졌다고 보고, 밧줄 방도 씀
   function reachable(src, from, opts) {
     const B = board(src), seen = new Set(), q = [];
@@ -345,5 +392,5 @@
     return { board: B, has: (x, y, cl) => seen.has(key(x, y, cl || 0)), size: seen.size, nodes: () => [...seen].map(unkey) };
   }
 
-  return { plan, search, pathOf, emit, board, moves, reachable, roomEdges, starts, atLift, key, unkey, COST, MAX_DROP, rateAt, airAt, stepCost };
+  return { plan, search, pathOf, emit, board, moves, reachable, roomEdges, starts, atLift, key, unkey, COST, MAX_DROP, rateAt, airAt, stepCost, digOf };
 });

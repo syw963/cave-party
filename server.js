@@ -129,9 +129,43 @@ function send(ws, m) { if (ws && ws.readyState === 1) ws.send(typeof m === 'stri
 // - 1층: 봇마다 1층 길을 따라가며 보석을 캐고, 밧줄 방에서는 그 자리에 온 동료(봇이든 사람이든)와 짝을 지어 건너요 (pilot.js '밧줄 방')
 // - 밧줄 동굴 (모두 한 줄로 늘 묶임): 줄 맨 앞이면 길잡이, 아니면 앞사람을 따라오는 봇
 // - 무작위 동굴: 동굴을 만들 때 길 찾기(caveplan.js)가 만든 봇 길 (열쇠 수정 · 가까운 보석 곁길 포함)
+//   (7단계 도구) 곡괭이 · 산소 주머니를 든 봇은 그 도구로 가는 길이 더 빠르면 그 길 (동굴을 만들 때 셈한 rnd.src.routes)
 const ROUTES = { floor1: Pilot.FLOOR1_ROUTE, rope: Pilot.ROPE_ROUTE };
-function botBrain(n) { const r = settings.cave === 'random' ? rnd.route : ROUTES[settings.cave]; return { pilot: Pilot.createPilot(r || [['wait', n * 1.3], ...Pilot.TEST_ROUTE], { loop: !r }), follower: Pilot.createFollower(), rest: 0, wasLead: false }; }
-function resetBots() { let n = 0; for (const p of players.values()) if (p.bot) Object.assign(p, botBrain(n++)); world.botClaims = null; for (const sp of world.players) sp.want = -1; }
+function botBrain(n, gear) {
+  let r = settings.cave === 'random' ? rnd.route : ROUTES[settings.cave];
+  if (settings.cave === 'random' && gear && rnd.src.routes && rnd.src.routes[gear]) r = rnd.src.routes[gear];
+  return { pilot: Pilot.createPilot(r || [['wait', n * 1.3], ...Pilot.TEST_ROUTE], { loop: !r }), follower: Pilot.createFollower(), rest: 0, wasLead: false };
+}
+function resetBots() { let n = 0; for (const p of players.values()) if (p.bot) Object.assign(p, botBrain(n++, p.gear)); world.botClaims = null; for (const sp of world.players) sp.want = -1; }
+
+// ---------- 도구 (7단계) ----------
+// 한 사람이 도구 하나씩, 서로 다르게 (4명까지라 넷이 하나씩). 들어오면 아무도 안 든 것 가운데 앞의 것 (곡괭이 → 방패 → 큰 등불 → 산소 주머니),
+// 봇은 사람이 안 든 것. 사람은 폰에서 바꿈 (내가 움직이기 전에만). 봇이 든 것을 고르면 봇과 맞바꿈. 밧줄 동굴에서는 도구 없음.
+// 고른 도구는 p.gear에 두고 동굴이 바뀌어도 그대로
+const GEAR_ORDER = ['pick', 'shield', 'lamp', 'bag'];
+const toolsOn = () => !world.rope;
+function freeGear(except) { const used = new Set([...players.values()].filter((q) => q !== except).map((q) => q.gear)); return GEAR_ORDER.find((t) => !used.has(t)) || ''; }
+// 모두의 도구를 동굴 속 탐험가에 맞춤 (겹치면 사람 먼저, 봇은 남은 것). 봇 도구가 바뀌었고 아직 안 움직였으면 그 도구의 길로
+function applyGear() {
+  const list = [...players.values()].sort((a, b) => (a.bot ? 1 : 0) - (b.bot ? 1 : 0)), used = new Set();
+  for (const p of list) { if (p.gear && !used.has(p.gear)) used.add(p.gear); else p.gear = ''; }
+  for (const p of list) if (!p.gear) { p.gear = GEAR_ORDER.find((t) => !used.has(t)) || ''; used.add(p.gear); }
+  for (const p of list) {
+    const sp = S.getPlayer(world, p.id); if (!sp) continue;
+    if (S.setTool(world, sp, toolsOn() ? p.gear : '') && p.bot && !sp.go) Object.assign(p, botBrain(0, p.gear));
+  }
+}
+// 폰에서 도구 고르기: 판이 벌어지기 전 · 내가 아직 안 움직였을 때만
+const canGear = (sp) => toolsOn() && !sp.go && world.phase === 'play';
+function chooseGear(p, sp, tool) {
+  if (!S.TOOLS.includes(tool) || p.gear === tool || !canGear(sp)) return;
+  const q = [...players.values()].find((x) => x !== p && x.gear === tool);
+  if (q && !q.bot) return; // (다른 사람이 든 것은 못 고름)
+  if (q) q.gear = p.gear;
+  p.gear = tool;
+  applyGear();
+  pushAll();
+}
 // 사람은 줄에서 마지막 사람 뒤(봇 앞)에 섬
 const humanSlot = () => world.players.filter((sp) => { const p = byId(sp.id); return p && !p.bot; }).length;
 // (봇은 큰 화면의 시범 봇 +로 넣을 때만. 2026-12-08 정우: 혼자 들어와도 저절로 봇이 붙지 않게. 혼자면 밧줄 방에서 폰이 안내함)
@@ -143,10 +177,12 @@ function syncBots() {
   while (bots.length > want) { const b = bots.pop(); players.delete(b.key); S.removePlayer(world, b.id); }
   while (bots.length < want) {
     const id = nextId++; botSeq++;
-    const b = { key: 'bot:' + id, id, name: '시범 봇 ' + botSeq, color: freeColor(), ws: null, up: true, acct: null, bot: true, lostAt: 0, rtt: 0, ...botBrain(bots.length) };
+    const gear = freeGear();
+    const b = { key: 'bot:' + id, id, name: '시범 봇 ' + botSeq, color: freeColor(), ws: null, up: true, acct: null, bot: true, lostAt: 0, rtt: 0, gear, ...botBrain(bots.length, gear) };
     if (TEST_BOT_ACCTS[bots.length]) b.testAcct = TEST_BOT_ACCTS[bots.length]; // (시험용 REC_TEST_BOTS)
     players.set(b.key, b); bots.push(b);
     const sp = S.addPlayer(world, id);
+    if (toolsOn()) S.setTool(world, sp, gear);
     if (midGame() && S.joinNear(world, sp)) Pilot.resume(b.pilot, world, sp);
   }
   if (!bots.length) botSeq = 0;
@@ -162,7 +198,7 @@ function setCave(id, seed) {
   settings.cave = id; world = newWorld();
   for (const pid of order) S.addPlayer(world, pid);
   for (const sp of world.players) S.respawn(world, sp); // 각자 출발 자리로
-  resetBots(); syncBots(); world.ev.length = 0;
+  applyGear(); resetBots(); syncBots(); world.ev.length = 0;
   frameSeq++;
   const s = JSON.stringify(caveMsg()); for (const ws of hosts) send(ws, s);
   for (const p of players.values()) if (p.ws) { p.lastSent = ''; phoneState(p); }
@@ -240,7 +276,7 @@ function driveBots() {
           const q = world.cave.rooms.length ? S.joinNear(world, sp) : null;
           console.log(`  ${p.name}: ${p.pilot.failed} → ${q ? '동료 곁으로' : '처음 자리에서 다시'}`);
           if (!q) S.respawn(world, sp);
-          Object.assign(p, botBrain(0)); if (q) Pilot.resume(p.pilot, world, sp);
+          Object.assign(p, botBrain(0, p.gear)); if (q) Pilot.resume(p.pilot, world, sp);
           continue;
         }
         if (p.pilot.done) p.rest += h; else p.rest = 0;
@@ -290,6 +326,14 @@ function events(list) {
     }
     else if (e.k === 'door') { for (const q of players.values()) if (q.ws) send(q.ws, { t: 'fx', k: 'door', lock: e.lock ? 1 : 0 }); console.log(e.lock ? '  잠긴 쇠창살이 열림' : '  둘이 누르는 문이 열림'); }
     else if (e.k === 'key') { for (const q of players.values()) if (q.ws) send(q.ws, { t: 'fx', k: 'key', me: q.id === e.id ? 1 : 0, by: p ? p.name : '' }); if (p) console.log(`  ${p.name}: 열쇠 수정을 주움`); }
+    else if (e.k === 'toolMiss') { if (p && p.ws) send(p.ws, { t: 'fx', k: 'miss', tool: e.tool, why: e.why || '', s: e.t || 0 }); }
+    else if (e.k === 'reveal') { if (p && p.ws) send(p.ws, { t: 'fx', k: 'found', what: e.what }); }
+    else if (e.k === 'rockBreak') { if (p && p.ws) send(p.ws, { t: 'fx', k: 'break' }); if (p) console.log(`  ${p.name}: 금 간 바위를 부숨`); }
+    else if (e.k === 'shieldBlock') { if (p && p.ws) send(p.ws, { t: 'fx', k: 'block' }); }
+    else if (e.k === 'bag') { // 산소 주머니: 준 사람 · 받은 사람
+      if (p && p.ws) send(p.ws, { t: 'fx', k: 'give', o2: e.give });
+      for (const id of e.ids) { if (id === e.id) continue; const q = byId(id); if (q && q.ws) send(q.ws, { t: 'fx', k: 'got', by: p ? p.name : '' }); }
+    }
     else if (PHONE_FX[e.k]) { if (p && p.ws) send(p.ws, { t: 'fx', k: PHONE_FX[e.k] }); }
     else if (e.k === 'flag') {
       if (p && p.ws) send(p.ws, { t: 'fx', k: 'flag' });
@@ -302,7 +346,8 @@ function events(list) {
 // 폰을 떨게 할 일 (밧줄): 줄에 걸려 멈춤, 버티다 끌려가기 시작. 밧줄 아이템: 밧줄을 집음 (묶임 · 풀림 · 10초 남음은 위에서 두 사람에게)
 // 산소: 얼마 안 남음, 산소 구역에서 가득 참, 독가스 · 숨 가쁜 구역에 들어섬. 기름 항아리를 주움 (기름이 얼마 안 남음 · 바닥남은 모든 폰에)
 // 보석: 캔 사람에게(위에서), 흘린 보석을 주운 사람에게
-const PHONE_FX = { catch: 'catch', slip: 'slip', hold: 'hold', o2low: 'o2low', air: 'air', jar: 'jar', pick: 'pick', coil: 'coil', rejoin: 'rejoin', gas: 'gas', thin: 'thin' };
+// 도구 (7단계): 섬광을 다시 쓸 수 있음, 산소 주머니가 가득 참, 짙은 독가스에 들어섬
+const PHONE_FX = { catch: 'catch', slip: 'slip', hold: 'hold', o2low: 'o2low', air: 'air', jar: 'jar', pick: 'pick', coil: 'coil', rejoin: 'rejoin', gas: 'gas', thin: 'thin', deep: 'deep', flashReady: 'flashok', bagFill: 'bagfill' };
 // 결과 화면 메시지: 결과 + 사람마다 이름 · 색 · 봇인지 + 몇 초 뒤 처음부터 하는지
 function resultMsg() {
   const who = {}; for (const p of players.values()) who[p.id] = [p.name, p.color, p.bot ? 1 : 0];
@@ -359,7 +404,8 @@ function hostFrame() { // 계산할 때마다 (큰 화면은 같은 컴퓨터라
   if (world.boxes.length) m.bx = S.boxSnap(world);                   // 상자마다 남은 밧줄
   if (world.doors.length) { m.dr = S.doorMask(world); m.pl = S.plateSnap(world); } // 열린 문, 문마다 밟힌 발판 수
   if (world.keys.length) m.ky = S.keyMask(world);                        // 주운 열쇠 수정
-  if (world.gems.length) { m.g = S.gemMask(world); m.gp = S.gemProg(world); }
+  if (world.gems.length) { m.g = S.gemMask(world); m.gp = S.gemProg(world); if (world.gems.some((g) => g.hidden)) m.gs = S.gemSeen(world); } // (gs: 숨은 보석이 있으면 보이는 것)
+  if (world.cracks.length) m.ck = S.crackSnap(world);                  // 금 간 바위 (7단계): 부서진 것 · 보이는 것 · 쪼는 중
   if (world.loose.length) m.lg = S.looseSnap(world);
   if (world.rocks.length) m.rk = S.rockSnap(world);
   if (world.cave.lift) { m.ph = PHASE[world.phase]; m.bag = world.bag; m.cart = world.cart; m.li = [world.liftIn, world.liftNeed, Math.round(world.liftWait * 100) / 100, Math.round(world.liftT * 100) / 100]; }
@@ -371,7 +417,7 @@ function caveMsg() { return { t: 'cave', id: settings.cave, cave: caveSrc(), see
 function tuneOut() { const o = {}; for (const k of Object.keys(S.TUNE)) o[k] = S.P[k]; return o; }
 function hostState() {
   return { t: 'state', max: MAX_PLAYERS, url: joinUrl(), bots: settings.bots, cave: settings.cave, seed: settings.cave === 'random' ? rnd.seed : 0, rope: !!world.rope, tune: tuneOut(), jump: S.jumpInfo(),
-    players: [...players.values()].map((p) => { const sp = S.getPlayer(world, p.id), a = recAcct(p); return { id: p.id, name: p.name, color: p.color, bot: !!p.bot, up: !!p.up, acct: p.acct, rtt: p.rtt || 0, best: sp ? sp.best : 0, title: a ? REC.shown(a) : null }; }),
+    players: [...players.values()].map((p) => { const sp = S.getPlayer(world, p.id), a = recAcct(p); return { id: p.id, name: p.name, color: p.color, bot: !!p.bot, up: !!p.up, acct: p.acct, rtt: p.rtt || 0, best: sp ? sp.best : 0, title: a ? REC.shown(a) : null, tool: sp ? sp.tool : '' }; }),
     hall: REC.hall(5) };
 }
 let pushTimer = null;
@@ -413,10 +459,39 @@ function phoneState(p) {
     m.mine = g ? (sp.mineAlone ? 2 : 1) : 0; m.mp = g ? Math.round(g.prog * 20) * 5 : 0;
     m.lin = sp.inLift ? 1 : 0; m.ln = world.liftIn; m.lnd = world.liftNeed;
   }
-  if (sp.zone && !sp.dead) { m.zn = sp.zone; m.zr = sp.zone === 2 ? S.P.GAS_RATE : S.P.THIN_RATE; } // 독가스(2) · 숨 가쁜 구역(1): 산소가 몇 배로 빨리 주는지
+  if (sp.zone && !sp.dead) { m.zn = sp.zone; m.zr = S.zoneRate(sp.zone); } // 짙은 독가스(3) · 독가스(2) · 숨 가쁜 구역(1): 산소가 몇 배로 빨리 주는지
+  if (toolsOn()) gearState(p, sp, m);
   if (world.keys.length) { m.ky = world.keys.filter((k) => k.taken).length; m.kyn = world.keys.length; }
   const s = JSON.stringify(m);
   if (s !== p.lastSent) { p.lastSent = s; send(p.ws, s); }
+}
+
+// 폰의 도구 (7단계): tl 든 도구, ta · tk 도구마다 (아래), tc 지금 고를 수 있음, th 고르기 칸에 보일 도구마다 든 사람 [이름, 0 없음 · 1 나 · 2 사람 · 3 봇]
+//   곡괭이: ta 부수는 중이면 1~100 (%), tk 손이 닿는 금 간 바위가 있음
+//   큰 등불: ta 섬광 중이면 -1, 아니면 다시 쓰기까지 초, tk 섬광으로 드러날 숨은 것이 둘레에 있음 (0.3초마다 셈)
+//   방패: ta 들고 있음, tk 낙석 골짜기 안이거나 둘레에 돌이 떨어지려 함
+//   산소 주머니: ta 주머니의 산소(초), tk 나나 옆 동료가 산소가 모자람 (주면 좋음)
+function gearState(p, sp, m) {
+  m.tl = sp.tool || '';
+  if (canGear(sp)) {
+    m.tc = 1;
+    m.th = S.TOOLS.map((t) => { const q = [...players.values()].find((x) => x.gear === t); return q ? [q.name, q === p ? 1 : q.bot ? 3 : 2] : ['', 0]; });
+  }
+  if (sp.dead) return;
+  const t = sp.tool;
+  if (t === 'pick') { const s = sp.dig >= 0 && world.cracks[sp.dig]; m.ta = s ? Math.max(1, Math.round(s.prog * 100)) : 0; m.tk = S.digTarget(world, sp) >= 0 ? 1 : 0; }
+  else if (t === 'lamp') {
+    m.ta = sp.flashT > 0 ? -1 : Math.ceil(sp.flashCd);
+    const now = performance.now();
+    if (!p.hintAt || now - p.hintAt > 300) { p.hintAt = now; p.hint = S.hiddenNear(world, sp) > 0 ? 1 : 0; }
+    m.tk = p.hint || 0;
+  } else if (t === 'shield') {
+    m.ta = sp.shield ? 1 : 0;
+    m.tk = S.fallAt(world.cave, sp.x, sp.y - S.D.HT / 2) >= 0 || world.rocks.some((r) => r.land > sp.y - S.D.HT && r.y < sp.y && Math.abs(r.x - sp.x) < 3) ? 1 : 0;
+  } else if (t === 'bag') {
+    m.ta = Math.floor(sp.bag);
+    m.tk = sp.bag >= 1 && world.players.some((q) => !q.dead && !q.away && Math.hypot(q.x - sp.x, q.y - sp.y) <= S.P.BAG_R && q.o2 < S.P.O2_MAX * 0.5) ? 1 : 0;
+  }
 }
 
 // ---------- 메시지 ----------
@@ -473,6 +548,7 @@ function onPhone(ws, m) {
       syncBots();                 // (자리가 모자라면 봇이 빠짐)
       p.color = freeColor();
       const sp = S.addPlayer(world, p.id, humanSlot()); // 밧줄 동굴: 마지막 사람 뒤에 이어 섬 (그 사람 자리에서 시작)
+      p.gear = freeGear(p); if (toolsOn()) S.setTool(world, sp, p.gear); // (도구: 아무도 안 든 것 가운데 앞의 것)
       if (midGame() && !run.people) { console.log('  봇만 하던 판에 사람이 들어옴 → 처음부터 같이'); resetAll(); } // (봇이 먼저 멀리 가 있지 않게)
       else if (midGame()) S.joinNear(world, sp);          // 1층: 판이 벌어졌으면 동료 곁에서
       run.people = true;
@@ -484,8 +560,11 @@ function onPhone(ws, m) {
   const sp = S.getPlayer(world, p.id); if (!sp) return;
   if (m.t === 'in') { S.setInput(sp, Number(m.x), Number(m.y)); return; }
   if (m.t === 'j') { S.pressJump(sp); return; }
-  if (m.t === 'tool') { S.useRope(world, sp); return; }          // 도구 버튼: 들고 있는 밧줄로 가장 가까운 동료와 묶기
-  if (m.t === 'untie') { S.untieAll(world, sp, 'self'); return; } // 도구 버튼 길게: 내 줄을 풂
+  if (m.t === 'tool') { S.useRope(world, sp); return; }          // 밧줄 버튼: 들고 있는 밧줄로 가장 가까운 동료와 묶기
+  if (m.t === 'untie') { S.untieAll(world, sp, 'self'); return; } // 밧줄 버튼 길게: 내 줄을 풂
+  if (m.t === 'use') { if (toolsOn()) S.toolDown(world, sp); return; } // 도구 버튼 (7단계): 누름 · 뗌 (방패는 누르고 있는 동안)
+  if (m.t === 'unuse') { S.toolUp(world, sp); return; }
+  if (m.t === 'gear') { chooseGear(p, sp, String(m.tool || '')); return; } // 도구 고르기
   if (m.t === 're') { // 밧줄 동굴에서는 혼자 처음 자리로 못 감 (큰 화면의 '모두 처음 자리로')
     if (world.rope) return;
     if (world.cave.rooms.length) { S.rejoin(world, sp); return; } // 1층: '동료 곁으로' (혼자 갇혔을 때만, 기름을 씀)

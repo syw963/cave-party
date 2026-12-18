@@ -75,6 +75,31 @@
   #tool.ready small, #tool.tied small, #tool.has small { color: inherit; opacity: .85; }
   #tool.hold { background: rgba(255,77,94,.3); }
   @keyframes tpulse { to { background: rgba(255,210,58,.3); } }
+  /* 7단계 도구: 오른쪽 위 띠에 밧줄(왼쪽)과 내 도구(오른쪽). 밧줄이 없는 동굴이면 도구가 띠 전체 */
+  #gear { position: absolute; top: 5%; height: 26%; left: 6%; right: 6%; border-radius: 22px; display: none; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; border: 2px solid var(--gc, #fff); background: rgba(255,255,255,.05); color: var(--gc, #fff); text-align: center; }
+  #zr.two #tool { right: 51.5%; } #zr.two #gear { left: 51.5%; display: flex; }
+  #zr.one #tool { display: none; } #zr.one #gear { display: flex; }
+  #zr.two #tool b { font-size: 16px; } #zr.two #tool small { font-size: 11px; padding: 0 4px; text-align: center; }
+  #gear b { font-size: 17px; font-weight: 900; display: flex; align-items: center; gap: 6px; } #gear small { font-size: 11px; margin-top: 3px; padding: 0 6px; opacity: .9; color: #dfe3f2; }
+  #gear i { width: 12px; height: 12px; border-radius: 3px; background: var(--gc, #fff); flex: none; }
+  #gear u { display: block; width: 70%; height: 7px; margin-top: 5px; border-radius: 4px; background: rgba(255,255,255,.15); overflow: hidden; text-decoration: none; }
+  #gear u s { display: block; height: 100%; background: var(--gc, #fff); }
+  #gear.ready { border-width: 3px; background: rgba(255,210,58,.16); animation: tpulse .8s infinite alternate; }
+  #gear.ready small { color: var(--gold); font-weight: 800; }
+  #gear.on { border-width: 3px; background: color-mix(in srgb, var(--gc, #fff) 30%, transparent); }
+  #gear.cool { opacity: .5; }
+  #gear.hit { transform: scale(.97); }
+  /* 도구 고르기 (내가 움직이기 전에만) */
+  #gpick { position: absolute; left: 50%; top: 50px; transform: translateX(-50%); z-index: 7; display: none; padding: 8px 10px 10px; border-radius: 16px; background: rgba(12,14,30,.94); border: 1px solid rgba(255,255,255,.18); width: min(94%, 620px); }
+  #gpick.on { display: block; }
+  #gpickT { font-size: 12px; color: var(--dim); text-align: center; margin-bottom: 6px; }
+  #gpickL { display: flex; gap: 6px; }
+  #gpickL button { flex: 1; min-width: 0; font: inherit; color: #e8ecff; background: rgba(255,255,255,.06); border: 2px solid rgba(255,255,255,.16); border-radius: 12px; padding: 6px 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  #gpickL button b { font-size: 14px; font-weight: 900; color: var(--gc); } #gpickL button small { font-size: 10px; color: var(--dim); line-height: 1.25; }
+  #gpickL button em { font-style: normal; font-size: 11px; font-weight: 800; border-radius: 999px; padding: 1px 7px; background: rgba(255,255,255,.1); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  #gpickL button.me { border-color: var(--gc); background: color-mix(in srgb, var(--gc) 22%, transparent); }
+  #gpickL button.me em { background: var(--gc); color: #111; }
+  #gpickL button.taken { opacity: .45; }
   #dn { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); padding: 7px 16px; border-radius: 999px; font-size: 15px; font-weight: 900; background: rgba(120,14,24,.9); border: 2px solid var(--red); color: #ffd0d5; display: none; z-index: 4; pointer-events: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
   #dn.on { display: block; animation: blink .5s infinite alternate; }
   #dn.rev { background: rgba(14,60,80,.9); border-color: #bff6ff; color: #bff6ff; animation: none; }
@@ -277,9 +302,11 @@
   <div class="zone" id="zl"><div id="base"><div id="knob"></div></div><div class="hint" id="stickHint"><b>스틱</b>: 좌우로 걷기 · 위아래로 사다리</div></div>
   <div class="zone" id="zr">
     <div id="tool"><b>도구</b><small>나중 단계에서 생겨요</small></div>
+    <div id="gear"></div>
     <div id="jump"><b>점프</b><small>여기 어디든 누르면 돼요</small></div>
   </div>
   <div id="over"><b id="overT"></b><span id="overS"></span></div>
+  <div id="gpick"><div id="gpickT">도구 고르기 · 한 사람에 하나씩 · 움직이기 전에만 바꿔요 (봇이 든 것은 맞바꿔요)</div><div id="gpickL"></div></div>
   <div id="mine"></div>
   <div id="dn"></div>
   <div id="zn"></div>
@@ -364,6 +391,16 @@
       else if (m.k === 'gas') { flash('#7ee04a'); vibe([120, 60, 120]); }
       else if (m.k === 'thin') { flash('#c9d4ff'); vibe([60, 60, 60]); }
       else if (m.k === 'rejoin') { flash('#bff6ff'); vibe([30, 30, 30]); }
+      // 도구 (7단계)
+      else if (m.k === 'miss') { vibe(15); gearNote(MISS[m.tool] ? MISS[m.tool](m) : ''); }
+      else if (m.k === 'found') { flash('#ffe27a'); vibe([40, 30, 80]); gearNote(m.what === 'gem' ? '숨은 보석을 찾았어요!' : '숨은 금 간 바위를 찾았어요! 곡괭이로 부숴요'); }
+      else if (m.k === 'break') { flash('#ffb26b'); vibe([50, 30, 120]); }
+      else if (m.k === 'block') { flash('#8fe3ff'); vibe(60); }
+      else if (m.k === 'give') { flash('#7fffd0'); vibe([30, 30, 60]); }
+      else if (m.k === 'got') { flash('#7fffd0'); vibe([30, 30, 60]); gearNote((m.by || '동료') + '가 산소를 나눠 줬어요'); }
+      else if (m.k === 'flashok') { vibe(20); }
+      else if (m.k === 'bagfill') { vibe([20, 20, 20]); }
+      else if (m.k === 'deep') { flash('#3fbf3a'); vibe([160, 60, 160]); }
       return;
     }
     if (m.t === 'result') { showRes(m); return; }
@@ -415,7 +452,7 @@
     var kyEl = $('keys'), kyT = st.kyn ? st.ky + '/' + st.kyn : '';
     kyEl.classList.toggle('on', !!st.kyn); kyEl.classList.toggle('all', !!st.kyn && st.ky >= st.kyn);
     if (kyT && kyT !== $('keyN').textContent) { if ($('keyN').textContent !== '0/0') { kyEl.classList.remove('pop'); void kyEl.offsetWidth; kyEl.classList.add('pop'); } $('keyN').textContent = kyT; }
-    o2.classList.toggle('gas', st.zn === 2);
+    o2.classList.toggle('gas', st.zn >= 2);
     // 보석 캐는 중 (큰 보석을 혼자 붙잡고 있으면 동료를 부르라고)
     var mi = $('mine'); mi.classList.toggle('on', !!st.mine && !st.stun && !st.dead); mi.classList.toggle('alone', st.mine === 2);
     if (st.mine === 1) mi.innerHTML = '보석 캐는 중<u><s style="width:' + st.mp + '%"></s></u>';
@@ -425,7 +462,8 @@
     else if (st.dead) over = ['사망', st.lift ? '동료들이 승강기를 타면 다음 층에서 다시 살아나요' : st.rope ? '큰 화면에서 모두 처음 자리로 돌아가면 다시 살아나요' : '처음 자리로를 누르면 다시 살아나요'];
     else if (st.stun) { over = ['기절!', st.rev ? '동료가 일으켜 주고 있어요' : '동료를 기다리세요 · ' + st.stun + '초 안에 아무도 안 오면 사망']; }
     else if (st.solo && !st.ph) { s = '밧줄 방은 둘이 건너요 · 큰 화면 시범 봇 +로 봇을 넣거나 친구를 불러요'; warn = true; }
-    else if (st.low) { s = '산소 ' + st.o2 + '초! ' + (st.zn === 2 ? '독가스 굴에서 빨리 나가요' : '산소 구역(O₂)을 찾아요'); warn = true; }
+    else if (st.low) { s = '산소 ' + st.o2 + '초! ' + (st.zn >= 2 ? '독가스 굴에서 빨리 나가요' : '산소 구역(O₂)을 찾아요') + (st.tl === 'bag' && st.ta >= 1 ? ' · 산소 주머니를 눌러요' : ''); warn = true; }
+    else if (st.zn === 3) { s = '짙은 독가스! 산소가 ' + st.zr + '배로 빨리 줄어요'; warn = true; }
     else if (st.zn === 2) { s = '독가스! 산소가 ' + st.zr + '배로 빨리 줄어요 · 빨리 지나가요'; warn = true; }
     else if (st.zn === 1) { s = '숨 가쁜 구역 · 산소가 ' + st.zr + '배로 빨리 줄어요'; warn = true; }
     else if (st.oilLow && st.oil > 0) { s = '기름 ' + st.oil + '초 남음!'; warn = true; }
@@ -439,13 +477,13 @@
     // 밧줄로 이어져 있으면 혼자 처음 자리로 못 감. 1층(밧줄 방)에서는 '동료 곁으로': 멀쩡한데 가까이 동료가 없을 때만 (기름을 씀)
     var rj = st.rj != null; $('again').textContent = rj ? '동료 곁으로' : '처음 자리로'; $('again').title = rj ? '혼자 떨어져 갇혔을 때: 가장 깊이 내려간 동료 곁으로 (탐험대 기름 ' + (st.rjo || 15) + '초를 씀)' : '';
     $('again').style.display = st.rope || (rj && !st.rj) ? 'none' : '';
-    paintTool();
+    paintTool(); paintGear();
     // 쓰러진 동료 (가장 가까운 사람): 이름 · 거리 · 사망까지 남은 초
     var dn = $('dn'), d = st.dn;
     dn.classList.toggle('on', !!d && !st.stun && !st.dead && !st.ph); dn.classList.toggle('rev', !!(d && d[3]));
     var zn = $('zn'), zOn = !!st.zn && !st.stun && !st.dead && !st.ph;
-    zn.classList.toggle('on', zOn); zn.classList.toggle('gas', st.zn === 2);
-    if (zOn) zn.textContent = st.zn === 2 ? '독가스! 산소가 ' + st.zr + '배로 줄어요 · 빨리 지나가요' : '숨 가쁜 구역 · 산소가 ' + st.zr + '배로 줄어요';
+    zn.classList.toggle('on', zOn); zn.classList.toggle('gas', st.zn >= 2);
+    if (zOn) zn.textContent = st.zn === 3 ? '짙은 독가스! 산소가 ' + st.zr + '배로 줄어요 · 산소 주머니로 숨 쉬어요' : st.zn === 2 ? '독가스! 산소가 ' + st.zr + '배로 줄어요 · 빨리 지나가요' : '숨 가쁜 구역 · 산소가 ' + st.zr + '배로 줄어요';
     if (d) dn.textContent = d[3] ? d[0] + ' 일으키는 중 · ' + d[1] + 'm' : d[0] + ' 쓰러짐 · ' + d[1] + 'm · ' + d[2] + '초 안에 일으켜요';
     fitRecBar();
     $('stickHint').innerHTML = st.hang ? '<b>매달림</b>: 위로 밀면 줄 타고 오르기 · 아래로 밀면 내려가기 · 좌우로 흔들기' : st.rope || st.tied ? '<b>스틱</b>: 좌우로 걷기 · 위아래로 사다리 · 줄이 위로 가면 위로 밀어 잡기' : '<b>스틱</b>: 좌우로 걷기 · 위아래로 사다리';
@@ -467,6 +505,44 @@
     if (el.dataset.c !== cls) { el.className = cls; el.dataset.c = cls; }
     var html = '<b>' + b + '</b><small>' + sm + '</small>'; if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; }
   }
+
+  // 도구 버튼 (7단계): 곡괭이 · 큰 등불 · 방패 · 산소 주머니. 서버가 tl(든 도구) · ta · tk를 보냄 (server.js gearState)
+  var GEARS = { pick: ['곡괭이', '금 간 바위를 부숴 지름길 · 막힌 보석 방', '#ffb26b'], lamp: ['큰 등불', '섬광으로 숨은 바위 · 보석 찾기 (빛도 넓어요)', '#ffe27a'],
+    shield: ['방패', '누르고 있으면 빛막이 떨어지는 돌을 막아요', '#8fe3ff'], bag: ['산소 주머니', '나와 곁(2m) 동료 산소를 채워요', '#7fffd0'] };
+  var GEAR_ORDER = ['pick', 'lamp', 'shield', 'bag']; // (서버 S.TOOLS 차례: th가 이 차례)
+  var MISS = { pick: function () { return '금 간 바위에 붙어서 눌러요'; }, lamp: function (m) { return '섬광은 ' + (m.s || 1) + '초 뒤에 다시'; }, bag: function (m) { return m.why === 'empty' ? '주머니가 비었어요 · 산소 구역에서 가득 차요' : '모두 산소가 가득해요'; } };
+  var noteT = null, note = '';
+  function gearNote(t) { if (!t) return; note = t; clearTimeout(noteT); noteT = setTimeout(function () { note = ''; paintGear(); }, 1800); paintGear(); }
+  function paintGear() {
+    var t = st && st.tl, G = t && GEARS[t], two = !!G && !!st.item, one = !!G && !st.item;
+    zr.classList.toggle('two', two); zr.classList.toggle('one', one);
+    var el = $('gear'), cls = '', b = '', sm = '', bar = -1;
+    if (G) {
+      b = '<i></i>' + G[0];
+      if (st.dead) { cls = 'cool'; sm = '사망'; }
+      else if (t === 'pick') { if (st.ta > 0) { cls = 'on'; sm = '부수는 중 (붙어 있으면 계속)'; bar = st.ta; } else if (st.tk) { cls = 'ready'; sm = '눌러서 금 간 바위 부수기'; } else sm = '금 간 바위에 붙어서 눌러요'; }
+      else if (t === 'lamp') { if (st.ta < 0) { cls = 'on'; sm = '번쩍! 숨은 것이 드러나요'; } else if (st.ta > 0) { cls = 'cool'; sm = '섬광 ' + st.ta + '초 뒤'; } else if (st.tk) { cls = 'ready'; sm = '근처에 숨은 게 있어요! 눌러서 섬광'; } else sm = '눌러서 섬광 (숨은 바위 · 보석)'; }
+      else if (t === 'shield') { if (st.ta) { cls = 'on'; sm = '막는 중 · 천천히 걸어요'; } else if (st.tk) { cls = 'ready'; sm = '돌이 떨어져요! 누르고 있기'; } else sm = '누르고 있으면 돌을 막아요'; }
+      else if (t === 'bag') { b += ' ' + (st.ta || 0) + '초'; bar = Math.round((st.ta || 0) / (st.o2m || 75) * 100); if (st.tk) { cls = 'ready'; sm = '산소가 모자라요! 눌러서 나눠 주기'; } else if (!st.ta) { cls = 'cool'; sm = '비었어요 · 산소 구역에서 가득'; } else sm = '눌러서 나와 곁 동료 산소 채우기'; }
+      if (note && !st.dead) sm = note;
+    }
+    var key = t + '|' + cls; if (el.dataset.c !== key) { el.className = cls; el.dataset.c = key; el.style.setProperty('--gc', G ? G[2] : '#fff'); }
+    var html = '<b>' + b + '</b><small>' + sm + '</small>' + (bar >= 0 ? '<u><s style="width:' + bar + '%"></s></u>' : ''); if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; }
+    // 도구 고르기 (내가 아직 안 움직였을 때): 도구마다 누가 들었는지
+    var gp = $('gpick'), on = !!(st.tc && st.th) && !st.ph;
+    gp.classList.toggle('on', on);
+    if (on) {
+      var h = '';
+      for (var i = 0; i < GEAR_ORDER.length; i++) {
+        var k = GEAR_ORDER[i], g = GEARS[k], who = st.th[i] || ['', 0];
+        var c2 = who[1] === 1 ? 'me' : who[1] === 2 ? 'taken' : '';
+        var tag = who[1] === 1 ? '내 도구' : who[1] === 2 || who[1] === 3 ? esc(who[0]) : '아무도 안 듦';
+        h += '<button data-g="' + k + '" class="' + c2 + '" style="--gc:' + g[2] + '"><b>' + g[0] + '</b><small>' + g[1] + '</small><em>' + tag + '</em></button>';
+      }
+      if ($('gpickL').dataset.h !== h) { $('gpickL').innerHTML = h; $('gpickL').dataset.h = h; }
+    }
+  }
+  $('gpickL').addEventListener('click', function (e) { var bt = e.target.closest('button'); if (bt && !bt.classList.contains('taken')) { send({ t: 'gear', tool: bt.dataset.g }); vibe(15); } });
 
   // ---------- 결과 (층을 마치거나 실패) ----------
   var TITLES = { rescue: '구조왕', miner: '보석왕', faller: '낙하왕' }, resTimer = null, resAgain = 0, resAt = 0;
@@ -602,14 +678,22 @@
     toolT = setTimeout(function () { if (toolId === null) return; toolLong = true; toolEl.classList.remove('hold'); send({ t: 'untie' }); vibe([30, 40, 30]); }, 600);
   }
   function toolUp(id, ok) { if (id !== toolId) return; clearTimeout(toolT); toolEl.classList.remove('hold'); if (ok && !toolLong) { send({ t: 'tool' }); vibe(12); } toolId = null; }
+  // 내 도구 (7단계): 누르면 'use', 떼면 'unuse' (방패는 누르고 있는 동안 듦)
+  var gearEl = $('gear'), gearId = null;
+  function gearDown(id) { gearId = id; send({ t: 'use' }); vibe(12); gearEl.classList.add('hit'); setTimeout(function () { gearEl.classList.remove('hit'); }, 90); }
+  function gearUp(id) { if (id !== gearId) return; gearId = null; send({ t: 'unuse' }); }
   zr.addEventListener('pointerdown', function (e) {
     e.preventDefault();
-    var padH = rotated ? window.innerWidth : window.innerHeight, y = local(e).y - 44; // 위쪽 띠(44px) 아래부터 잰 높이
-    if (y < (padH - 44) * 0.31) { toolDown(e.pointerId); return; }
+    var padH = rotated ? window.innerWidth : window.innerHeight, padW = rotated ? window.innerHeight : window.innerWidth, p = local(e), y = p.y - 44; // 위쪽 띠(44px) 아래부터 잰 높이
+    if (y < (padH - 44) * 0.31) {
+      var mid = $('pad').classList.contains('swap') ? padW * 0.25 : padW * 0.75; // (도구 칸이 둘이면 오른쪽이 내 도구)
+      if (zr.classList.contains('one') || (zr.classList.contains('two') && p.x > mid)) { gearDown(e.pointerId); return; }
+      toolDown(e.pointerId); return;
+    }
     jump();
   });
-  zr.addEventListener('pointerup', function (e) { toolUp(e.pointerId, true); });
-  zr.addEventListener('pointercancel', function (e) { toolUp(e.pointerId, false); });
+  zr.addEventListener('pointerup', function (e) { toolUp(e.pointerId, true); gearUp(e.pointerId); });
+  zr.addEventListener('pointercancel', function (e) { toolUp(e.pointerId, false); gearUp(e.pointerId); });
   document.addEventListener('touchmove', function (e) { if (me && !(recsOn && !recRot)) e.preventDefault(); }, { passive: false }); // (기록 화면은 손으로 굴림)
   document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
@@ -625,10 +709,11 @@
     if (e.key === ' ') { e.preventDefault(); if (!e.repeat) jump(); return; }
     if (e.key === 'r' || e.key === 'R') { send({ t: 're' }); return; }
     if (e.key === 'e' || e.key === 'E') { if (!e.repeat) toolDown('key'); return; }
+    if (e.key === 'q' || e.key === 'Q') { if (!e.repeat) gearDown('key'); return; } // 내 도구 (7단계)
     var k = e.key.length === 1 ? e.key.toLowerCase() : e.key; keys[k] = true; keyStick();
     if (k.indexOf('Arrow') === 0) e.preventDefault();
   });
-  window.addEventListener('keyup', function (e) { var k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (k === 'e') toolUp('key', true); keys[k] = false; if (me) keyStick(); });
+  window.addEventListener('keyup', function (e) { var k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (k === 'e') toolUp('key', true); if (k === 'q') gearUp('key'); keys[k] = false; if (me) keyStick(); });
 
   // ---------- 계정 기록 · 칭호 ----------
   // 서버가 로그인 확인 · 참가 · 결과 기록 · 칭호 바꾼 뒤에 { t: 'rec', r, hub }를 보냄 (r = null이면 로그인 안 함)

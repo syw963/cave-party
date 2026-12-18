@@ -4,6 +4,9 @@
 //   node tools/cavecheck.js 200 --from 901 --bots 4   → 901번부터 200개, 봇 4명만
 //   node tools/cavecheck.js 5000 --static              → 만들기 · 길 찾기 검사만 (봇 없이, 몇 초)
 //   node tools/cavecheck.js 1 --from 37 --bots 3 --log → 37번 동굴 하나를 봇 3명으로, 일어난 일을 전부 출력
+//   node tools/cavecheck.js 1000 --notools             → 도구 없이 (7단계 전처럼)
+// 도구(7단계): 봇마다 도구 하나씩 (서버처럼 곡괭이 → 방패 → 큰 등불 → 산소 주머니 차례를 동굴 번호만큼 돌려서 앞에서부터 n개).
+//   곡괭이 · 산소 주머니를 든 봇은 그 도구로 가는 길이 더 빠르면 그 길 (서버와 같음)
 // 만들 때 보는 것(cavegen.js): 출발 → 승강기 길이 있음, 밧줄 방 없이는 못 감, 열쇠 수정마다 그것 없이는 못 감, 산소 구역 자리.
 // 봇이 보는 것: 모두 승강기 도착(낙석 켬), 숨 막힘 0, 사망 0, 같은 번호는 늘 같은 동굴.
 // 문제가 있으면 마지막에 동굴 번호와 다시 보는 명령을 알려 줘요 (큰 화면에서 그 번호를 넣으면 같은 동굴).
@@ -16,11 +19,11 @@ const Pilot = require('../pilot.js');
 const Gen = require('../cavegen.js');
 
 const argv = process.argv.slice(2);
-const opt = { count: 1000, from: 1, bots: '2,3,4', jobs: 0, static: false, log: false };
+const opt = { count: 1000, from: 1, bots: '2,3,4', jobs: 0, static: false, log: false, notools: false };
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === '--from' || a === '--bots' || a === '--jobs') opt[a.slice(2)] = argv[++i];
-  else if (a === '--static' || a === '--log') opt[a.slice(2)] = true;
+  else if (a === '--static' || a === '--log' || a === '--notools') opt[a.slice(2)] = true;
   else if (/^\d+$/.test(a)) opt.count = Number(a);
 }
 const COUNT = Math.max(1, Number(opt.count) | 0), FROM = Math.max(1, Number(opt.from) | 0);
@@ -35,17 +38,24 @@ let CUSTOM = [];
 try { CUSTOM = (JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'pieces', 'custom.json'), 'utf8')).pieces || []).filter((pc) => pc && pc.use !== false && (() => { try { const r = Gen.checkPiece(pc); return r.length && r.every((x) => x.ok); } catch { return false; } })()); } catch { /* 없음 */ }
 const PIECES = CUSTOM.length ? [...BASE, ...CUSTOM] : BASE;
 
-// 봇 n명이 동굴을 처음부터 끝까지. 반환 { ok, why, t, cnt(일어난 일 수), minO2, cart }
-function botRun(src, route, n, seed) {
+const GEAR_ORDER = ['pick', 'shield', 'lamp', 'bag'];
+const gearOf = (seed, n) => (opt.notools ? [] : GEAR_ORDER.map((_, k) => GEAR_ORDER[(k + seed) % 4]).slice(0, n));
+// 봇 n명이 동굴을 처음부터 끝까지. 반환 { ok, why, t, cnt(일어난 일 수), minO2, cart, tools }
+function botRun(src, route, n, seed, routes) {
   const w = S.createWorld(src, { seed });
-  const bots = [];
-  for (let i = 0; i < n; i++) bots.push({ p: S.addPlayer(w, i + 1), b: Pilot.createPilot(route) });
+  const bots = [], gear = gearOf(seed, n);
+  for (let i = 0; i < n; i++) {
+    const p = S.addPlayer(w, i + 1), t = gear[i] || '';
+    if (t) S.setTool(w, p, t);
+    bots.push({ p, b: Pilot.createPilot((routes && routes[t]) || route) });
+  }
+  w.ev.length = 0;
   const cnt = {}; let minO2 = Infinity, lastI = bots.map(() => -1), lastChange = 0;
-  const end = (ok, why) => ({ ok, why, t: w.t, cnt, minO2: minO2 === Infinity ? 0 : minO2, cart: w.result ? w.result.cart : w.cart || 0 });
+  const end = (ok, why) => ({ ok, why, t: w.t, cnt, minO2: minO2 === Infinity ? 0 : minO2, cart: w.result ? w.result.cart : w.cart || 0, tools: gear.join(',') });
   for (let f = 0; f < T_MAX / S.P.H; f++) {
     for (const x of bots) Pilot.drive(w, x.p, x.b, S.P.H);
     S.step(w);
-    for (const e of w.ev) { cnt[e.k] = (cnt[e.k] || 0) + 1; if (e.k === 'stun' && e.o2) cnt.choke = (cnt.choke || 0) + 1; if (LOG && /stun|tie|untie|die|door|lift|fail|key|wake/.test(e.k)) console.log(`    ${w.t.toFixed(1)} ${JSON.stringify(e)}`); }
+    for (const e of w.ev) { cnt[e.k] = (cnt[e.k] || 0) + 1; if (e.k === 'stun' && e.o2) cnt.choke = (cnt.choke || 0) + 1; if (LOG && /stun|tie|untie|die|door|lift|fail|key|wake|rockBreak|reveal|flash|shieldBlock|bag$|toolMiss/.test(e.k)) console.log(`    ${w.t.toFixed(1)} ${JSON.stringify(e)}`); }
     w.ev.length = 0;
     for (const x of bots) if (!x.p.dead && x.p.go) minO2 = Math.min(minO2, x.p.o2);
     bots.forEach((x, k) => { if (x.b.i !== lastI[k]) { lastI[k] = x.b.i; lastChange = w.t; if (LOG) console.log(`    ${w.t.toFixed(1)} 봇${x.p.id} ${x.b.i} ${JSON.stringify(x.b.route[x.b.i] || '끝')} (${x.p.x.toFixed(1)}, ${x.p.y.toFixed(1)})`); } });
@@ -65,15 +75,18 @@ function checkSeed(seed) {
   const genMs = Number(process.hrtime.bigint() - t0) / 1e6;
   const out = { seed, ok: g.ok, genMs, why: g.ok ? '' : g.why, runs: [] };
   if (!g.ok) return out;
-  out.tries = g.info.tries; out.cost = g.info.cost; out.gems = g.src.rows.join('').split('').filter((ch) => ch === '*' || ch === '@').length;
+  out.tries = g.info.tries; out.cost = g.info.cost; out.gems = g.src.rows.join('').split('').filter((ch) => ch === '*' || ch === '@' || ch === '&').length;
+  out.terrain = g.info.tools || {}; out.toolRoutes = Object.keys(g.routes || {});
   // 같은 번호 → 같은 동굴
   const again = Gen.generate(seed, { pieces: PIECES });
   if (!again.ok || again.src.rows.join('\n') !== g.src.rows.join('\n')) { out.ok = false; out.why = '같은 번호인데 다른 동굴이 나옴'; return out; }
   if (STATIC) return out;
   for (const n of BOTS) {
     if (LOG) console.log(`  동굴 ${seed} · 봇 ${n}명`);
-    const r = botRun(g.src, g.route, n, seed * 10 + n);
-    out.runs.push({ n, ok: r.ok && !r.cnt.die && !r.cnt.choke, why: r.ok ? (r.cnt.die ? '사망' : r.cnt.choke ? '숨 막힘' : '') : r.why, t: r.t, stun: r.cnt.stun || 0, choke: r.cnt.choke || 0, minO2: r.minO2, cart: r.cart });
+    const r = botRun(g.src, g.route, n, seed * 10 + n, g.routes);
+    const c = r.cnt;
+    out.runs.push({ n, ok: r.ok && !c.die && !c.choke, why: r.ok ? (c.die ? '사망' : c.choke ? '숨 막힘' : '') : r.why, t: r.t, stun: c.stun || 0, choke: c.choke || 0, minO2: r.minO2, cart: r.cart,
+      tools: r.tools, digs: c.rockBreak || 0, finds: c.reveal || 0, flashes: c.flash || 0, blocks: c.shieldBlock || 0, gives: c.bag || 0, gullyRocks: 0 });
   }
   return out;
 }
@@ -127,6 +140,11 @@ function report(results, sec) {
       ok(!bad, `${runs.length}번 모두 승강기 도착`, `${bad ? `못 간 판 ${bad}번 · ` : ''}걸린 시간 ${pct(ts, 0).toFixed(0)}~${pct(ts, 1).toFixed(0)}초 (가운데 ${pct(ts, 0.5).toFixed(0)}초)`);
       const stunned = runs.filter((x) => x.stun > 0).length;
       console.log(`    기절이 있었던 판 ${stunned}번 (${(stunned / Math.max(1, runs.length) * 100).toFixed(1)}%) · 가장 적게 남은 산소 ${pct(runs.map((x) => x.minO2), 0).toFixed(0)}초 (가운데 ${pct(runs.map((x) => x.minO2), 0.5).toFixed(0)}초) · 캔 보석 평균 ${avg(carts).toFixed(1)}개`);
+      if (!opt.notools) {
+        const has = (t) => runs.filter((x) => (x.tools || '').split(',').includes(t)), sum = (a, k) => a.reduce((s, x) => s + (x[k] || 0), 0);
+        const pk = has('pick'), lp = has('lamp'), sh = has('shield'), bg = has('bag');
+        console.log(`    도구: 바위 부숨 ${sum(pk, 'digs')}번(곡괭이 든 판 ${pk.length}) · 섬광 ${sum(lp, 'flashes')}번으로 숨은 것 ${sum(lp, 'finds')}개 찾음(큰 등불 든 판 ${lp.length}) · 방패로 막은 돌 ${sum(sh, 'blocks')}개(방패 든 판 ${sh.length}) · 산소 나눠 줌 ${sum(bg, 'gives')}번(주머니 든 판 ${bg.length})`);
+      }
     }
   }
   const probs = [];
