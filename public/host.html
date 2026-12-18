@@ -153,6 +153,43 @@
   #result.dense #rTable { margin-bottom: 6px; }
   #result.dense #rTable td { padding-top: 3px; padding-bottom: 3px; }
   #rWhy.on { opacity: .85; }
+  /* (8단계) 원정: 층마다 받은 점수 띠 · 층 사이 투표판 · 새 층 알림 */
+  #rTrip { display: none; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 8px; margin: 6px 0 2px; font-size: 13.5px; font-weight: 800; color: var(--dim); }
+  #rTrip.on { display: flex; }
+  #rTrip .fl { padding: 3px 10px 4px; border-radius: 999px; background: rgba(255,255,255,.07); white-space: nowrap; }
+  #rTrip .fl.ok { color: #dff6ff; background: rgba(120,200,255,.12); }
+  #rTrip .fl.no { color: #ff8a95; background: rgba(255,77,94,.12); }
+  #rTrip .fl.next { border: 1.5px dashed rgba(255,255,255,.3); background: none; }
+  #rTrip .fl b { color: #fff; }
+  #rTrip .tot { color: var(--gold); font-size: 15px; }
+  #rTrip .tot b { font-size: 19px; }
+  #rVote { display: none; margin: 2px 0 0; }
+  #rVote.on { display: block; }
+  #rVote h3 { margin: 0 0 6px; font-size: 21px; color: #fff; }
+  #rVote h3 small { font-size: 14px; color: var(--dim); font-weight: 700; margin-left: 8px; }
+  #rVote .opts { display: flex; gap: 12px; justify-content: center; }
+  #rVote .opt { flex: 1; max-width: 300px; padding: 9px 12px 8px; border-radius: 14px; border: 2px solid rgba(255,255,255,.14); background: rgba(255,255,255,.04); text-align: left; cursor: default; }
+  #rVote .opt.dn { border-color: rgba(120,200,255,.5); }
+  #rVote .opt.up { border-color: rgba(255,210,58,.45); }
+  #rVote .opt.lead { box-shadow: 0 0 22px rgba(255,255,255,.12); }
+  #rVote.kb .opt { cursor: pointer; }
+  #rVote .opt.mine { background: rgba(255,255,255,.12); }
+  #rVote .opt b { display: block; font-size: 18px; }
+  #rVote .opt.dn b { color: #8fd2ff; } #rVote .opt.up b { color: var(--gold); }
+  #rVote .opt span { display: block; font-size: 12.5px; color: var(--dim); font-weight: 700; margin-top: 1px; }
+  #rVote .opt .who { margin-top: 5px; min-height: 20px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  #rVote .opt .who i { font-style: normal; font-size: 12.5px; font-weight: 800; padding: 1px 8px 2px; border-radius: 999px; background: rgba(0,0,0,.35); animation: pop2 .25s cubic-bezier(.2,1.6,.4,1); }
+  #rVote .opt .who em { font-style: normal; font-size: 22px; font-weight: 900; color: #fff; margin-right: 4px; }
+  #rVote .bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.1); margin: 9px auto 4px; max-width: 612px; overflow: hidden; }
+  #rVote .bar s { display: block; height: 100%; background: linear-gradient(90deg, #ff8a5e, #ffd23a); transition: width .25s linear; }
+  #rVote .note { font-size: 12px; color: var(--dim); }
+  #result.dense #rVote h3 { font-size: 18px; margin-bottom: 4px; }
+  #floorBan { position: fixed; left: 50%; top: 36%; transform: translate(-50%, -50%); padding: 16px 34px 18px; text-align: center; display: none; pointer-events: none; }
+  #floorBan.on { display: block; animation: ban 3.2s ease-out forwards; }
+  #floorBan small { display: block; font-size: 15px; font-weight: 800; color: var(--dim); letter-spacing: 1px; }
+  #floorBan b { display: block; font-size: 40px; font-weight: 900; margin: 2px 0; }
+  #floorBan span { font-size: 15px; font-weight: 700; color: #fff; }
+  @keyframes ban { 0% { opacity: 0; transform: translate(-50%, -30%) scale(.9); } 12% { opacity: 1; transform: translate(-50%, -50%); } 80% { opacity: 1; } 100% { opacity: 0; } }
   /* 명예의 전당 (K): 조작감 조절처럼 안내판 왼쪽에 */
   #hall { position: fixed; right: 280px; top: 14px; width: 680px; max-width: calc(100vw - 300px); max-height: calc(100vh - 28px); overflow: auto; padding: 14px 18px 12px; display: none; font-size: 14px; }
   #side.hide ~ #hall { right: 14px; max-width: calc(100vw - 28px); }
@@ -203,12 +240,12 @@
   <ul id="plist"></ul>
   <div class="btns" id="caves"></div>
   <div id="seedRow"><span>번호</span><input id="seedIn" inputmode="numeric" maxlength="6" placeholder="동굴 번호" title="같은 번호 = 같은 동굴"><button id="seedGo">가기</button><button id="seedNew">새 동굴</button></div>
-  <div id="floorRow" title="층 넘어가기(투표)가 생기기 전 시험용: 그 층의 무작위 동굴을 바로 켜요"><span>층</span><button data-fl="1">1 수정</button><button data-fl="2">2 호수</button><button data-fl="3">3 용암</button></div>
+  <div id="floorRow" title="원정을 이 층부터 새로 시작해요 (시험용. 보통은 1층부터 내려가며 층마다 투표)"><span>층</span><button data-fl="1">1 수정</button><button data-fl="2">2 호수</button><button data-fl="3">3 용암</button></div>
   <div class="row">시범 봇 <span class="sp"></span><button class="step" id="botm">−</button><b id="botn">0</b><button class="step" id="botp">+</button></div>
   <div class="btns"><button id="kbBtn">키보드로 참가</button><button id="resetBtn">모두 처음 자리로</button></div>
   <div class="btns b3"><button id="tuneBtn">조작감 조절</button><button id="sndBtn">소리 조절</button><button id="hallBtn">명예의 전당</button></div>
   <div id="sndBox"></div>
-  <p id="hint">폰으로 QR을 찍고 들어오세요 (<b>최대 4명</b>). 사람마다 큰 화면을 나눠 자기 화면을 보여 줘요. <b>키보드로 참가</b>를 누르면 이 화면에서 <b>방향키 + 스페이스</b>로도 해 볼 수 있어요 (<b>E</b>는 밧줄: 눌렀다 떼면 묶기, 길게 누르면 풀기 · <b>Q</b>는 내 도구). 소리는 화면을 한 번 누르면 켜져요. 이 안내판은 <b>H</b>로 접고, 명예의 전당은 <b>K</b>로 봐요. <b>L</b>은 불을 다 켠 것처럼 동굴 전체를 보여 줘요 (시험용). <b>G</b>를 켜고 동굴을 누르면 키보드 탐험가가 그 자리로 가요 (밧줄 동굴에서는 탐험대 전체가). 1층은 흩어져 다니며 보석을 캐고, 밧줄 방에서는 입구 상자의 밧줄로 동료와 묶여(40초) 건너요. 한 사람에 도구 하나씩(<b>곡괭이 · 큰 등불 · 방패 · 산소 주머니</b>, 폰에서 움직이기 전에 골라요): 곡괭이로 금 간 바위를 부숴 지름길을 내고, 큰 등불 섬광으로 숨은 바위 · 보석을 찾고, 방패로 낙석 골짜기의 돌을 막고, 산소 주머니로 짙은 독가스 굴을 지나요. 모두 승강기에 타면 끝나요. <b>무작위 동굴</b>은 판마다 새로 만들어지고, 번호를 넣으면 같은 동굴을 다시 해요 (층을 마치면 다음 판은 새 동굴, 실패하면 같은 동굴). 방 조각을 그려 보려면 <b>/edit</b>.</p>
+  <p id="hint">폰으로 QR을 찍고 들어오세요 (<b>최대 4명</b>). 사람마다 큰 화면을 나눠 자기 화면을 보여 줘요. <b>키보드로 참가</b>를 누르면 이 화면에서 <b>방향키 + 스페이스</b>로도 해 볼 수 있어요 (<b>E</b>는 밧줄: 눌렀다 떼면 묶기, 길게 누르면 풀기 · <b>Q</b>는 내 도구). 소리는 화면을 한 번 누르면 켜져요. 이 안내판은 <b>H</b>로 접고, 명예의 전당은 <b>K</b>로 봐요. <b>L</b>은 불을 다 켠 것처럼 동굴 전체를 보여 줘요 (시험용). <b>G</b>를 켜고 동굴을 누르면 키보드 탐험가가 그 자리로 가요 (밧줄 동굴에서는 탐험대 전체가). 1층은 흩어져 다니며 보석을 캐고, 밧줄 방에서는 입구 상자의 밧줄로 동료와 묶여(40초) 건너요. 한 사람에 도구 하나씩(<b>곡괭이 · 큰 등불 · 방패 · 산소 주머니</b>, 폰에서 움직이기 전에 골라요): 곡괭이로 금 간 바위를 부숴 지름길을 내고, 큰 등불 섬광으로 숨은 바위 · 보석을 찾고, 방패로 낙석 골짜기의 돌을 막고, 산소 주머니로 짙은 독가스 굴을 지나요. 모두 승강기에 타면 끝나요. <b>무작위 동굴</b>은 <b>원정</b>이에요: 같은 번호의 1층 수정 동굴 → 2층 버섯 호수 → 3층 용암굴로 내려가고, 층을 마칠 때마다 폰으로 <b>더 내려갈지 투표</b>해요 (보석은 층마다 1 · 2 · 3배, 3층까지 마치면 완주 보너스, 실패하면 수레 절반을 잃고 끝). 기름이 바닥나면 <b>동굴이 무너지기 시작</b>해 머리 위로 돌이 쉼 없이 떨어져요. 번호를 넣으면 같은 원정을 다시 해요. 방 조각을 그려 보려면 <b>/edit</b>.</p>
 </div>
 <button id="sideBtn">안내판 펴기 (H)</button>
 <div class="panel" id="tune">
@@ -229,13 +266,16 @@
 <div class="panel" id="result">
   <div id="rHall"></div>
   <div id="rFloor"></div><b id="rTitle"></b><div id="rSub"></div>
+  <div id="rTrip"></div>
   <div id="rMid"><canvas id="rCart"></canvas><div id="rNums"></div></div>
   <div id="rStars"></div>
   <div id="rTitles"></div>
   <table id="rTable"></table>
   <div id="rWhy"></div>
+  <div id="rVote"></div>
   <div id="rFoot"><button id="againBtn">다시 하기</button><span id="rAgain"></span></div>
 </div>
+<div class="panel" id="floorBan"></div>
 
 
 <script src="/hub.js"></script>
@@ -288,9 +328,10 @@ function onFrame(m) {
   if (frames.length && (m.T < frames[frames.length - 1].T || d - clockOff > 400)) { frames.length = 0; clockOff = d; } // 서버가 다시 켜졌거나 한참 멈췄다 옴
   clockOff = Math.min(clockOff + 0.02, d);
   const map = new Map(); for (const a of m.p) map.set(a[0], a);
-  frames.push({ T: m.T, p: map, r: m.r, k: m.k, j: m.j, o: m.o, w: m.w, g: m.g, gp: m.gp, lg: m.lg, rk: m.rk, ph: m.ph, bag: m.bag, cart: m.cart, li: m.li, rt: m.rt, bx: m.bx, dr: m.dr, pl: m.pl, ky: m.ky, ck: m.ck, gs: m.gs, hz: m.hz }); if (frames.length > 90) frames.shift();
+  frames.push({ T: m.T, p: map, r: m.r, k: m.k, j: m.j, o: m.o, w: m.w, g: m.g, gp: m.gp, lg: m.lg, rk: m.rk, ph: m.ph, bag: m.bag, cart: m.cart, li: m.li, rt: m.rt, bx: m.bx, dr: m.dr, pl: m.pl, ky: m.ky, ck: m.ck, gs: m.gs, hz: m.hz, qk: m.qk, pc: m.pc }); if (frames.length > 90) frames.shift();
 }
 let ropesNow = null, wipedNow = false; // 지금 그릴 밧줄 · 모두 쓰러짐 (sample이 고름)
+let quakeNow = -1, paceNow = 1, debrisAt = 0; // (8단계) 붕괴 · 완급 조절
 // 5단계 밧줄 아이템: 줄마다 남은 시간(ropesNow와 같은 순서, -1이면 늘 묶인 줄) · 상자마다 남은 밧줄 · 열린 문(비트) · 문마다 밟힌 발판 수
 let ropeTNow = null, boxNow = null, doorNow = 0, plateNow = null, keysNow = 0; // (keysNow: 주운 열쇠 수정, 비트)
 const doorOpenAt = []; // 문 번호 → 열린 시각 (쇠창살이 올라가는 모습)
@@ -319,6 +360,7 @@ function sample(now) {
   ropeTNow = N.rt || null; boxNow = N.bx || null; plateNow = N.pl || null; keysNow = N.ky | 0; setDoors(N.dr | 0, now / 1000);
   setHz(N.hz || null, now / 1000); // (8단계) 무너지는 바닥 · 용암 틈 · 박쥐
   setCracks(N.ck, now / 1000); gemSeenNow = N.gs || null; // (7단계) 금 간 바위 · 숨은 보석
+  quakeNow = N.qk != null ? N.qk : -1; paceNow = N.pc || 1; // (8단계) 붕괴 중 몇 초째 (-1 아님) · 완급 조절 배율
   // 4단계: 보석 · 흘린 보석 · 낙석(높이는 사이를 메움) · 승강기
   gemsNow = N.g || []; gpNow = new Map(); if (N.gp) for (const e of N.gp) gpNow.set(e[0], e);
   looseNow = N.lg || []; phaseNow = N.ph || 0; bagNow = N.bag || 0; cartNow = N.cart || 0; liftNow = N.li || [0, 0, 0, 0];
@@ -362,7 +404,14 @@ $('seedNew').onclick = () => send({ t: 'cave', id: 'random' });
 const seedGo = () => { const n = parseInt($('seedIn').value, 10); if (n >= 1 && n <= 999999) send({ t: 'cave', id: 'random', seed: n }); $('seedIn').blur(); };
 $('seedGo').onclick = seedGo;
 // (8단계) 층 단추: 그 층의 새 무작위 동굴 (층 넘어가기 · 투표가 생기기 전 시험용)
-let caveFloorNow = 1;
+let caveFloorNow = 1, tripNow = null; // (tripNow: 원정이면 { seed, cart, pts, floors(마친 층 수) })
+// (8단계) 투표로 다음 층에 내려옴: 가운데에 층 이름 · 보석 배수 · 실어 온 수레
+const FLOOR_INFO = { 1: ['수정 동굴', '#8fd2ff'], 2: ['버섯 호수', '#7cf0a0'], 3: ['용암굴', '#ff8a5e'] };
+function floorBanner(n, tr) {
+  const f = FLOOR_INFO[n] || ['', '#fff'], el = $('floorBan');
+  el.innerHTML = `<small>${n}층으로 내려왔어요</small><b style="color:${f[1]}">${f[0]}</b><span>보석 ${n}배 · 수레에 보석 ${tr.cart}개${n >= 3 ? ' · 마지막 층! 마치면 완주 보너스' : ''}</span>`;
+  el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+}
 for (const b of $('floorRow').querySelectorAll('button')) b.onclick = () => { send({ t: 'cave', id: 'random', floor: Number(b.dataset.fl) }); b.blur(); };
 $('seedIn').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') seedGo(); }); // (방향키 · 스페이스가 키보드 탐험가로 가지 않게)
 $('seedIn').addEventListener('keyup', (e) => e.stopPropagation());
@@ -371,7 +420,8 @@ $('plist').addEventListener('click', (e) => { const id = e.target && e.target.da
 // 조작감 조절: 값마다 막대 하나. 바꾸면 서버의 계산에 바로 먹힘
 const TUNE_NAMES = { WALK: ['걷는 속도', 'm/s'], JUMP_H: ['점프 높이', 'm'], JUMP_T: ['올라가는 시간', '초'], FALL_G: ['떨어지는 세기', ''], COYOTE: ['늦게 눌러도 뜀', '초'], BUFFER: ['미리 눌러도 뜀', '초'], LEDGE: ['턱 올려 주기', 'm'], AIR_ACC: ['공중에서 방향', ''], CLIMB: ['사다리 속도', 'm/s'], ROPE_LEN: ['줄 길이', 'm'], HOLD: ['한 명이 버티는 수', '명'], HAUL: ['끌어올리는 속도', '배'], SWING: ['매달려 흔들기', ''],
   STUN_FALL: ['기절하는 높이', 'm'], DIE_T: ['사망까지', '초'], O2_MAX: ['산소', '초'], OIL_MAX: ['등불 기름', '초'], OIL_JAR: ['기름 항아리 하나', '초'], LAMP_MAX: ['등불 (기름 가득)', 'm'], LAMP_MIN: ['등불 (기름 바닥)', 'm'],
-  GEM_T: ['보석 캐는 시간', '초'], GEM_BIG_T: ['큰 보석 (둘이)', '초'], ROCK_EVERY: ['낙석 간격 (평균)', '초'], ROCK_WARN: ['낙석 예고', '초'] };
+  GEM_T: ['보석 캐는 시간', '초'], GEM_BIG_T: ['큰 보석 (둘이)', '초'], ROCK_EVERY: ['낙석 간격 (평균)', '초'], ROCK_WARN: ['낙석 예고', '초'],
+  QUAKE_EVERY: ['붕괴 돌 간격 (처음)', '초'], QUAKE_MIN: ['붕괴 돌 간격 (오래)', '초'], PACE_UP: ['완급: 빨라지기', '/초'], PACE_STUN: ['완급: 쓰러지면 느려짐', ''], OIL_FEW: ['인원 적으면 기름 더', '배/명'] };
 function buildTune() {
   $('tuneRows').innerHTML = Object.keys(tuneRange).map((k) => { const [a, b, st] = tuneRange[k], nm = TUNE_NAMES[k] || [k, '']; return `<label class="t" data-k="${k}"><span>${nm[0]}</span><input type="range" min="${a}" max="${b}" step="${st}"><b></b></label>`; }).join('');
   for (const el of $('tuneRows').querySelectorAll('input')) el.oninput = () => send({ t: 'tune', k: el.parentNode.dataset.k, v: Number(el.value) });
@@ -401,6 +451,9 @@ $('sideBtn').onclick = toggleSide;
 let hallData = null;
 const day = (at) => { const d = new Date(at); return `${d.getMonth() + 1}월 ${d.getDate()}일`; };
 const starsOf = (v) => (Array.isArray(v) ? v.filter(Boolean).length : v | 0);
+// (8단계 원정) 명예의 전당의 원정 판: 별은 층마다 받은 것의 합(최대 9), 몇 층까지 갔는지
+const starCell = (r) => (r.trip ? `<span class="st"><b>★</b>×${r.stars | 0}</span>` : starRow(starsOf(r.stars)));
+const tripEnd = (r) => (r.end === 'clear' ? '세 층 완주' : r.end === 'fail' ? `${r.deep || r.floor}층에서 실패` : `${r.floors || r.floor}층까지`);
 const starRow = (n) => `<span class="st">${'<b>★</b>'.repeat(n)}${'★'.repeat(Math.max(0, 3 - n))}</span>`;
 const botsOf = (h) => (h.bots != null ? h.bots : (h.who || []).filter((w) => w[2]).length);
 function acctNames() { // 계정 → 보여 줄 이름 (가장 최근 판에서 쓴 이름. 지금 들어와 있으면 그 이름)
@@ -417,8 +470,8 @@ function paintHall() {
   const names = acctNames();
   let h = '<table><tr><th></th><th>점수</th><th>별</th><th>인원</th><th>통과 시간</th><th>함께한 사람</th><th>날짜</th></tr>';
   h += runs.slice(0, 10).map((r, i) => { const b = botsOf(r);
-    return `<tr class="${i < 3 ? 'k' + (i + 1) : ''}"><td class="n">${i + 1}</td><td class="sc">${r.score}</td><td>${starRow(starsOf(r.stars))}</td>`
-      + `<td>${r.n}명${b ? ` <small>봇 ${b}</small>` : ''}</td><td>${r.time ? clock(r.time) : '<span class="dim">못 통과</span>'}</td>`
+    return `<tr class="${i < 3 ? 'k' + (i + 1) : ''}"><td class="n">${i + 1}</td><td class="sc">${r.score}</td><td>${starCell(r)}</td>`
+      + `<td>${r.n}명${b ? ` <small>봇 ${b}</small>` : ''}</td><td>${r.time ? clock(r.time) : '<span class="dim">못 통과</span>'}${r.trip ? ` <small>${tripEnd(r)}</small>` : ''}</td>`
       + `<td class="who">${(r.who || []).map((w) => `<span class="${w[2] ? 'bot' : ''}">${esc(w[0])}</span>`).join(' · ')}</td><td>${r.at ? day(r.at) : ''}</td></tr>`; }).join('') + '</table>';
   const cols = TOPS.filter(([k]) => top[k] && top[k].length);
   if (cols.length) h += '<div id="hallTop">' + cols.map(([k, lab, unit]) => `<div><h3>${lab}</h3><ol>${top[k].slice(0, 5).map((e, i) => `<li><i>${i + 1}</i><span>${esc(e[2] || names.get(e[0]) || e[0])}</span><em>${Math.round(e[1] * 10) / 10}${unit}</em></li>`).join('')}</ol></div>`).join('') + '</div>';
@@ -436,7 +489,7 @@ $('hallMini').onclick = () => toggleHall(true);
 function paintHallMini() {
   const list = (state && state.hall) || [], on = list.length > 0 && !state.players.some((p) => !p.bot) && !res && !$('hall').classList.contains('on');
   $('hallMini').classList.toggle('on', on); if (!on) return;
-  $('hallMini').innerHTML = '<h4>명예의 전당<small>K로 더 보기</small></h4>' + list.slice(0, 3).map((r, i) => `<div><i>${i + 1}</i><em>${r.score}점</em>${starRow(starsOf(r.stars))}<span class="nm">${(r.who || []).filter((w) => !w[2]).map((w) => esc(w[0])).join(' · ')}</span></div>`).join('');
+  $('hallMini').innerHTML = '<h4>명예의 전당<small>K로 더 보기</small></h4>' + list.slice(0, 3).map((r, i) => `<div><i>${i + 1}</i><em>${r.score}점</em>${starCell(r)}<span class="nm">${(r.who || []).filter((w) => !w[2]).map((w) => esc(w[0])).join(' · ')}</span></div>`).join('');
 }
 
 // ---------- 서버 ----------
@@ -450,10 +503,12 @@ function connect() {
     if (m.t === 'f') return onFrame(m);
     if (m.t === 'ev') return onEvents(m.e);
     if (m.t === 'result') return showResult(m);
+    if (m.t === 'vote') return onVote(m.v); // (8단계) 층 사이 투표가 바뀜
     if (m.t === 'hall') { hallData = m; return paintHall(); }
     if (m.t === 'cave') {
       cave = S.parseCave(m.cave); tuneRange = m.tuneRange; tuneDef = m.tuneDef; caveList = m.caves; caveName = m.cave.name || ''; caveSeed = m.seed || 0;
-      $('stage').textContent = `7단계 · ${caveName}${caveSeed ? ` · ${caveSeed}번` : ''}`;
+      $('stage').textContent = `8단계 · ${caveName}${caveSeed ? ` · ${m.trip ? '원정 ' : ''}${caveSeed}번` : ''}`;
+      tripNow = m.trip || null; if (m.trip && m.trip.floors > 0) floorBanner(m.floor, m.trip);
       $('seedRow').classList.toggle('on', !!caveSeed); if (caveSeed) $('seedIn').value = caveSeed;
       caveFloorNow = m.floor || 1; $('floorRow').classList.toggle('on', !!caveSeed);
       for (const b of $('floorRow').querySelectorAll('button')) b.classList.toggle('on', Number(b.dataset.fl) === caveFloorNow);
@@ -505,6 +560,7 @@ addEventListener('keydown', (e) => {
   if (k === 'l' && !e.repeat) { lightOn = !lightOn; feed(lightOn ? '등불만 비추기 (원래대로)' : '불을 다 켠 것처럼 보기 (시험용 · L로 되돌림)'); miniMap = null; return; }
   if (!kb || kb.ws.readyState !== 1) return;
   if (k === ' ') { e.preventDefault(); if (!e.repeat) kb.ws.send(JSON.stringify({ t: 'j' })); return; }
+  if ($('rVote').classList.contains('on') && (k === 'ArrowDown' || k === 'ArrowUp' || k === 's' || k === 'w')) { e.preventDefault(); if (!e.repeat) kb.ws.send(JSON.stringify({ t: 'vote', down: k === 'ArrowDown' || k === 's' ? 1 : 0 })); return; } // (8단계) 층 사이 투표
   if (k === 'r' && !e.repeat) { kb.ws.send(JSON.stringify({ t: 're' })); return; }
   if (k === 'q') { if (!e.repeat) kb.ws.send(JSON.stringify({ t: 'use' })); keys.q = true; return; } // (7단계) 내 도구: 누름 · 뗌
   if (k === 'e') { // 밧줄 (폰의 도구 버튼): 눌렀다 떼면 묶기, 0.6초 누르고 있으면 풀기
@@ -554,6 +610,10 @@ function onEvents(list) {
     else if (e.k === 'jarBack') { const jr = cave.jars[e.i]; if (jr) puff(jr.x, jr.y - 0.2, 6, 1.2, 0.6, '255,210,150'); }
     else if (e.k === 'oilLow') { sfx.oilLow(); feed(`등불 기름이 ${Math.round(S.P.OIL_LOW)}초 남았어요. 기름 항아리를 찾아요`); }
     else if (e.k === 'oilOut') { sfx.oilOut(); shake = Math.max(shake, 0.12); feed('기름이 바닥났어요! 등불이 가장 작아졌어요'); }
+    else if (e.k === 'collapse') { shake = Math.max(shake, 0.5); feed('<b style="color:#ff8a5e">동굴이 무너지기 시작해요!</b> 머리 위에서 돌이 쉼 없이 떨어져요 · 기름 항아리를 찾거나 승강기로 서둘러요'); }
+    else if (e.k === 'collapseEnd') feed('기름을 찾았어요! 무너짐이 멈췄어요');
+    else if (e.k === 'voteOpen' || e.k === 'voteTick' || e.k === 'vote' || e.k === 'voteEnd') { /* (8단계 투표: 소리만. 투표판은 결과 화면) */ }
+    else if (e.k === 'floor') { /* (새 층: 알림은 동굴을 받을 때 floorBanner) */ }
     else if (e.k === 'reset') { if (explored) { explored.fill(0); exploredDirty = true; } floats.length = 0; looseFx.clear(); rockSeen.clear(); }
     else if (e.k === 'gem') { // 보석을 캠: 반짝이 + '+1' (큰 보석은 크게)
       const g = cave.gems[e.i], T = performance.now() / 1000; if (!g) continue;
@@ -1058,6 +1118,16 @@ function frame(now) {
   const drop = liftDrop(); if (drop) for (const a of actors.values()) if (a.fl & 1024) a.y += drop; // 승강기에 탄 사람은 같이 내려감
   for (const r of rocksNow) if (r.st === 0 && Math.random() < dt * 30) parts.push({ k: 'grit', x: r.x + (Math.random() - 0.5) * 0.7, y: r.top + 0.05, vx: 0, vy: 0.5 + Math.random(), g: 12, life: 0, max: 0.55, r0: 0.025 + Math.random() * 0.03, col: '#8a7866', rot: 0 }); // 예고: 천장에서 부스러기
   if (cave.hz) hzParticles(dt, t);
+  if (quakeNow >= 0 && phaseNow === 0) { // (8단계) 붕괴: 화면이 조금씩 흔들리고 사람들 둘레 천장에서 부스러기가 쏟아짐
+    const k = Math.min(1, quakeNow / S.P.QUAKE_RAMP);
+    shake = Math.max(shake, 0.035 + 0.05 * k + 0.03 * Math.max(0, Math.sin(t * 2.3)));
+    for (const a of actors.values()) if (Math.random() < dt * (5 + 10 * k)) {
+      const x = a.x + (Math.random() - 0.5) * 9, cx = Math.floor(x); let y = Math.floor(a.y - 1);
+      while (y > 0 && y > a.y - 9 && cave.tiles[(y - 1) * cave.w + cx] !== S.T.ROCK) y--;
+      if (y > 0) parts.push({ k: 'grit', x, y: y + 0.05, vx: 0, vy: 0.5 + Math.random(), g: 12, life: 0, max: 0.9, r0: 0.02 + Math.random() * 0.035, col: '#8a7866', rot: 0 });
+    }
+    if (t > debrisAt) { debrisAt = t + 0.5 + Math.random() * 0.4; const list = [...actors.values()].filter((a) => !(a.fl & 256)); const a = list[Math.floor(Math.random() * list.length)]; if (a) { sfx.ev({ k: 'debris', x: a.x + (Math.random() - 0.5) * 6, y: a.y - 3 }); sfx.ev(null); } }
+  }
   for (let i = floats.length - 1; i >= 0; i--) if (t - floats[i].t0 > 1.2) floats.splice(i, 1);
   for (const [id, info] of rockSeen) if (t - info.t0 > 8) rockSeen.delete(id);
   for (const [id, fx] of looseFx) if (t - fx.t0 > 2) looseFx.delete(id);
@@ -1088,8 +1158,8 @@ function frame(now) {
   }
   if (n === 3) drawMini(rects[3], order);
   ctx = uctx; oilHud(n, rects, t); liftOverlay(t); stepResult(t);
-  sfx.frame({ views, VW, VH, cave, art, S, actors, ropes: ropesNow, gp: gpNow, oil: oilNow, oilMax: S.P.OIL_MAX, oilLow: S.P.OIL_LOW, phase: phaseNow, wiped: wipedNow, result: res ? { ok: res.r.ok } : null, t, floor: cave.floor || 0 }); // 소리: 음악 · 분위기음 · 이어지는 소리
-  if (debug) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#9f9'; ctx.font = `${13 * DPR}px monospace`; ctx.textAlign = 'right'; ctx.textBaseline = 'top'; ctx.fillText(`${fps.toFixed(0)}fps  화면 ${n}칸 (1m=${scaleNow().toFixed(0)}px)  받은 장면 ${frames.length}  조각 ${art.total - art.left()}/${art.total} (1m=${art.Q}px)`, VW - 14 * DPR, VH - 22 * DPR); }
+  sfx.frame({ views, VW, VH, cave, art, S, actors, ropes: ropesNow, gp: gpNow, oil: oilNow, oilMax: S.P.OIL_MAX, oilLow: S.P.OIL_LOW, phase: phaseNow, wiped: wipedNow, result: res ? { ok: res.r.ok } : null, t, floor: cave.floor || 0, collapse: quakeNow >= 0 && phaseNow === 0 }); // 소리: 음악 · 분위기음 · 이어지는 소리 (붕괴 음악 8단계)
+  if (debug) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#9f9'; ctx.font = `${13 * DPR}px monospace`; ctx.textAlign = 'right'; ctx.textBaseline = 'top'; ctx.fillText(`${fps.toFixed(0)}fps  화면 ${n}칸 (1m=${scaleNow().toFixed(0)}px)  받은 장면 ${frames.length}  조각 ${art.total - art.left()}/${art.total} (1m=${art.Q}px)  위험 빈도 ×${paceNow.toFixed(2)}${quakeNow >= 0 ? `  붕괴 ${quakeNow.toFixed(0)}초째` : ''}`, VW - 14 * DPR, VH - 22 * DPR); }
 }
 // ---------- 빛과 그림자 (3단계) ----------
 // 동굴은 깜깜하고 헬멧 등불이 비추는 곳만 보여요. 빛은 바위에 막혀 그림자가 져요 (막히는 계산은 light.js).
@@ -1285,7 +1355,7 @@ function updateExplored(t) {
 function oilHud(n, rects, t) {
   if (!actors.size) return;
   const fs = Math.round(16 * DPR), out = oilNow <= 0, low = !out && oilNow <= S.P.OIL_LOW, k = Math.max(0, Math.min(1, oilNow / S.P.OIL_MAX));
-  const sec = Math.ceil(Math.max(0, oilNow)), txt = out ? '기름 없음' : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  const sec = Math.ceil(Math.max(0, oilNow)), txt = out ? (quakeNow >= 0 ? '붕괴 중!' : '기름 없음') : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.font = `800 ${fs}px system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`; ctx.textBaseline = 'middle';
   const lab = '등불 기름', wL = ctx.measureText(lab).width, wT = ctx.measureText('기름 없음').width, barW = fs * 5.5;
@@ -2044,26 +2114,56 @@ function liftOverlay(t) {
 const TITLE_NAMES = { rescue: ['구조왕', (n) => `${n}번 일으킴`], miner: ['보석왕', (n) => `${n}개 캠`], faller: ['낙하왕', (n) => `${n}번 떨어짐`] };
 const starSvg = (on) => `<svg viewBox="-12 -12 24 24"><path d="${Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 4.6 : 10.5; return (i ? 'L' : 'M') + (Math.cos(a) * r).toFixed(2) + ' ' + (Math.sin(a) * r).toFixed(2); }).join('')}Z" fill="${on ? '#ffd23a' : 'rgba(255,255,255,.1)'}" stroke="${on ? '#11121d' : 'rgba(255,255,255,.25)'}" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
 let res = null;
+const MUTE = new Proxy({}, { get: () => () => {} }), SFX = sfx; // (같은 결과를 다시 받으면 소리 없이 바로 다 보여 줌)
+// (8단계 원정) 층마다 받은 점수 띠: 1층 ✓ +146 › 2층 ✓ +128 › 3층 버섯…? / 끝났으면 수레 · 완주 보너스 · 원정 점수
+function tripHtml(tr) {
+  if (!tr) return '';
+  const fl = tr.floors.map((f) => `<span class="fl ${f.ok ? 'ok' : 'no'}">${f.floor}층 ${f.ok ? `✓ <b>+${f.pts}</b>` : '✗ 실패'}</span>`);
+  if (tr.vote) fl.push(`<span class="fl next">${tr.vote.next}층 ${esc(tr.vote.name)} ?</span>`);
+  const tail = tr.end ? `<span>· 수레 <b style="color:#fff">${tr.cart}</b>${tr.bonus ? ` + 완주 보너스 <b style="color:#fff">${tr.bonus}</b>` : ''}</span><span class="tot">원정 점수 <b>${tr.total}</b></span>` : '';
+  return `<span>원정 ${tr.seed}번</span>` + fl.join('<span>›</span>') + tail;
+}
+// 층 사이 투표판: 둘 중 하나 · 누가 무엇을 눌렀는지 · 남은 시간 막대 (키보드로 참가했으면 눌러서 · 방향키 위아래로 투표)
+function paintVote(v) {
+  const box = $('rVote');
+  if (!v || !res) { box.classList.remove('on'); $('rFoot').style.display = ''; return; }
+  $('rFoot').style.display = 'none'; box.classList.add('on'); box.classList.toggle('kb', !!(kb && kb.id));
+  const who = res.who || {}, chip = (id) => { const w = who[id] || [(people.get(Number(id)) || {}).name || '?', (people.get(Number(id)) || {}).color || '#888']; return `<i style="color:${w[1]}">${esc(w[0])}</i>`; };
+  const names = (d) => Object.keys(v.votes).filter((id) => v.votes[id] === d).map(chip).join('');
+  const mine = kb && kb.id != null ? v.votes[kb.id] : undefined, lead = v.down > v.up ? 'dn' : 'up';
+  box.innerHTML = `<h3>더 내려갈까요?<small id="rVoteLeft">${v.left}초</small></h3><div class="opts">`
+    + `<div class="opt dn ${lead === 'dn' ? 'lead' : ''} ${mine === 1 ? 'mine' : ''}" data-v="1"><b>⬇ 더 내려간다</b><span>${v.next}층 ${esc(v.name)} · 보석 ${v.mult}배 · 더 위험해요</span><div class="who"><em>${v.down}</em>${names(1)}</div></div>`
+    + `<div class="opt up ${lead === 'up' ? 'lead' : ''} ${mine === 0 ? 'mine' : ''}" data-v="0"><b>⬆ 올라간다</b><span>원정 점수 ${res.r.score}점으로 끝내요</span><div class="who"><em>${v.up}</em>${names(0)}</div></div></div>`
+    + `<div class="bar"><s id="rVoteBar"></s></div><div class="note">폰에서 골라요 · 과반이 내려가자고 하면 내려가요 (동률이면 올라가고, 안 누르면 안 셈) · 내려간 층에서 실패하면 그 층 보석은 사라지고 수레의 절반을 잃어요</div>`;
+  res.voteEnd = performance.now() / 1000 + v.ms / 1000; res.voteAll = v.all || 15;
+}
+$('rVote').addEventListener('click', (e) => { const o = e.target.closest('.opt'); if (o && kb && kb.ws.readyState === 1) kb.ws.send(JSON.stringify({ t: 'vote', down: Number(o.dataset.v) })); });
+function onVote(v) { if (!res || !res.trip) return; res.trip.vote = v; $('rTrip').innerHTML = tripHtml(res.trip); paintVote(v); }
 // 기록에 안 남은 이유 (rec.kept = 0)
 const WHY = { tuned: '조작감을 바꾼 판이라 기록에 안 남아요', moved: 'G로 옮긴 판이라 기록에 안 남아요', bots: '봇만 한 판이라 기록에 안 남아요', nohub: '허브로 켜야 기록이 남아요', nologin: '로그인한 사람이 없어서 기록에 안 남아요 · 폰에서 허브로 로그인해요' };
 function showResult(m) {
   $('rHall').classList.remove('on'); $('rWhy').classList.remove('on'); $('rWhy').textContent = '';
-  if (!m.r) { res = null; $('result').classList.remove('on'); if (state) paintHallMini(); return; }
+  if (!m.r) { res = null; $('result').classList.remove('on'); $('rVote').classList.remove('on'); if (state) paintHallMini(); return; }
+  const quiet = !!(res && m.key && res.key === m.key && $('result').classList.contains('on')), sfx = quiet ? MUTE : SFX; // (원정이 끝나 같은 결과를 다시 받음: 처음부터 다시 그리지 않고 바로 다 보여 줌)
   const r = m.r, now = performance.now() / 1000, who = m.who || {};
   const rec = m.rec || null, rp = (rec && rec.kept && rec.p) || {}; // 계정 기록 (옛 서버면 없음)
   const nm = (id, el) => { const w = who[id] || [(people.get(id) || {}).name || '?', (people.get(id) || {}).color || '#888']; return `<${el || 'b'} style="color:${w[1]}">${esc(w[0])}</${el || 'b'}>`; };
   const per = Math.max(1, Math.ceil(r.cart / 54)); // 수레에 그릴 보석 하나가 몇 개인지 (많으면 묶어서)
   const pour = r.ok ? Math.min(2, 0.4 + r.cart * 0.05) : 0; // 보석이 다 쏟아지는 데 걸리는 시간
-  res = { r, t0: now, againAt: now + (m.again != null ? m.again : 30), per, pour, acts: [], gems: [], shown: r.ok ? 0 : r.cart, tickAt: 0 };
-  const el = $('result'); el.classList.toggle('fail', !r.ok); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
-  $('rFloor').textContent = r.name + (m.seed ? ` · 동굴 ${m.seed}번` : '');
+  res = { r, t0: quiet ? now - 60 : now, againAt: now + (m.again != null ? m.again : 30), per, pour, acts: [], gems: [], shown: r.ok ? 0 : r.cart, tickAt: 0, key: m.key || 0, quiet, who, trip: m.trip || null };
+  const el = $('result'); el.classList.toggle('fail', !r.ok); if (!quiet) { el.classList.remove('on'); void el.offsetWidth; } el.classList.add('on');
+  const tr = m.trip;
+  $('rFloor').textContent = r.name + (m.seed ? ` · ${tr ? '원정' : '동굴'} ${m.seed}번` : '');
   res.next = m.next || ''; res.seed = m.seed || 0;
-  $('againBtn').textContent = res.next === 'new' ? '새 동굴로' : '다시 하기'; // (무작위 동굴: 마치면 새 동굴, 실패하면 같은 동굴)
-  $('rTitle').textContent = r.ok ? `${r.floor}층 통과!` : `${r.floor}층 실패`;
-  $('rSub').textContent = r.ok ? (r.deaths ? `사망한 ${r.deaths}명도 승강기에 실려 다음 층에서 다시 살아나요` : '모두 무사히 승강기를 탔어요') : r.why === 'alone' ? `혼자 남아 밧줄 방을 건널 수 없어요${r.lost + r.cartLost ? ` · 캔 보석 ${r.lost}개를 잃었어요` : ''}` : r.lost + r.cartLost ? `탐험대가 모두 쓰러져 캔 보석 ${r.lost}개를 잃었어요${r.cartLost ? ` (수레에서도 ${r.cartLost}개)` : ''}` : '탐험대가 모두 쓰러졌어요';
+  $('againBtn').textContent = res.next === 'new' ? (tr ? '새 원정으로' : '새 동굴로') : '다시 하기'; // (무작위 동굴: 마치면 새 원정, 실패하면 같은 원정을 처음 층부터)
+  $('rTitle').textContent = r.ok ? (tr && tr.end === 'clear' && tr.floors.length > 1 ? `${r.floor}층 통과! 원정 완주!` : `${r.floor}층 통과!`) : `${r.floor}층 실패`;
+  $('rSub').textContent = tr && tr.end === 'up' ? '투표로 올라가기로 했어요. 수레의 보석을 싣고 원정을 마쳐요'
+    : tr && tr.end === 'clear' && tr.floors.length > 1 ? `세 층을 모두 마쳤어요! 수레 보석에 완주 보너스 +${tr.bonus}`
+    : r.ok ? (r.deaths ? `사망한 ${r.deaths}명도 승강기에 실려 다음 층에서 다시 살아나요` : '모두 무사히 승강기를 탔어요') : (r.why === 'alone' ? `혼자 남아 밧줄 방을 건널 수 없어요${r.lost + r.cartLost ? ` · 캔 보석 ${r.lost}개를 잃었어요` : ''}` : r.lost + r.cartLost ? `탐험대가 모두 쓰러져 캔 보석 ${r.lost}개를 잃었어요${r.cartLost ? ` (수레에서도 ${r.cartLost}개)` : ''}` : '탐험대가 모두 쓰러졌어요') + (tr && tr.floors.length > 1 ? ' · 원정이 끝났어요' : '');
+  $('rTrip').innerHTML = tripHtml(tr); $('rTrip').classList.toggle('on', !!(tr && (tr.floors.length > 1 || tr.vote || tr.end === 'up')));
   // 5단계부터 목표는 승강기 도착 (+100). 별마다 +10, 보석은 덤, 남긴 기름 10초마다 +1
   $('rNums').innerHTML = (r.ok ? `<div>승강기 도착 <b>+${r.clearPts != null ? r.clearPts : 0}</b>점</div><div>보석 <small>(덤)</small> <b id="rGems">0</b> <small>/ 이 층 ${r.total}</small></div><div id="rOil" class="hid">남긴 기름 <b>${r.oil}초</b> → <b>+${r.oilPts}</b>점</div><div id="rStarP" class="hid">별 <b>${r.starN}</b>개 → <b>+${r.starPts != null ? r.starPts : 0}</b>점</div>`
-    : `<div>잃은 보석 <b>${r.lost + r.cartLost}</b></div><div>수레 보석 <b id="rGems">${r.cart}</b></div>`) + `<div id="rScore" class="sc hid">점수 <b>${r.score}</b></div>`
+    : `<div>잃은 보석 <b>${r.lost + r.cartLost}</b></div><div>수레 보석 <b id="rGems">${r.cart}</b></div>`) + `<div id="rScore" class="sc hid">${r.trip && (r.prev || (tr && tr.floors.length > 1)) ? '원정 점수' : '점수'} <b>${r.score}</b></div>`
     + (rec && rec.time > 0 ? `<div id="rTime" class="tm hid">통과 시간 <b>${clock(rec.time)}</b></div>` : '');
   const starTxt = ['아무도 사망하지 않음' + (r.deaths ? ` (${r.deaths}명)` : ''), `기절 ${r.n}번 이하 (${r.stuns}번)`, '숨 막혀 쓰러진 사람 없음' + (r.chokes ? ` (${r.chokes}번)` : '')];
   $('rStars').innerHTML = r.stars.map((on, i) => `<div class="${on ? 'got' : ''}">${starSvg(on)}<span>${starTxt[i]}</span></div>`).join('');
@@ -2124,6 +2224,7 @@ function showResult(m) {
   if (rec && rec.kept && $('hall').classList.contains('on')) send({ t: 'hall' }); // 명예의 전당을 열어 둔 채면 새로 받음
   if (state) paintHallMini();
   if (r.ok) sfx.clear(); else sfx.fail();
+  paintVote(tr && tr.vote);
 }
 $('againBtn').onclick = () => send({ t: 'again' });
 function stepResult(t) {
@@ -2134,11 +2235,16 @@ function stepResult(t) {
     if (want > res.shown) {
       for (let k = Math.floor(res.shown / res.per); k < Math.floor(want / res.per); k++) res.gems.push({ k, t0: t + (Math.random() * 0.05) });
       res.shown = want; const el = $('rGems'); if (el) el.textContent = want;
-      if (t > res.tickAt) { res.tickAt = t + 0.045; sfx.tick(want / Math.max(1, r.cart)); }
+      if (t > res.tickAt && !res.quiet) { res.tickAt = t + 0.045; sfx.tick(want / Math.max(1, r.cart)); }
     }
   }
   while (res.acts.length && e >= res.acts[0][0]) res.acts.shift()[1]();
-  $('rAgain').textContent = `${Math.max(0, Math.ceil(res.againAt - t))}초 뒤 ${res.next === 'new' ? '새 동굴로' : res.next === 'same' ? `같은 동굴(${res.seed}번)을 처음부터` : '처음부터'}`;
+  const tr = res.trip;
+  $('rAgain').textContent = `${Math.max(0, Math.ceil(res.againAt - t))}초 뒤 ${res.next === 'new' ? (tr ? '새 원정으로' : '새 동굴로') : res.next === 'same' ? (tr ? `같은 원정(${res.seed}번)을 ${tr.start}층부터 다시` : `같은 동굴(${res.seed}번)을 처음부터`) : '처음부터'}`;
+  if (res.voteEnd && $('rVote').classList.contains('on')) { // 투표 남은 시간
+    const left = Math.max(0, res.voteEnd - t), lb = $('rVoteLeft'), bar = $('rVoteBar');
+    if (lb) lb.textContent = `${Math.ceil(left)}초`; if (bar) bar.style.width = `${Math.min(100, left / res.voteAll * 100)}%`;
+  }
   drawCart(t);
 }
 // 수레: 보석이 위에서 떨어져 쌓임 (한 줄 9개, 아래에서부터)

@@ -153,6 +153,25 @@
   #resMine { display: none; padding: 12px 18px; font: inherit; font-size: 15px; font-weight: 700; border: 0; border-radius: 14px; background: rgba(255,255,255,.12); color: #fff; }
   #resMine.on { display: block; }
   #resWait { font-size: 13px; color: var(--dim); }
+  /* (8단계) 원정: 층 사이 투표 · 원정 점수 줄 */
+  #resTrip { font-size: 13px; color: var(--dim); font-weight: 700; }
+  #resTrip:empty { display: none; }
+  #resTrip b { color: #fff; } #resTrip .tot { color: var(--gold); }
+  #resVote { display: none; flex-direction: column; align-items: center; gap: 6px; width: 100%; }
+  #res.vote #resVote { display: flex; }
+  #res.vote #resBtns, #res.vote #resWait { display: none; }
+  #resVote h3 { margin: 0; font-size: 17px; }
+  #resVote h3 small { color: var(--dim); font-weight: 700; margin-left: 6px; }
+  #resVote .vb { display: flex; gap: 10px; width: 100%; max-width: 560px; }
+  #resVote button { flex: 1; padding: 10px 8px 9px; border: 2px solid rgba(255,255,255,.18); border-radius: 16px; background: rgba(255,255,255,.06); color: #fff; font: inherit; text-align: center; }
+  #resVote button b { display: block; font-size: 20px; font-weight: 900; }
+  #resVote button small { display: block; font-size: 12px; color: var(--dim); font-weight: 700; margin-top: 2px; }
+  #resVote button em { display: block; font-style: normal; font-size: 13px; font-weight: 800; margin-top: 3px; color: var(--dim); }
+  #resVote #vDown b { color: #8fd2ff; } #resVote #vUp b { color: var(--gold); }
+  #resVote #vDown.on { border-color: #8fd2ff; background: rgba(120,200,255,.2); }
+  #resVote #vUp.on { border-color: var(--gold); background: rgba(255,210,58,.18); }
+  #resVote .vn { font-size: 11.5px; color: var(--dim); }
+  #pad.short #resVote button { padding: 7px 6px; } #pad.short #resVote button b { font-size: 17px; }
   /* 결과: 이 판으로 새로 생긴 기록 (오른쪽 칸) */
   #resRec { display: none; flex-direction: column; align-items: center; gap: 5px; padding: 10px 16px; min-width: 0; max-width: 54%; border-radius: 16px; background: rgba(255,210,58,.06); border: 1px solid rgba(255,210,58,.28); overflow: hidden; }
   #res.rec #resRec { display: flex; }
@@ -311,7 +330,8 @@
   <div id="dn"></div>
   <div id="zn"></div>
   <div id="res">
-    <div id="resBody"><div id="resMain"><div id="resT"></div><div id="resStars"></div><div id="resTitle"></div><div id="resMe"></div><div id="resNote"></div></div><div id="resRec"></div></div>
+    <div id="resBody"><div id="resMain"><div id="resT"></div><div id="resStars"></div><div id="resTitle"></div><div id="resMe"></div><div id="resTrip"></div><div id="resNote"></div></div><div id="resRec"></div></div>
+    <div id="resVote"><h3>더 내려갈까요?<small id="vLeft"></small></h3><div class="vb"><button id="vDown"><b>⬇ 더 내려간다</b><small id="vDownS"></small><em id="vDownN"></em></button><button id="vUp"><b>⬆ 올라간다</b><small id="vUpS"></small><em id="vUpN"></em></button></div><div class="vn">과반이 내려가자고 하면 내려가요 · 동률이면 올라가요 · 내려간 층에서 실패하면 수레의 절반을 잃어요</div></div>
     <div id="resBtns"><button id="resBtn">다시 하기</button><button id="resMine">내 기록</button></div><div id="resWait"></div>
   </div>
   <div id="flash"></div>
@@ -401,9 +421,11 @@
       else if (m.k === 'flashok') { vibe(20); }
       else if (m.k === 'bagfill') { vibe([20, 20, 20]); }
       else if (m.k === 'deep') { flash('#3fbf3a'); vibe([160, 60, 160]); }
+      else if (m.k === 'vote') { flash('#8fd2ff'); vibe([40, 40, 40]); } // (8단계) 층 사이 투표가 열림
       return;
     }
     if (m.t === 'result') { showRes(m); return; }
+    if (m.t === 'vote') { paintVote(m.v); return; }
     if (m.t === 'rec') { gotRec(m); return; }
     if (m.t === 'error') { $('msg').textContent = ERR[m.code] || '참가하지 못했어요'; show('join'); }
   }
@@ -457,7 +479,7 @@
     var mi = $('mine'); mi.classList.toggle('on', !!st.mine && !st.stun && !st.dead); mi.classList.toggle('alone', st.mine === 2);
     if (st.mine === 1) mi.innerHTML = '보석 캐는 중<u><s style="width:' + st.mp + '%"></s></u>';
     else if (st.mine === 2) mi.textContent = '큰 보석은 둘이 캐요! 동료를 불러요';
-    if (st.ph === 1 || st.ph === 2) over = ['1층 통과!', '승강기가 내려가요'];
+    if (st.ph === 1 || st.ph === 2) over = [(st.fl || 1) + '층 통과!', '승강기가 내려가요'];
     else if (st.wiped) over = ['모두 쓰러졌어요', st.lift ? '이 층은 실패예요 · 곧 결과가 나와요' : '곧 모두 처음 자리로 돌아가요'];
     else if (st.dead) over = ['사망', st.lift ? '동료들이 승강기를 타면 다음 층에서 다시 살아나요' : st.rope ? '큰 화면에서 모두 처음 자리로 돌아가면 다시 살아나요' : '처음 자리로를 누르면 다시 살아나요'];
     else if (st.stun) { over = ['기절!', st.rev ? '동료가 일으켜 주고 있어요' : '동료를 기다리세요 · ' + st.stun + '초 안에 아무도 안 오면 사망']; }
@@ -466,6 +488,7 @@
     else if (st.zn === 3) { s = '짙은 독가스! 산소가 ' + st.zr + '배로 빨리 줄어요'; warn = true; }
     else if (st.zn === 2) { s = '독가스! 산소가 ' + st.zr + '배로 빨리 줄어요 · 빨리 지나가요'; warn = true; }
     else if (st.zn === 1) { s = '숨 가쁜 구역 · 산소가 ' + st.zr + '배로 빨리 줄어요'; warn = true; }
+    else if (st.qk) { s = '동굴이 무너져요! 머리 위 돌을 피해요 · 기름 항아리를 찾아요'; warn = true; } // (8단계 붕괴)
     else if (st.oilLow && st.oil > 0) { s = '기름 ' + st.oil + '초 남음!'; warn = true; }
     else if (st.oilLow) { s = '기름 바닥! 등불이 작아요'; warn = true; }
     else if (st.slip) { s = '끌려가요! 뒤에서 같이 잡아 주세요'; warn = true; }
@@ -545,25 +568,49 @@
   $('gpickL').addEventListener('click', function (e) { var bt = e.target.closest('button'); if (bt && !bt.classList.contains('taken')) { send({ t: 'gear', tool: bt.dataset.g }); vibe(15); } });
 
   // ---------- 결과 (층을 마치거나 실패) ----------
-  var TITLES = { rescue: '구조왕', miner: '보석왕', faller: '낙하왕' }, resTimer = null, resAgain = 0, resAt = 0;
+  var TITLES = { rescue: '구조왕', miner: '보석왕', faller: '낙하왕' }, resTimer = null, resAgain = 0, resAt = 0, resKey = 0, voteEnd = 0, voteNow = null;
+  // (8단계) 층 사이 투표: 두 단추 · 몇 명이 눌렀는지 · 남은 초. 내 표는 단추가 켜짐
+  function paintVote(v) {
+    voteNow = v || null; $('res').classList.toggle('vote', !!v);
+    if (!v) return;
+    voteEnd = performance.now() + v.ms;
+    var mine = me && v.votes ? v.votes[me.id] : undefined;
+    $('vDown').classList.toggle('on', mine === 1); $('vUp').classList.toggle('on', mine === 0);
+    $('vDownS').textContent = v.next + '층 ' + v.name + ' · 보석 ' + v.mult + '배'; $('vUpS').textContent = '지금 점수로 원정을 끝내요';
+    $('vDownN').textContent = v.down + '명'; $('vUpN').textContent = v.up + '명';
+  }
+  function voteTick() { if (voteNow) $('vLeft').textContent = Math.max(0, Math.ceil((voteEnd - performance.now()) / 1000)) + '초'; }
+  $('vDown').onclick = function () { send({ t: 'vote', down: 1 }); vibe(30); };
+  $('vUp').onclick = function () { send({ t: 'vote', down: 0 }); vibe(30); };
+  // 원정 점수 줄: 1층 ✓ +146 › 2층 ✓ +128 · 원정 점수 (끝났으면 수레 · 완주 보너스)
+  function tripLine(tr) {
+    if (!tr || !(tr.floors.length > 1 || tr.vote || tr.end === 'up')) return '';
+    var h = tr.floors.map(function (f) { return f.floor + '층 ' + (f.ok ? '✓ <b>+' + f.pts + '</b>' : '✗'); }).join(' › ');
+    if (tr.end) h += ' · 수레 <b>' + tr.cart + '</b>' + (tr.bonus ? ' + 완주 보너스 <b>' + tr.bonus + '</b>' : '') + ' · <span class="tot">원정 점수 <b>' + tr.total + '</b></span>';
+    return h;
+  }
   function showRes(m) {
     var el = $('res'); clearInterval(resTimer);
-    if (!m.r) { el.classList.remove('on'); return; }
+    if (!m.r) { el.classList.remove('on'); paintVote(null); return; }
+    var again = !!(m.key && m.key === resKey && el.classList.contains('on')); resKey = m.key || 0; // (원정이 끝나 같은 결과를 다시 받음: 떨림 없이)
     var r = m.r, mine = null; for (var i = 0; i < r.players.length; i++) if (me && r.players[i].id === me.id) mine = r.players[i];
     if (recsOn && !el.classList.contains('on')) closeRecs(); // 새 결과가 나오면 기록 화면은 닫고 결과부터
     el.classList.toggle('fail', !r.ok); el.classList.add('on');
-    $('resT').textContent = r.ok ? r.floor + '층 통과!' : r.floor + '층 실패';
+    var tr = m.trip;
+    $('resT').textContent = r.ok ? (tr && tr.end === 'clear' && tr.floors.length > 1 ? '원정 완주!' : r.floor + '층 통과!') : r.floor + '층 실패';
+    $('resTrip').innerHTML = tripLine(tr);
     $('resStars').innerHTML = r.stars.map(function (on) { return on ? '<b>★</b>' : '★'; }).join('');
     var my = []; for (var k = 0; k < r.titles.length; k++) if (me && r.titles[k].ids.indexOf(me.id) >= 0) my.push(TITLES[r.titles[k].k] || r.titles[k].k);
     $('resTitle').textContent = my.length ? '이번 판 칭호: ' + my.join(' · ') : ''; // (모으는 칭호와 헷갈리지 않게 '이번 판')
-    $('resMe').innerHTML = (r.ok ? '점수 <b>' + r.score + '</b> <small>(도착 ' + (r.clearPts || 0) + ' + 별 ' + (r.starPts || 0) + ' + 보석 ' + r.cart + ' + 기름 ' + r.oilPts + ')</small>' : '잃은 보석 <b>' + (r.lost + r.cartLost) + '</b>') +
+    $('resMe').innerHTML = (r.ok ? (r.prev ? '원정 점수 <b>' + r.score + '</b> <small>(앞 층 ' + r.prev + ' + 도착 ' + (r.clearPts || 0) + ' + 별 ' + (r.starPts || 0) + ' + 수레 ' + r.cart + ' + 기름 ' + r.oilPts + (r.bonus ? ' + 완주 ' + r.bonus : '') + ')</small>' : '점수 <b>' + r.score + '</b> <small>(도착 ' + (r.clearPts || 0) + ' + 별 ' + (r.starPts || 0) + ' + 보석 ' + r.cart + ' + 기름 ' + r.oilPts + (r.bonus ? ' + 완주 ' + r.bonus : '') + ')</small>') : '잃은 보석 <b>' + (r.lost + r.cartLost) + '</b>' + (r.prev ? ' · 원정 점수 <b>' + r.score + '</b>' : '')) +
       (mine ? '<br>내가 캔 보석 <b>' + mine.mined + '</b> · 일으킴 <b>' + mine.revives + '</b> · 떨어짐 <b>' + mine.falls + '</b>' : '');
     resAt = performance.now(); resAgain = resAt + (m.again != null ? m.again : 30) * 1000;
-    $('resBtn').textContent = m.next === 'new' ? '새 동굴로' : '다시 하기'; // (무작위 동굴: 마치면 새 동굴, 실패하면 같은 동굴)
-    var nextTxt = m.next === 'new' ? '초 뒤 새 동굴로' : m.next === 'same' ? '초 뒤 같은 동굴(' + m.seed + '번)을 처음부터' : '초 뒤 처음부터';
-    var tickRes = function () { var now = performance.now(), wait = Math.max(0, Math.ceil((resAgain - now) / 1000)); $('resBtn').disabled = now - resAt < 4000; $('resWait').textContent = wait + nextTxt + ' · 큰 화면에서 결과를 보세요'; };
+    $('resBtn').textContent = m.next === 'new' ? (tr ? '새 원정으로' : '새 동굴로') : '다시 하기'; // (무작위 동굴: 마치면 새 원정, 실패하면 같은 원정을 처음 층부터)
+    var nextTxt = m.next === 'new' ? (tr ? '초 뒤 새 원정으로' : '초 뒤 새 동굴로') : m.next === 'same' ? (tr ? '초 뒤 같은 원정(' + m.seed + '번)을 ' + tr.start + '층부터 다시' : '초 뒤 같은 동굴(' + m.seed + '번)을 처음부터') : '초 뒤 처음부터';
+    var tickRes = function () { var now = performance.now(), wait = Math.max(0, Math.ceil((resAgain - now) / 1000)); $('resBtn').disabled = now - resAt < 4000; $('resWait').textContent = wait + nextTxt + ' · 큰 화면에서 결과를 보세요'; voteTick(); };
+    paintVote(tr && tr.vote);
     tickRes(); resTimer = setInterval(tickRes, 250);
-    vibe(r.ok ? [60, 40, 60, 40, 200] : [300, 100, 300]);
+    if (!again) vibe(r.ok ? [60, 40, 60, 40, 200] : [300, 100, 300]);
     resRec(m);
   }
   $('resBtn').onclick = function () { send({ t: 'again' }); };
