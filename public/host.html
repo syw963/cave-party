@@ -77,10 +77,10 @@
   #wipe b { display: block; font-size: 32px; font-weight: 900; color: var(--red); margin-bottom: 4px; }
   #wipe span { color: var(--dim); font-size: 16px; }
   /* 결과 화면 (4단계): 층을 마치거나 실패하면 가운데에 */
-  #result { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(720px, 94vw); max-height: 94vh; overflow: hidden; padding: 20px 26px 16px; display: none; text-align: center; background: rgba(12,14,28,.94); border: 2px solid rgba(255,210,58,.35); }
+  #result { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(var(--k, 1)); width: min(720px, 94vw); overflow: hidden; padding: 20px 26px 16px; display: none; text-align: center; background: rgba(12,14,28,.94); border: 2px solid rgba(255,210,58,.35); }
   #result.on { display: block; animation: pop .35s cubic-bezier(.2,1.4,.4,1); }
   #result.fail { border-color: rgba(255,77,94,.45); }
-  @keyframes pop { from { transform: translate(-50%, -50%) scale(.7); opacity: 0; } }
+  @keyframes pop { from { transform: translate(-50%, -50%) scale(calc(var(--k, 1) * .7)); opacity: 0; } }
   #rFloor { font-size: 15px; font-weight: 700; color: var(--dim); }
   #rTitle { display: block; font-size: 40px; font-weight: 900; color: var(--gold); margin: 2px 0 2px; letter-spacing: .5px; }
   #result.fail #rTitle { color: var(--red); }
@@ -208,6 +208,16 @@
   #floorBan .lr { display: block; margin-top: 6px; font-size: 14px; font-weight: 700; color: var(--dim); }
   #floorBan .bs { display: inline-flex; gap: 2px; vertical-align: middle; margin-left: 4px; } #floorBan .bs svg { width: 17px; height: 17px; }
   #rTrip .stg { color: #fff; }
+  #stg h2 small.done { margin-left: 12px; font-size: 15px; color: var(--gold); font-weight: 800; }
+  #rTrip .ending { flex-basis: 100%; display: flex; flex-direction: column; align-items: center; gap: 3px; margin-top: 4px; padding: 8px 14px 9px; border-radius: 14px; background: linear-gradient(180deg, rgba(255,210,58,.16), rgba(255,210,58,.04)); border: 1.5px solid rgba(255,210,58,.45); animation: pop2 .6s .3s both cubic-bezier(.2,1.4,.4,1); }
+  #rTrip .ending b { font-size: 22px; color: var(--gold); letter-spacing: .5px; }
+  #rTrip .ending small { font-size: 13px; color: #fff3c4; font-weight: 700; }
+  #rTrip .ending .zs { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; font-size: 13.5px; color: #fff; }
+  #rTrip .ending .zs i { font-style: normal; color: var(--gold); }
+  #rTrip .ending .zs .all { flex-basis: 100%; }
+  .rain { position: fixed; inset: 0; pointer-events: none; z-index: 30; overflow: hidden; }
+  .rain i { position: absolute; top: -30px; clip-path: polygon(50% 0, 100% 38%, 50% 100%, 0 38%); opacity: .95; animation: rainFall linear both; }
+  @keyframes rainFall { to { transform: translate(var(--dx), 110vh) rotate(var(--r)); } }
   #rTrip .stg b { color: var(--gold); }
   #rTrip .open { color: #7cf0a0; }
   #floorBan { position: fixed; left: 50%; top: 36%; transform: translate(-50%, -50%); padding: 16px 34px 18px; text-align: center; display: none; pointer-events: none; }
@@ -463,7 +473,8 @@ function paintStages() {
   const nx = nextOpen(); $('stgNext').disabled = !nx; $('stgNext').style.opacity = nx ? '' : '.45'; $('stgNext').title = nx ? `${nx.id} ${nx.name}` : '아직 안 열렸어요';
   $('stgBtn').classList.toggle('on', !!stageNow);
   if (!$('stg').classList.contains('on') || !stageList) return;
-  let h = `<h2>스테이지 <span>고르기</span></h2><div class="sub">스테이지를 깨면 다음 스테이지가 열려요 · 별은 아무도 사망하지 않음 · 기절 인원 이하 · 숨 막힘 없음 · 눌러서 고르고 T로 닫아요</div>`;
+  const allS = stageList.flatMap((z) => z.stages), allDone = allS.length && allS.every((q) => q.cleared), allStars = allS.reduce((a, q) => a + q.stars, 0);
+  let h = `<h2>스테이지 <span>고르기</span>${allDone ? `<small class="done">🏆 모든 구역 완주 · 별 ${allStars}/${allS.length * 3}</small>` : ''}</h2><div class="sub">스테이지를 깨면 다음 스테이지가 열려요 · 별은 아무도 사망하지 않음 · 기절 인원 이하 · 숨 막힘 없음 · 눌러서 고르고 T로 닫아요</div>`;
   for (const z of stageList) {
     const done = z.stages.filter((q) => q.cleared), stars = z.stages.reduce((a, q) => a + q.stars, 0);
     const shut = z.stages.every((q) => !q.open), prevZ = stageList.find((q) => q.n === z.n - 1);
@@ -2228,10 +2239,11 @@ function paintStageVote(v) {
   const who = res.who || {}, chip = (id) => { const w = who[id] || [(people.get(Number(id)) || {}).name || '?', (people.get(Number(id)) || {}).color || '#888']; return `<i style="color:${w[1]}">${esc(w[0])}</i>`; };
   const names = (d) => Object.keys(v.votes).filter((id) => v.votes[id] === d).map(chip).join('');
   const mine = kb && kb.id != null ? v.votes[kb.id] : undefined, lead = v.again > v.next ? 'up' : 'dn';
-  box.innerHTML = `<h3>다음 스테이지로 갈까요?<small id="rVoteLeft">${v.left}초</small></h3><div class="opts">`
-    + `<div class="opt dn ${lead === 'dn' ? 'lead' : ''} ${mine === 1 ? 'mine' : ''}" data-v="1"><b>▶ 다음 스테이지</b><span>${v.to ? `${v.to.id} ${esc(v.to.name)}` : ''}</span><div class="who"><em>${v.next}</em>${names(1)}</div></div>`
+  const lp = !!v.loop, star = lp && v.to && v.to.id !== '1-1'; // (마지막 스테이지 뒤: 별 모으기 = 별이 모자란 첫 스테이지, 모두 별 셋이면 1-1부터)
+  box.innerHTML = `<h3>${lp ? '이제 어디로 갈까요?' : '다음 스테이지로 갈까요?'}<small id="rVoteLeft">${v.left}초</small></h3><div class="opts">`
+    + `<div class="opt dn ${lead === 'dn' ? 'lead' : ''} ${mine === 1 ? 'mine' : ''}" data-v="1"><b>${lp ? (star ? '★ 별 모으기' : '▶ 처음부터') : '▶ 다음 스테이지'}</b><span>${v.to ? `${v.to.id} ${esc(v.to.name)}${star ? ' · 별이 모자란 첫 스테이지' : ''}` : ''}</span><div class="who"><em>${v.next}</em>${names(1)}</div></div>`
     + `<div class="opt up ${lead === 'up' ? 'lead' : ''} ${mine === 0 ? 'mine' : ''}" data-v="0"><b>↺ 한 번 더</b><span>같은 스테이지 · 별 · 시간 기록에 다시 도전</span><div class="who"><em>${v.again}</em>${names(0)}</div></div></div>`
-    + `<div class="bar"><s id="rVoteBar"></s></div><div class="note">폰에서 골라요 · '한 번 더'가 더 많으면 다시 해요 (동률이거나 안 누르면 다음 스테이지)</div>`;
+    + `<div class="bar"><s id="rVoteBar"></s></div><div class="note">폰에서 골라요 · '한 번 더'가 더 많으면 다시 해요 (동률이거나 안 누르면 ${lp ? (star ? '별 모으기' : '1-1부터') : '다음 스테이지'})</div>`;
   res.voteEnd = performance.now() / 1000 + v.ms / 1000; res.voteAll = v.all || 15;
 }
 $('rVote').addEventListener('click', (e) => { const o = e.target.closest('.opt'); if (o && kb && kb.ws.readyState === 1) kb.ws.send(JSON.stringify({ t: 'vote', down: Number(o.dataset.v) })); });
@@ -2250,8 +2262,25 @@ function stageHtml(sg, r) {
     if (p.fast > 0) out.unshift(`<span class="fl ok">가장 빠른 시간 경신 <small>전 ${clock(p.fast)}</small></span>`);
     if (p.opened && sg.next) out.push(`<span class="fl open">🔓 ${sg.next.id} ${esc(sg.next.name)} 열림</span>`);
   } else if (r.ok && !sg.counted) out.unshift('<span class="fl no">봇만 한 판 · G로 옮긴 판은 진행에 안 남아요</span>');
-  if (r.ok && sg.zoneDone && sg.n === sg.of) out.push(`<span class="tot">${esc(sg.zname)}의 스테이지를 모두 깼어요!${sg.next ? '' : ' 모든 구역 끝!'}</span>`);
+  if (r.ok && sg.final && sg.all && sg.all.cleared === sg.all.of) out.push(endingHtml(sg.all, p && p.first));
+  else if (r.ok && sg.zoneDone && sg.n === sg.of) out.push(`<span class="tot">${esc(sg.zname)}의 스테이지를 모두 깼어요!</span>`);
   return out.join('');
+}
+// (엔딩) 마지막 스테이지까지 모두 깸: 구역마다 별, 모든 스테이지 가장 빠른 시간의 합
+function endingHtml(a, first) {
+  return `<div class="ending"><b>${first ? '🏆 동굴 탐험대 완주!' : '🏆 모든 구역을 깬 탐험대'}</b><small>세 구역 ${a.of}개 스테이지를 모두 깼어요${a.stars < a.of * 3 ? ' · 별이 모자란 스테이지를 다시 해서 별을 모아 봐요' : ' · 별까지 모두 모았어요!'}</small>`
+    + `<div class="zs">${a.zones.map((z) => `<span>${esc(z.name)} <i>★ ${z.stars}/${z.of * 3}</i></span>`).join('')}<span class="all">별 <i>${a.stars}/${a.of * 3}</i> · 가장 빠른 시간 합 <i>${clock(a.t)}</i></span></div></div>`;
+}
+// (엔딩) 보석 · 별이 화면 위에서 쏟아짐 (DOM, 6초 뒤 치움)
+function endingRain() {
+  const box = document.createElement('div'); box.className = 'rain'; document.body.appendChild(box);
+  const cols = ['#8fd2ff', '#ffd23a', '#7dffb0', '#ff8ad0', '#c9a6ff', '#ffffff'];
+  for (let i = 0; i < 70; i++) {
+    const s = document.createElement('i'), big = Math.random() < 0.25;
+    s.style.cssText = `left:${Math.random() * 100}vw;width:${big ? 18 : 10}px;height:${big ? 22 : 12}px;background:${cols[i % cols.length]};animation-delay:${(Math.random() * 2.2).toFixed(2)}s;animation-duration:${(2.6 + Math.random() * 2).toFixed(2)}s;--dx:${((Math.random() - 0.5) * 160).toFixed(0)}px;--r:${((Math.random() - 0.5) * 1080).toFixed(0)}deg`;
+    box.appendChild(s);
+  }
+  setTimeout(() => box.remove(), 7000);
 }
 // 기록에 안 남은 이유 (rec.kept = 0)
 const WHY = { tuned: '조작감을 바꾼 판이라 기록에 안 남아요', moved: 'G로 옮긴 판이라 기록에 안 남아요', bots: '봇만 한 판이라 기록에 안 남아요', nohub: '허브로 켜야 기록이 남아요', nologin: '로그인한 사람이 없어서 기록에 안 남아요 · 폰에서 허브로 로그인해요' };
@@ -2333,16 +2362,30 @@ function showResult(m) {
     if (!rec.kept && WHY[rec.why]) { $('rWhy').textContent = WHY[rec.why]; A.push([k, () => $('rWhy').classList.add('on')]); }
   }
   const c = $('rCart'); c.width = 300 * DPR; c.height = 150 * DPR;
-  // 다 나온 뒤의 높이를 미리 재서 넘치면 줄임 (숨겨 둔 칩도 자리는 차지함. 이번 판 칭호만 잠깐 넣어 보고 뺌)
-  if (r.titles.length) $('rTitles').innerHTML = LAB + r.titles.map((ti) => `<div>${kingHtml(ti)}</div>`).join('');
-  el.classList.remove('dense'); if (el.scrollHeight > el.clientHeight + 1) el.classList.add('dense');
-  $('rTitles').innerHTML = '';
+  resTitles = r.titles.length ? LAB + r.titles.map((ti) => `<div>${kingHtml(ti)}</div>`).join('') : '';
   $('wipe').classList.remove('on');
   if (rec && rec.kept && $('hall').classList.contains('on')) send({ t: 'hall' }); // 명예의 전당을 열어 둔 채면 새로 받음
   if (state) paintHallMini();
   if (r.ok) sfx.clear(); else sfx.fail();
+  if (r.ok && sg && sg.final && sg.all && sg.all.cleared === sg.all.of && !quiet) { // (엔딩: 쏟아지는 보석 · 별 + 축하 소리)
+    endingRain(); setTimeout(() => sfx.flag(), 900); for (let i = 0; i < 3; i++) setTimeout(() => sfx.star(true), 1500 + i * 260);
+  }
   paintVote(sg ? sg.vote : tr && tr.vote);
+  fitResult();
 }
+// 결과 상자가 창에 다 들어가게: 다 나온 뒤의 높이를 미리 재서(숨겨 둔 칩도 자리는 차지함, 이번 판 칭호 · 투표까지) 넘치면
+// 먼저 촘촘하게(dense), 그래도 넘치면 통째로 줄임(--k). 노트북 브라우저 창(1280×650)에서도 투표가 보이게
+let resTitles = '';
+function fitResult() {
+  const el = $('result'); if (!el.classList.contains('on')) return;
+  const t = $('rTitles'), keep = t.innerHTML; if (resTitles) t.innerHTML = resTitles;
+  el.classList.remove('dense'); el.style.setProperty('--k', 1);
+  const room = innerHeight * 0.95;
+  let h = el.offsetHeight; if (h > room) { el.classList.add('dense'); h = el.offsetHeight; }
+  el.style.setProperty('--k', Math.min(1, room / h).toFixed(3));
+  t.innerHTML = keep;
+}
+addEventListener('resize', fitResult);
 $('againBtn').onclick = () => send({ t: 'again' });
 function stepResult(t) {
   if (!res || !$('result').classList.contains('on')) return;

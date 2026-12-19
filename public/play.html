@@ -134,9 +134,10 @@
   #mine u { display: inline-block; vertical-align: middle; width: 70px; height: 8px; margin-left: 8px; border-radius: 4px; background: rgba(255,255,255,.15); overflow: hidden; text-decoration: none; }
   #mine u s { display: block; height: 100%; background: var(--gold); }
   #mine.alone { background: rgba(255,176,58,.9); color: #2a1a00; animation: blink .45s infinite alternate; }
-  #res { position: absolute; inset: 0; word-break: keep-all; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 10px 16px; background: #0a0c18; z-index: 7; text-align: center; }
+  #res { position: absolute; inset: 0; word-break: keep-all; display: none; flex-direction: column; align-items: center; justify-content: safe center; gap: 6px; padding: 10px 16px; background: #0a0c18; z-index: 7; text-align: center; overflow-y: auto; overscroll-behavior: contain; }
+  #res > * { flex-shrink: 0; } /* (키가 작은 폰에서 글자가 겹치지 않게: 줄이지 말고 넘치면 굴림) */
   #res.on { display: flex; }
-  #resBody { display: flex; align-items: center; justify-content: center; gap: 20px; max-width: 100%; min-height: 0; }
+  #resBody { display: flex; align-items: center; justify-content: center; gap: 20px; max-width: 100%; }
   #resMain { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
   #resT { font-size: 34px; font-weight: 900; color: var(--gold); }
   #res.fail #resT { color: var(--red); }
@@ -195,6 +196,18 @@
   #pad.short #resT, #pad.short #resStars { font-size: 28px; }
   #pad.short #res { gap: 4px; }
   #pad.short #resMain { gap: 4px; }
+  /* 키가 작은 폰에서 투표할 때: 투표 단추까지 한 화면에 들어가게 촘촘히 */
+  #pad.short #res.vote { gap: 3px; padding-top: calc(6px + var(--st)); padding-bottom: calc(6px + var(--sb)); }
+  #pad.short #res.vote #resMain { gap: 2px; }
+  #pad.short #res.vote #resT { font-size: 24px; }
+  #pad.short #res.vote #resStars { font-size: 22px; letter-spacing: 4px; }
+  #pad.short #res.vote #resTitle:empty { display: none; }
+  #pad.short #res.vote #resMe { font-size: 13px; line-height: 1.35; }
+  #pad.short #res.vote #resRec { padding: 6px 12px; gap: 3px; }
+  #pad.short #res.vote #resVote { gap: 3px; }
+  #pad.short #res.vote #resVote h3 { font-size: 15px; }
+  #pad.short #res.vote #resVote button small { margin-top: 0; }
+  #pad.short #res.vote #resVote .vn { font-size: 10.5px; }
   #net { position: fixed; left: 0; right: 0; bottom: 0; padding: 6px; text-align: center; font-size: 13px; background: var(--red); display: none; z-index: 9; }
   #net.on { display: block; }
 
@@ -577,11 +590,12 @@
     var mine = me && v.votes ? v.votes[me.id] : undefined, st = v.mode === 'stage';
     $('vDown').classList.toggle('on', mine === 1); $('vUp').classList.toggle('on', mine === 0);
     // (스테이지) 다음 스테이지 · 한 번 더 / (원정) 더 내려간다 · 올라간다
-    $('vQ').textContent = st ? '다음 스테이지로 갈까요?' : '더 내려갈까요?';
-    $('vDownB').textContent = st ? '▶ 다음 스테이지' : '⬇ 더 내려간다'; $('vUpB').textContent = st ? '↺ 한 번 더' : '⬆ 올라간다';
+    var lp = st && !!v.loop, star = lp && v.to && v.to.id !== '1-1'; // (마지막 스테이지 뒤: 별 모으기 · 모두 별 셋이면 처음부터)
+    $('vQ').textContent = st ? (lp ? '이제 어디로 갈까요?' : '다음 스테이지로 갈까요?') : '더 내려갈까요?';
+    $('vDownB').textContent = st ? (lp ? (star ? '★ 별 모으기' : '▶ 처음부터') : '▶ 다음 스테이지') : '⬇ 더 내려간다'; $('vUpB').textContent = st ? '↺ 한 번 더' : '⬆ 올라간다';
     $('vDownS').textContent = st ? (v.to ? v.to.id + ' ' + v.to.name : '') : v.next + '층 ' + v.name + ' · 보석 ' + v.mult + '배'; $('vUpS').textContent = st ? '같은 스테이지를 다시' : '지금 점수로 원정을 끝내요';
     $('vDownN').textContent = (st ? v.next : v.down) + '명'; $('vUpN').textContent = (st ? v.again : v.up) + '명';
-    $('vNote').textContent = st ? "'한 번 더'가 더 많으면 다시 해요 · 동률이거나 안 누르면 다음 스테이지" : '과반이 내려가자고 하면 내려가요 · 동률이면 올라가요 · 내려간 층에서 실패하면 수레의 절반을 잃어요';
+    $('vNote').textContent = st ? "'한 번 더'가 더 많으면 다시 해요 · 동률이거나 안 누르면 " + (lp ? (star ? '별 모으기' : '1-1부터') : '다음 스테이지') : '과반이 내려가자고 하면 내려가요 · 동률이면 올라가요 · 내려간 층에서 실패하면 수레의 절반을 잃어요';
   }
   function voteTick() { if (voteNow) $('vLeft').textContent = Math.max(0, Math.ceil((voteEnd - performance.now()) / 1000)) + '초'; }
   $('vDown').onclick = function () { send({ t: 'vote', down: 1 }); vibe(30); };
@@ -602,7 +616,8 @@
       if (p.opened && sg.next) h.push('🔓 ' + esc(sg.next.id + ' ' + sg.next.name) + ' 열림');
     }
     h.push(sg.zone + '구역 ' + sg.cleared + '/' + sg.of + ' · 별 ' + sg.stars + '/' + (sg.of * 3));
-    if (r.ok && sg.zoneDone && sg.n === sg.of) h.push('<span class="tot">' + esc(sg.zname) + ' 모두 깸!</span>');
+    if (r.ok && sg.final && sg.all && sg.all.cleared === sg.all.of) h.push('<span class="tot">🏆 세 구역 ' + sg.all.of + '개 모두 깸! 별 ' + sg.all.stars + '/' + (sg.all.of * 3) + '</span>');
+    else if (r.ok && sg.zoneDone && sg.n === sg.of) h.push('<span class="tot">' + esc(sg.zname) + ' 모두 깸!</span>');
     return h.join(' · ');
   }
   function showRes(m) {
@@ -757,7 +772,7 @@
   });
   zr.addEventListener('pointerup', function (e) { toolUp(e.pointerId, true); gearUp(e.pointerId); });
   zr.addEventListener('pointercancel', function (e) { toolUp(e.pointerId, false); gearUp(e.pointerId); });
-  document.addEventListener('touchmove', function (e) { if (me && !(recsOn && !recRot)) e.preventDefault(); }, { passive: false }); // (기록 화면은 손으로 굴림)
+  document.addEventListener('touchmove', function (e) { if (me && !(recsOn && !recRot) && !(!rotated && e.target.closest && e.target.closest('#res.on'))) e.preventDefault(); }, { passive: false }); // (기록 화면 · 넘치는 결과 화면은 손으로 굴림)
   document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
   // ---------- 키보드 (컴퓨터에서 해 볼 때): 방향키 / WASD + 스페이스 ----------

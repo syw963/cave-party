@@ -531,8 +531,19 @@ function stageDone(r) {
     console.log(`  진행: ${st.id} 별 ${PROG.done(st.id).stars}개 · 가장 빠른 ${PROG.done(st.id).t}초${run.prog.opened ? ` · ${nx.id} 열림` : ''}`);
   }
   if (!r.ok) return;
-  const nx = Stages.nextOf(STG, st.id);
+  const nx = afterOf(st);
   if (nx && nx.cave && Stages.unlocked(STG, PROG, nx.id, stageOpen)) openStageVote();
+}
+// 투표의 "다음": 다음 스테이지. 마지막 스테이지(3-10) 뒤에는 별 모으기 = 별이 셋이 안 되는 첫 열린 스테이지 (모두 별 셋이면 1-1)
+function afterOf(st) {
+  const nx = Stages.nextOf(STG, st.id); if (nx) return nx;
+  return STG.all.find((s) => s.cave && Stages.unlocked(STG, PROG, s.id, stageOpen) && !((PROG.done(s.id) || {}).stars >= 3)) || STG.all.find((s) => s.cave) || null;
+}
+// 모든 구역 진행 (마지막 스테이지 결과의 엔딩에)
+function allSummary() {
+  const zones = STG.zones.map((z) => { const zd = z.stages.filter((q) => PROG.done(q.id)); return { n: z.n, name: z.name, of: z.stages.length, cleared: zd.length, stars: zd.reduce((a, q) => a + PROG.done(q.id).stars, 0) }; });
+  const sum = (k) => zones.reduce((a, z) => a + z[k], 0);
+  return { zones, of: sum('of'), cleared: sum('cleared'), stars: sum('stars'), t: Math.round(STG.all.reduce((a, s) => a + ((PROG.done(s.id) || {}).t || 0), 0)) };
 }
 function stageSummary(now) {
   const st = stg.st, nx = Stages.nextOf(STG, st.id), d = PROG.done(st.id), z = STG.zones.find((q) => q.n === st.zone);
@@ -542,9 +553,10 @@ function stageSummary(now) {
     prog: shown && run.result === shown ? run.prog || null : null, counted: shown && run.result === shown ? (run.counted ? 1 : 0) : 0,
     next: nx ? { id: nx.id, name: nx.name, ready: nx.cave ? 1 : 0, open: nx.cave && Stages.unlocked(STG, PROG, nx.id, stageOpen) ? 1 : 0 } : null,
     zoneDone: zd.length === z.stages.length ? 1 : 0, cleared: zd.length, stars: zd.reduce((a, q) => a + PROG.done(q.id).stars, 0),
+    final: nx ? 0 : 1, all: nx ? null : allSummary(),
     vote: stg.vote ? stageVoteView(now) : null };
 }
-function stageVoteView(now) { const nx = Stages.nextOf(STG, stg.st.id); return Object.assign({ mode: 'stage' }, Stages.voteView(stg.vote, now, nx)); }
+function stageVoteView(now) { const nx = afterOf(stg.st); return Object.assign({ mode: 'stage', loop: Stages.nextOf(STG, stg.st.id) ? 0 : 1 }, Stages.voteView(stg.vote, now, nx)); }
 function openStageVote() {
   stg.vote = Stages.openVote(performance.now()); voteLeft = -1;
   hostEv({ k: 'voteOpen', stage: 1 });
@@ -563,7 +575,7 @@ function stepStageVote(now) {
   if (!d) return;
   stg.vote = null;
   hostEv({ k: 'voteEnd', down: d === 'next' ? 1 : 0, stage: 1 });
-  const nx = Stages.nextOf(STG, stg.st.id);
+  const nx = afterOf(stg.st);
   console.log(`  투표: ${d === 'next' ? `다음 스테이지 ${nx ? nx.id : ''}` : '한 번 더'}`);
   if (d === 'next' && nx && setStage(nx.id, true)) return;
   resetAll();

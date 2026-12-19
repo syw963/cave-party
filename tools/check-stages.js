@@ -4,6 +4,7 @@
 // 2) 다시 켜면 안 깬 첫 스테이지(1-2)부터. 폰 하나: G로 옮겨 깬 판은 진행에 안 셈, 폰으로 '한 번 더'를 고르면 같은 스테이지를 처음부터,
 //    편집 화면 API로 지도를 고쳐 저장하면 다음 판부터 새 지도
 // 3) 1구역을 다 깬 진행으로 켜서 1-10을 끝내면 "다음"이 2구역 첫 스테이지(2-1, 2층 버섯 호수), 고르기 목록은 3구역
+// 4) 30개를 다 깬 진행으로 마지막 3-10을 끝내면 엔딩(모든 구역 진행)과 "별 모으기" 투표 (별이 모자란 첫 스테이지로)
 // 진짜 stages/zone1.json은 안 건드림 (임시 폴더에 복사해서 STAGES_DIR로)
 'use strict';
 const fs = require('fs');
@@ -133,6 +134,29 @@ async function main() {
     phone.send({ t: 'vote', down: 1 });
     const c6 = await host.wait((m) => m.t === 'cave' && m.stage && m.stage.id === '2-1', 8000, '2-1로');
     ok(c6.stage.zone === 2 && c6.stage.n === 1 && c6.cave.floor === 2 && /[~CB]/.test(c6.cave.rows.join('')), '"다음"을 고르면 2-1 호숫가 (2층 버섯 호수 지도 · 위험)', `${c6.stage.zname} · ${c6.cave.floor}층`);
+    for (const c of [host, phone]) try { c.ws.close(); } catch { /* 무시 */ }
+    await stop(srv);
+
+    console.log('\n4) 30개를 다 깬 진행으로 마지막 3-10 → 엔딩 · 별 모으기');
+    const all = {}; for (const z of [1, 2, 3]) for (let i = 1; i <= 10; i++) all[`${z}-${i}`] = { stars: `${z}-${i}` === '2-4' ? 1 : 3, t: 60, score: 10, n: 1, at: z * 10 + i, last: z * 10 + i };
+    fs.writeFileSync(path.join(data, 'stages.json'), JSON.stringify({ done: all }));
+    srv = startServer(Object.assign({}, env, { BOTS: '0', STAGE_BOTS_COUNT: '', STAGE: '3-10' })); await srv.ready;
+    host = client(port); await host.open; host.send({ t: 'host' });
+    const c7 = await host.wait((m) => m.t === 'cave', 5000, '동굴');
+    phone = client(port); await phone.open;
+    const key4 = 'stgtest' + Math.random().toString(36).slice(2, 10);
+    phone.send({ t: 'hello', key: key4 }); phone.send({ t: 'join', key: key4, name: '시험' });
+    const you4 = await phone.wait((m) => m.t === 'you' && m.id, 3000, '참가');
+    await phone.wait((m) => m.t === 'me', 3000, '폰 상태');
+    const lift4 = S.parseCave(c7.cave).lift;
+    host.send({ t: 'place', id: you4.id, x: (lift4.x0 + lift4.x1) / 2, y: lift4.y - 0.3 });
+    const r4 = await host.wait((m) => m.t === 'result' && m.r, 20000, '3-10 결과');
+    const a4 = r4.stage.all || {};
+    ok(r4.r.ok && r4.stage.final === 1 && !r4.stage.next && a4.cleared === 30 && a4.of === 30 && a4.stars === 88 && a4.zones.length === 3, '3-10 결과에 엔딩: 마지막 스테이지 · 30개 모두 깸 · 별 88/90', `${a4.cleared}/${a4.of} · 별 ${a4.stars}`);
+    ok(r4.stage.vote && r4.stage.vote.loop === 1 && r4.stage.vote.to && r4.stage.vote.to.id === '2-4', '마지막 스테이지 뒤 투표는 "별 모으기": 별이 모자란 첫 스테이지(2-4)로', r4.stage.vote && r4.stage.vote.to && r4.stage.vote.to.id);
+    phone.send({ t: 'vote', down: 1 });
+    const c8 = await host.wait((m) => m.t === 'cave' && m.stage && m.stage.id === '2-4', 8000, '2-4로');
+    ok(c8 && c8.stage.id === '2-4', '"별 모으기"를 고르면 2-4로');
   } catch (e) {
     fail++; console.log('  실패  ' + e.message);
     console.log(srv.out.join('').split('\n').slice(-25).join('\n'));
