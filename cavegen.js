@@ -43,6 +43,8 @@
   //   vault 보물방(둘이 누르는 문) 수 · nooks [최소, 최대] 막다른 굴 · thin 숨 가쁜 줄 · gems 보석 · jars 기름 항아리 · rockKeep 낙석 자리 남기는 몫
   //   tools 도구 지형 (false면 없음, 아니면 N의 hatch · gasHatchP · sealP · hiddenSealP · hiddenHatchP · deepNookP · gullyP · hiddenGems를 바꿈)
   //   air { human, low } 산소 구역을 셀 때 사람 걸음 배수 · 이만큼 남기 전에 · minPath 길 칸 수 최소
+  //   hz { 글자: 배수 } (2 · 3층) 그 위험 글자(~ 물 · C 무너지는 바닥 · B 박쥐 · $ 용암 · Y 용암 틈)가 든 길 조각이 나오는 정도.
+  //      0이면 그 조각을 안 씀 (길 조각이 다 빠지면 그대로 둠). 스테이지마다 위험을 하나씩 처음 보여 주려고
   const DIRS = { L: [-1, 0], R: [1, 0], T: [0, -1], B: [0, 1] };
   const OPP = { L: 'R', R: 'L', T: 'B', B: 'T' };
 
@@ -503,10 +505,26 @@
   // ---------- 동굴 하나 ----------
   // seed: 동굴 번호. pieces: 방 조각 목록 (없으면 pieces/floor1.js). 반환: { ok, src (동굴 지도), route (봇 길), info }
   // (스테이지) opts.prof: 난이도 조절 (위 NC · AC 설명). 없으면 무작위 동굴 그대로
+  // (스테이지) prof.hz로 길 조각의 자주 나옴을 바꾼 조각 목록
+  function hzPieces(pieces, hz) {
+    const mult = (pc) => { const t = pc.rows.join(''); let m = 1; for (const [ch, k] of Object.entries(hz)) if (t.includes(ch)) m *= k; return m; };
+    const out = [], byTag = {};
+    for (const pc of pieces) {
+      const tag = (pc.tags || ['path'])[0];
+      if (tag !== 'path') { out.push(pc); continue; } // (옆방 · 밧줄 방 · 출발 · 승강기는 그대로: 출입구 모양이 몇 개 없어서)
+      (byTag[tag] = byTag[tag] || []).push([pc, mult(pc)]);
+    }
+    for (const list of Object.values(byTag)) {
+      const keep = list.filter(([, m]) => m > 0);
+      for (const [pc, m] of keep.length ? keep : list.map(([p]) => [p, 1])) out.push(m === 1 ? pc : Object.assign({}, pc, { weight: (pc.weight || 1) * m }));
+    }
+    return out;
+  }
   function generate(seed, opts) {
     opts = opts || {};
     const pf = opts.prof || null;
     if (!pf) return make(seed, opts, null);
+    if (pf.hz && opts.pieces) opts = Object.assign({}, opts, { pieces: hzPieces(opts.pieces, pf.hz) });
     const was = [GW, GH, NC, AC];
     setDims(pf.gw || 4, pf.gh || 5);
     NC = Object.assign({}, N, pf.tools || {}, { gems: pf.gems != null ? pf.gems : N.gems, jars: pf.jars != null ? pf.jars : N.jars, rockKeep: pf.rockKeep != null ? pf.rockKeep : N.rockKeep });

@@ -23,12 +23,16 @@ const MATES_MAX = 200;   // 같이 한 계정을 기억하는 수 한도
 const TOP_N = 5;         // 명예의 전당 판의 계정 순위 줄 수
 const LEGEND_MIN = 5;    // 동굴의 전설: 명예의 전당에 이만큼(이 판 포함) 쌓였을 때의 1위부터
 const STAGE_HALL_N = 5;  // 스테이지마다 명예의 전당에 남기는 판 수 (가장 빠른 통과)
-const FRUGAL_STAGE = 6;  // 스테이지 판은 이 번째 스테이지부터 기름 아끼미를 셈
+const FRUGAL_STAGE = 6;  // 1구역 스테이지 판은 이 번째 스테이지부터 기름 아끼미를 셈 (2구역부터는 모두)
 // 구역마다 스테이지 id (구역 정복 · 별 칭호)
 const ZONE_IDS = ZONES.map((z) => ({ n: z.n, name: z.name, ids: z.stages.map((d) => d.id) }));
 const zoneClears = (a, zn) => { const z = ZONE_IDS.find((q) => q.n === zn); return z ? z.ids.filter((id) => a.stg[id] && a.stg[id].n > 0).length : 0; };
 const zoneStars = (a, zn) => { const z = ZONE_IDS.find((q) => q.n === zn); return z ? z.ids.reduce((x, id) => x + (a.stg[id] ? a.stg[id].stars : 0), 0) : 0; };
-const Z1 = ZONE_IDS[0];
+// 구역마다 칭호 둘: '○○ 정복'(그 구역 스테이지를 모두 깸, 금) · '○○의 별'(그 구역 별을 모두, 전설)
+const zoneTitles = () => ZONE_IDS.flatMap((z) => [
+  [`zone${z.n}`, `${z.name} 정복`, `${z.n}구역 스테이지 ${z.ids.length}개를 모두 깸`, 3, 'explore', z.ids.length, (a) => zoneClears(a, z.n)],
+  [`zone${z.n}star`, `${z.name}의 별`, `${z.n}구역 스테이지마다 별 셋 (별 ${z.ids.length * 3}개)`, 4, 'star', z.ids.length * 3, (a) => zoneStars(a, z.n)],
+]);
 
 const GROUPS = [['explore', '탐험'], ['star', '별'], ['gem', '보석'], ['rescue', '구조'], ['survive', '생존'], ['fun', '웃음'], ['team', '함께']];
 // [id, 이름, 얻는 법, 등급(1 동 · 2 은 · 3 금 · 4 전설), 묶음, 목표, 센 수(계정 기록 a → 수)]
@@ -39,8 +43,7 @@ const TITLES = [
   ['clear2', '버섯 호수 통과', '2층을 처음 통과함', 2, 'explore', 1, (a) => a.cl['2'] || 0],
   ['clear3', '용암굴 통과', '3층을 처음 통과함', 3, 'explore', 1, (a) => a.cl['3'] || 0],
   ['abyss', '심연의 단골', '세 층 원정을 10번 완주함', 3, 'explore', 10, ft('trip')],
-  ['zone1', `${Z1.name} 정복`, `${Z1.n}구역 스테이지 ${Z1.ids.length}개를 모두 깸`, 3, 'explore', Z1.ids.length, (a) => zoneClears(a, Z1.n)],
-  ['zone1star', `${Z1.name}의 별`, `${Z1.n}구역 스테이지마다 별 셋 (별 ${Z1.ids.length * 3}개)`, 4, 'star', Z1.ids.length * 3, (a) => zoneStars(a, Z1.n)],
+  ...zoneTitles(),
   ['regular', '동굴 단골', '30판 탐험함', 2, 'explore', 30, (a) => a.runs],
   ['veteran', '베테랑 탐험가', '100번 통과함', 3, 'explore', 100, (a) => a.clears],
   ['star3', '별 셋', '한 판에 별 셋', 2, 'star', 1, (a) => a.star3],
@@ -231,7 +234,7 @@ function create(dataDir, opts) {
       if (allGems && r.starN === 3 && r.stuns === 0) feat('perfect');
       if (r.ok && !r.deaths) feat('safe');
       if (r.ok && !dead && !pp.stuns) feat('clean');
-      if (r.ok && r.oil >= FRUGAL_S && (!stg || stg.n >= FRUGAL_STAGE)) feat('frugal');
+      if (r.ok && r.oil >= FRUGAL_S && (!stg || stg.zone > 1 || stg.n >= FRUGAL_STAGE)) feat('frugal'); // (1구역 앞 스테이지는 작아서 기름이 저절로 남음)
       if (r.ok && floor === '1' && !stg && time > 0 && time <= LIGHTNING_S) feat('lightning');
       if (r.ok && !dead && pp.stuns > 3) feat('tumbler');
       if (r.ok && humans.length === 4) feat('full');

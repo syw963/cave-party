@@ -449,7 +449,7 @@ const starsHtml = (n, of) => Array.from({ length: of || 3 }, (_, i) => starSvg(i
 // 새 스테이지를 받으면 가운데에: 구역 · 번호 · 이름 · 처음 나오는 것 · 내 별
 function stageBanner(st) {
   const el = $('floorBan');
-  el.innerHTML = `<small>${st.zone}구역 ${esc(st.zname)} · 스테이지 ${st.n}</small><b style="color:#8fd2ff">${esc(st.name)}</b>`
+  el.innerHTML = `<small>${st.n === 1 && st.zone > 1 ? '새 구역! ' : ''}${st.zone}구역 ${esc(st.zname)} · 스테이지 ${st.n}</small><b style="color:#8fd2ff">${esc(st.name)}</b>`
     + `<span>${st.best ? `<span class="bs">${starsHtml(st.best.stars)}</span> 가장 빠른 ${clock(st.best.t)}` : '처음 하는 스테이지예요'}${st.oil < 1 ? ` · 처음 기름 ${Math.round(st.oil * 100)}%` : ''}</span>`
     + `<span class="lr">이번 스테이지: ${esc(st.learn)}</span>`;
   el.classList.add('long'); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
@@ -466,7 +466,8 @@ function paintStages() {
   let h = `<h2>스테이지 <span>고르기</span></h2><div class="sub">스테이지를 깨면 다음 스테이지가 열려요 · 별은 아무도 사망하지 않음 · 기절 인원 이하 · 숨 막힘 없음 · 눌러서 고르고 T로 닫아요</div>`;
   for (const z of stageList) {
     const done = z.stages.filter((q) => q.cleared), stars = z.stages.reduce((a, q) => a + q.stars, 0);
-    h += `<h3>${z.n}구역 ${esc(z.name)} <small>${done.length}/${z.stages.length}개 깸 · 별 ${stars}/${z.stages.length * 3}</small></h3><div class="grid">`;
+    const shut = z.stages.every((q) => !q.open), prevZ = stageList.find((q) => q.n === z.n - 1);
+    h += `<h3>${z.n}구역 ${esc(z.name)} <small>${shut && prevZ ? `${prevZ.n}구역 ${esc(jo(prevZ.name, "을", "를"))} 다 깨면 열려요` : `${done.length}/${z.stages.length}개 깸 · 별 ${stars}/${z.stages.length * 3}`}</small></h3><div class="grid">`;
     h += z.stages.map((q) => {
       const cls = !q.ready ? 'soon' : !q.open ? 'lock' : '', cur = stageNow && stageNow.id === q.id ? ' cur' : '', dn = q.cleared ? ' done' : '';
       return `<div class="sc ${cls}${cur}${dn}" data-id="${q.id}" title="${esc(q.learn)}"><span class="no">${q.id}</span>${!q.ready ? '<span class="lk">…</span>' : !q.open ? '<span class="lk">🔒</span>' : ''}<b>${esc(q.name)}</b><div class="lr">${!q.ready ? '준비 중' : esc(q.learn)}</div>`
@@ -479,6 +480,7 @@ function paintStages() {
 function toggleStages(on) {
   if (on == null) on = !$('stg').classList.contains('on');
   $('stg').classList.toggle('on', on); paintStages();
+  if (on) { const c = $('stg').querySelector('.sc.cur'); if (c) c.scrollIntoView({ block: 'center' }); } // (3구역이라 길어서: 지금 스테이지가 보이게)
 }
 $('stg').addEventListener('click', (e) => {
   const c = e.target.closest('.sc'); if (c && !c.classList.contains('lock') && !c.classList.contains('soon')) { send({ t: 'stage', id: c.dataset.id }); toggleStages(false); return; }
@@ -2248,7 +2250,7 @@ function stageHtml(sg, r) {
     if (p.fast > 0) out.unshift(`<span class="fl ok">가장 빠른 시간 경신 <small>전 ${clock(p.fast)}</small></span>`);
     if (p.opened && sg.next) out.push(`<span class="fl open">🔓 ${sg.next.id} ${esc(sg.next.name)} 열림</span>`);
   } else if (r.ok && !sg.counted) out.unshift('<span class="fl no">봇만 한 판 · G로 옮긴 판은 진행에 안 남아요</span>');
-  if (r.ok && sg.zoneDone && !sg.next) out.push(`<span class="tot">${esc(sg.zname)}의 스테이지를 모두 깼어요!</span>`);
+  if (r.ok && sg.zoneDone && sg.n === sg.of) out.push(`<span class="tot">${esc(sg.zname)}의 스테이지를 모두 깼어요!${sg.next ? '' : ' 모든 구역 끝!'}</span>`);
   return out.join('');
 }
 // 기록에 안 남은 이유 (rec.kept = 0)

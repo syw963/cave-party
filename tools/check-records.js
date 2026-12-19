@@ -54,7 +54,7 @@ function unit() {
     r = R(); m = team([{ acct: 'idle', moved: false }, { bot: 1 }], r);
     const x = B.recordRun(info(r, m));
     ok(x.why === 'nologin' && !x.kept && B.view('idle').sum.runs === 0, '로그인했어도 한 번도 안 움직였으면 안 셈');
-    ok(B.view(null) === null && B.view('새사람').sum.runs === 0 && B.view('새사람').titles.length === Records.TITLES.length && Records.TITLES.length === 33, `로그인 안 했으면 null, 기록 없는 계정은 0과 칭호 ${Records.TITLES.length}개(모두 잠김)`);
+    ok(B.view(null) === null && B.view('새사람').sum.runs === 0 && B.view('새사람').titles.length === Records.TITLES.length && Records.TITLES.length === 37, `로그인 안 했으면 null, 기록 없는 계정은 0과 칭호 ${Records.TITLES.length}개(모두 잠김)`);
   }
   { // 첫 판: 칭호 · 개인 최고 · 명예의 전당
     const B = Records.create(tmp('first'), quiet);

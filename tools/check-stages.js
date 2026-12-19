@@ -3,6 +3,7 @@
 //    봇만이면 3초 뒤 다음 스테이지로, 시험용 모두 열기를 켜면 잠긴 스테이지도 고름
 // 2) 다시 켜면 안 깬 첫 스테이지(1-2)부터. 폰 하나: G로 옮겨 깬 판은 진행에 안 셈, 폰으로 '한 번 더'를 고르면 같은 스테이지를 처음부터,
 //    편집 화면 API로 지도를 고쳐 저장하면 다음 판부터 새 지도
+// 3) 1구역을 다 깬 진행으로 켜서 1-10을 끝내면 "다음"이 2구역 첫 스테이지(2-1, 2층 버섯 호수), 고르기 목록은 3구역
 // 진짜 stages/zone1.json은 안 건드림 (임시 폴더에 복사해서 STAGES_DIR로)
 'use strict';
 const fs = require('fs');
@@ -107,6 +108,31 @@ async function main() {
     const c4 = host.last('cave');
     ok(ve.down === 0 && c4.stage.id === '1-2', '폰으로 "한 번 더"를 고르면 같은 스테이지를 처음부터');
     ok(c4.cave.rows[y - 1] === rows[y - 1], '다시 할 때 고쳐 저장한 지도로');
+    for (const c of [host, phone]) try { c.ws.close(); } catch { /* 무시 */ }
+    await stop(srv);
+
+    console.log('\n3) 1구역을 다 깬 진행으로 1-10 → 2구역');
+    for (const n of [2, 3]) fs.copyFileSync(path.join(ROOT, 'stages', `zone${n}.json`), path.join(sdir, `zone${n}.json`));
+    const done = {}; for (let i = 1; i <= 10; i++) done[`1-${i}`] = { stars: 1, t: 60, score: 10, n: 1, at: i, last: i };
+    fs.writeFileSync(path.join(data, 'stages.json'), JSON.stringify({ done }));
+    srv = startServer(Object.assign({}, env, { BOTS: '0', STAGE_BOTS_COUNT: '', STAGE: '1-10' })); await srv.ready;
+    host = client(port); await host.open; host.send({ t: 'host' });
+    const c5 = await host.wait((m) => m.t === 'cave', 5000, '동굴');
+    const Lz = c5.stages;
+    ok(c5.stage.id === '1-10' && Lz.length === 3 && Lz.every((z) => z.stages.length === 10 && z.stages.every((s) => s.ready)) && Lz[1].stages[0].open && !Lz[1].stages[1].open && !Lz[2].stages[0].open,
+      '고르기 목록이 3구역 30개 (1구역을 다 깨면 2-1만 열림)', Lz.map((z) => `${z.n}구역 ${z.stages.filter((s) => s.open).length}/${z.stages.length}`).join(' · '));
+    phone = client(port); await phone.open;
+    const key3 = 'stgtest' + Math.random().toString(36).slice(2, 10);
+    phone.send({ t: 'hello', key: key3 }); phone.send({ t: 'join', key: key3, name: '시험' });
+    const you3 = await phone.wait((m) => m.t === 'you' && m.id, 3000, '참가');
+    await phone.wait((m) => m.t === 'me', 3000, '폰 상태');
+    const lift3 = S.parseCave(c5.cave).lift;
+    host.send({ t: 'place', id: you3.id, x: (lift3.x0 + lift3.x1) / 2, y: lift3.y - 0.3 });
+    const r3 = await phone.wait((m) => m.t === 'result' && m.r, 20000, '1-10 결과');
+    ok(r3.r.ok && r3.stage.zoneDone === 1 && r3.stage.n === r3.stage.of && r3.stage.vote && r3.stage.vote.to && r3.stage.vote.to.id === '2-1', '1-10 결과: 1구역 끝 표시 · 투표는 2-1로', r3.stage.vote && r3.stage.vote.to && r3.stage.vote.to.id);
+    phone.send({ t: 'vote', down: 1 });
+    const c6 = await host.wait((m) => m.t === 'cave' && m.stage && m.stage.id === '2-1', 8000, '2-1로');
+    ok(c6.stage.zone === 2 && c6.stage.n === 1 && c6.cave.floor === 2 && /[~CB]/.test(c6.cave.rows.join('')), '"다음"을 고르면 2-1 호숫가 (2층 버섯 호수 지도 · 위험)', `${c6.stage.zname} · ${c6.cave.floor}층`);
   } catch (e) {
     fail++; console.log('  실패  ' + e.message);
     console.log(srv.out.join('').split('\n').slice(-25).join('\n'));

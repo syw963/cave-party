@@ -602,7 +602,7 @@
       if (p.opened && sg.next) h.push('🔓 ' + esc(sg.next.id + ' ' + sg.next.name) + ' 열림');
     }
     h.push(sg.zone + '구역 ' + sg.cleared + '/' + sg.of + ' · 별 ' + sg.stars + '/' + (sg.of * 3));
-    if (r.ok && sg.zoneDone && !sg.next) h.push('<span class="tot">' + esc(sg.zname) + ' 모두 깸!</span>');
+    if (r.ok && sg.zoneDone && sg.n === sg.of) h.push('<span class="tot">' + esc(sg.zname) + ' 모두 깸!</span>');
     return h.join(' · ');
   }
   function showRes(m) {
