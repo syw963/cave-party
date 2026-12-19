@@ -1,6 +1,7 @@
 // 스테이지 지도 만들기 (굳히기). stages/defs.js의 난이도(prof)로 무작위 동굴을 번호 1번부터 여러 개 만들어 보고,
 // 꼭 있어야 하는 것(need)이 다 들어간 후보 가운데 봇 길 비용이 목표(target)에 가까운 것부터 봇 검사를 해서,
-// 봇 2 · 3 · 4명이 여러 번 해도 모두 승강기에 도착하는(사망 · 숨 막힘 없이) 첫 동굴을 그 스테이지 지도로 stages/zone1.json에 써요.
+// 봇 2 · 3 · 4명이 여러 번 해도 모두 승강기에 도착하는(사망 · 숨 막힘 없이) 동굴을 그 스테이지 지도로 stages/zone(구역).json에 써요.
+//   node tools/stagegen.js --zone 2        → 2구역 (기본 1구역)
 //   node tools/stagegen.js                 → 아직 지도가 없는 스테이지만
 //   node tools/stagegen.js --redo          → 모두 새로 (편집 화면에서 손본 스테이지는 빼고. 그것까지면 --force)
 //   node tools/stagegen.js --only 1-3,1-4  → 그 스테이지만 새로
@@ -12,6 +13,7 @@ const path = require('path');
 const os = require('os');
 const { fork } = require('child_process');
 const Gen = require('../cavegen.js');
+const Floors = require('../floors.js');
 const St = require('../stages.js');
 const BR = require('./botrun.js');
 
@@ -26,6 +28,8 @@ const ZN = Number(opt.zone) || 1, Z = St.ZONES.find((z) => z.n === ZN);
 if (!Z) { console.error('없는 구역: ' + opt.zone); process.exit(2); }
 const SCAN = Math.max(10, Number(opt.scan) | 0), TOP = Math.max(1, Number(opt.top) | 0), RUNS = Math.max(1, Number(opt.runs) | 0);
 const BOTS = [2, 3, 4];
+// 봇이 가장 숨 가빴을 때도 산소가 이만큼(초)은 남아야 해요. 사람은 봇보다 느려서, 이보다 빠듯하면 사람이 숨이 막혀요.
+const MIN_O2 = 15;
 
 // 만든 동굴이 need를 다 채우는지. 안 채우면 빠진 것 이름
 function lacks(info, need) {
@@ -50,6 +54,7 @@ function trial(c, d) {
       times[n].push(Math.round(r.t)); all.push(r.t); minO2 = Math.min(minO2, r.minO2); stuns += cn.stun || 0;
     }
   }
+  if (minO2 < MIN_O2) return { ok: false, why: `산소가 너무 빠듯해요 (가장 적게 남은 산소 ${Math.round(minO2)}초, ${MIN_O2}초는 남아야 해요)` };
   const tm = {}; for (const n of BOTS) tm[n] = median(times[n]);
   return { ok: true, tm, mid: median(all), minO2, stuns };
 }
@@ -59,7 +64,8 @@ function pickStage(d) {
   const log = [], t0 = Date.now();
   const cands = []; let made = 0;
   for (let seed = 1; seed <= SCAN; seed++) {
-    const g = Gen.generate(seed, { prof: d.prof, name: `${d.id} ${d.name}` });
+    // (1구역은 cavegen 그대로, 2 · 3구역은 그 층의 방 조각 · 위험으로)
+    const g = Z.floor === 1 ? Gen.generate(seed, { prof: d.prof, name: `${d.id} ${d.name}` }) : Floors.generate(seed, Z.floor, { prof: d.prof, name: `${d.id} ${d.name}` });
     if (!g.ok) continue;
     made++;
     if (lacks(g.info, d.need || {})) continue;

@@ -425,6 +425,7 @@ function stageCheck() {
     S.createWorld(src, { seed: 1 }); // 규칙 파일이 읽을 수 있는지
     const pl = Plan.plan(src);
     res.push({ ok: pl.ok, from: '출발', to: '승강기', why: pl.ok ? fmt(pl) + ' (도구 없이)' : pl.why, src, popt: null, off: 0 });
+    if (pl.ok && txt.includes('C')) probs.push(...Floors.traps(src, Plan).slice(0, 4)); // (2 · 3층) 무너지는 바닥 함정
     if (pl.ok) {
       const br = Gen.botRoutes(src, pl);
       if (br.routes.pick) res.push({ ok: true, from: '곡괭이 든 봇', to: '승강기', why: `더 빠른 길 (길 값 ${Math.round(br.costPick || 0)})`, src, popt: { pick: true }, off: 0 });

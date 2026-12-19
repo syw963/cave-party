@@ -1123,11 +1123,20 @@ console.log('\n스테이지 (정해진 동굴을 차례로 깸)');
 {
   const St = require('../stages.js'), fs = require('fs'), os = require('os'), path = require('path');
   const SS = St.load(), Z1 = SS.zones[0];
-  ok(Z1 && Z1.stages.length === 10 && Z1.stages.every((s, i) => s.id === `1-${i + 1}` && s.cave && s.cave.route && !s.why), '1구역 스테이지 10개가 모두 지도 · 봇 길과 함께 읽힘', Z1 && Z1.stages.filter((s) => !s.cave).map((s) => `${s.id} ${s.why}`).join(', '));
+  ok(SS.zones.length === 3 && SS.zones.every((Z, zi) => Z.n === zi + 1 && Z.stages.length === 10 && Z.stages.every((s, i) => s.id === `${Z.n}-${i + 1}` && s.cave && s.cave.route && !s.why)) && SS.all.length === 30,
+    '3구역(수정 동굴 · 버섯 호수 · 용암굴) × 10 = 스테이지 30개가 모두 지도 · 봇 길과 함께 읽힘', SS.all.filter((s) => !s.cave).map((s) => `${s.id} ${s.why}`).join(', '));
+  const Fl = require('../floors.js'), lettersOf = (s, re) => s.cave.rows.join('').replace(re, '').length;
+  ok(SS.zones.every((Z) => Z.stages.every((s) => (Z.floor === 1) === !/[~$CYB]/.test(s.cave.rows.join('')))) && SS.zones[2].stages.every((s) => lettersOf(s, /[^$]/g) > 0),
+    '2 · 3구역 스테이지는 그 층의 방 조각 · 위험(물 · 무너지는 발판 · 박쥐 / 용암 · 증기)으로, 1구역은 위험 글자 없음');
   ok(SS.all.every((s) => !s.cave || Object.values(s.cave.signs).some((t) => t.startsWith(`스테이지 ${s.id} `)) && !Object.values(s.cave.signs).some((t) => t.includes('번호마다'))), '출발 안내판은 "동굴은 번호마다 달라요" 대신 스테이지 이름');
   const area = (s) => s.cave.rows.length * s.cave.rows[0].length, defs = St.ZONES[0].stages;
   ok(Z1.stages.every((s, i) => !i || area(s) >= area(Z1.stages[i - 1]) * 0.74) && area(Z1.stages[9]) >= area(Z1.stages[0]) * 3, '뒤로 갈수록 동굴이 커짐 (끝판은 첫 스테이지의 3배 넘게)', Z1.stages.map(area).join(' · '));
-  ok(defs.every((d, i) => !i || (d.oil <= defs[i - 1].oil && d.target > defs[i - 1].target)) && defs[9].prof.air.human < defs[0].prof.air.human, '뒤로 갈수록 처음 기름은 같거나 줄고 봇 목표 시간은 늘어남, 끝판은 산소 구역도 적음', defs.map((d) => d.target).join(' · '));
+  ok(SS.zones.slice(1).every((Z) => Z.stages.every((s, i) => !i || area(s) >= area(Z.stages[i - 1])) && area(Z.stages[9]) >= area(Z.stages[0]) * 2), '2 · 3구역도 뒤로 갈수록 동굴이 커짐 (끝판은 첫 스테이지의 2배 넘게)', SS.zones.slice(1).map((Z) => Z.stages.map(area).join(' · ')).join(' / '));
+  ok(St.ZONES.every((Z) => Z.stages.every((d, i, a) => !i || (d.oil <= a[i - 1].oil && d.target > a[i - 1].target)) && Z.stages[9].prof.air.human < Z.stages[0].prof.air.human),
+    '구역마다 뒤로 갈수록 처음 기름은 같거나 줄고 봇 목표 시간은 늘어남, 끝판은 산소 구역도 적음', St.ZONES.map((Z) => Z.stages.map((d) => d.target).join(' · ')).join(' / '));
+  ok(St.ZONES.every((Z, zi) => !zi || (Z.stages[0].target < St.ZONES[zi - 1].stages[9].target && Z.stages[9].target > St.ZONES[zi - 1].stages[9].target && Z.stages[9].prof.air.human < St.ZONES[zi - 1].stages[9].prof.air.human && Z.stages[9].oil <= St.ZONES[zi - 1].stages[9].oil)),
+    '새 구역 첫 스테이지는 앞 구역 끝판보다 쉽게 시작하고, 끝판은 앞 구역 끝판보다 어려움');
+  ok(SS.all.every((s) => s.made && s.made.minO2 >= 15), '모든 스테이지에서 봇이 가장 숨 가빴을 때도 산소가 15초 넘게 남음 (사람은 봇보다 느려서)', SS.all.filter((s) => !(s.made && s.made.minO2 >= 15)).map((s) => `${s.id} ${s.made && s.made.minO2}초`).join(', '));
   // 처음 기름 (스테이지마다)
   const wo = S.createWorld(SS.byId.get('1-10').cave, { seed: 1, oil: 0.8 }); S.addPlayer(wo, 1);
   ok(wo.oil === Math.round(S.P.OIL_MAX * 0.8) && S.createWorld(SS.byId.get('1-1').cave, { seed: 1 }).oil === S.P.OIL_MAX, '처음 기름을 스테이지마다 줄일 수 있음 (없으면 가득)', `${wo.oil}초 / ${S.P.OIL_MAX}초`);
@@ -1154,7 +1163,12 @@ console.log('\n스테이지 (정해진 동굴을 차례로 깸)');
   ok(St.step(v, 500, [1, 2, 3]) === '' && v.until === 500 + St.P.VOTE_QUICK * 1000 && St.step(v, 3000, [1, 2, 3]) === 'again', `"한 번 더"가 더 많으면 같은 스테이지, 모두 누르면 ${St.P.VOTE_QUICK}초 뒤 바로`);
   v = St.openVote(0);
   ok(St.step(v, St.P.VOTE_T * 1000, [1]) === 'next', '아무도 안 누르면 다음 스테이지');
-  ok(St.nextOf(SS, '1-10') === null && St.nextOf(SS, '1-3').id === '1-4' && St.prevOf(SS, '1-1') === null, '다음 · 앞 스테이지');
+  ok(St.nextOf(SS, '1-10').id === '2-1' && St.nextOf(SS, '2-10').id === '3-1' && St.nextOf(SS, '3-10') === null && St.nextOf(SS, '1-3').id === '1-4' && St.prevOf(SS, '1-1') === null && St.prevOf(SS, '2-1').id === '1-10', '다음 · 앞 스테이지 (1-10 다음은 2-1, 3-10이 마지막)');
+  const dz = fs.mkdtempSync(path.join(os.tmpdir(), 'cave-stg-')), pz = St.progress(dz, quiet);
+  for (let i = 1; i <= 9; i++) pz.clear(`1-${i}`, { starN: 1, score: 10 }, 30, i);
+  const before = St.unlocked(SS, pz, '2-1'); pz.clear('1-10', { starN: 1, score: 10 }, 30, 10);
+  ok(!before && St.unlocked(SS, pz, '2-1') && !St.unlocked(SS, pz, '2-2') && !St.unlocked(SS, pz, '3-1'), '1-10을 깨면 2구역 첫 스테이지가 열림 (3구역은 아직)');
+  pz.flush(); fs.rmSync(dz, { recursive: true, force: true });
   // 난이도 다이얼: 스테이지 정의로 무작위 동굴을 만들면 격자 크기 · 밧줄 방이 정의대로
   let gen = 0, genBad = '';
   for (const d of defs) for (let seed = 1; seed <= 3; seed++) {
@@ -1162,6 +1176,16 @@ console.log('\n스테이지 (정해진 동굴을 차례로 깸)');
     if (g.src.rows.length !== d.prof.gh * Gen.CH || g.src.rows[0].length !== d.prof.gw * Gen.CW) genBad = `${d.id}: ${g.src.rows[0].length}×${g.src.rows.length}`;
   }
   ok(gen >= 24 && !genBad, '스테이지 난이도(prof)로 동굴을 만들면 격자 크기가 정의대로', genBad || `30번 가운데 ${gen}번 만들어짐`);
+  let gen23 = 0, bad23 = '';
+  for (const Z of St.ZONES.slice(1)) for (const d of Z.stages) for (let seed = 1; seed <= 2; seed++) {
+    const g = Fl.generate(seed * 11 + d.n, Z.floor, { prof: d.prof }); if (!g.ok) continue; gen23++;
+    if (g.src.rows.length !== d.prof.gh * Gen.CH || g.src.rows[0].length !== d.prof.gw * Gen.CW) bad23 = `${d.id}: ${g.src.rows[0].length}×${g.src.rows.length}`;
+  }
+  ok(gen23 >= 30 && !bad23, '2 · 3구역 난이도로 그 층 동굴을 만들면 격자 크기가 정의대로', bad23 || `40번 가운데 ${gen23}번 만들어짐`);
+  // 위험 비중(hz): 길 조각을 위험 글자로 고름. 0이면 그 글자가 든 길 조각은 안 씀
+  const cnt = (hz, ch) => { let n = 0; for (let seed = 1; seed <= 12; seed++) { const g = Fl.generate(seed, 2, { prof: { gw: 4, gh: 5, hz } }); if (g.ok) n += g.src.rows.join('').split(ch).length - 1; } return n; };
+  const c0 = cnt({ C: 0 }, 'C'), c4 = cnt({ C: 4 }, 'C'), b0 = cnt({ B: 0 }, 'B'), b4 = cnt({ B: 4 }, 'B');
+  ok(c4 > c0 * 2 && b4 > b0 * 2, '위험 비중(hz): 무너지는 발판 · 박쥐를 늘리면 많이, 0이면 적게 (길 조각만)', `발판 ${c0} → ${c4} · 박쥐 ${b0} → ${b4}`);
   ok(Gen.generate(5).src.rows.length === 5 * Gen.CH && Gen.generate(5).src.rows[0].length === 4 * Gen.CW, '난이도 없이 만들면 예전 무작위 동굴 그대로 (4×5칸)');
   // 편집 화면 저장 (임시 파일)
   const zf = path.join(dir, 'zone1.json'); fs.copyFileSync(St.zoneFile(1), zf);
