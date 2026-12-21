@@ -26,6 +26,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { exec } = require('child_process');
+const crypto = require('crypto');
 const { Worker } = require('worker_threads');
 const { WebSocketServer } = require('ws');
 const qrcode = require('qrcode-generator');
@@ -52,6 +53,12 @@ const AGAIN_BOT_MS = 12000;
 const AGAIN_PHONE_MS = 4000; // 결과가 나오고 이만큼 지나야 폰의 '다시 하기'가 먹힘 (결과를 볼 틈)
 const LOOP_MS = 4;          // 이 간격으로 깨어나 밀린 계산(초당 120번)을 함
 const GONE_MS = 30000;      // 끊긴 폰을 이만큼 기다렸다가 뺌
+// 게임 이름 비밀코드: 폰에서 한 명이라도 비밀코드를 맞게 넣으면 그 판은 게임 이름이 바뀜 (큰 화면 · 모든 폰).
+// 사람이 모두 나가면 원래 이름으로. 코드는 저장소에 그대로 적지 않고 해시만 둠. 바꾸려면 CAVE_CODE=새코드 로 켜기 (허브로 켜도 넘어감)
+const GAME_NAME = ['동굴', '탐험대'], ALT_NAME = ['동굴', '보지 탐험']; // (앞 · 뒤: 뒤쪽이 금색)
+const codeKey = (s) => String(s == null ? '' : s).normalize('NFC').replace(/\s+/g, '').toLowerCase();
+const codeHash = (s) => crypto.createHash('sha256').update('cave:' + codeKey(s)).digest('hex');
+const CODE_HASH = process.env.CAVE_CODE ? codeHash(process.env.CAVE_CODE) : 'c0658c9c2124eef2eec52f1c635015df6da0aaba1cfecad70e2ccd27d052c513';
 const COLORS = ['#ff5a4f', '#5b9bff', '#ffe14a', '#62dd6c', '#ffa53a', '#3ed2d6', '#b47dff', '#ff7ccb']; // 앞의 넷이 한 판의 색 (서로 잘 구별되게)
 
 // ---------- 기록 · 칭호 (허브 계정별, records.js) ----------
@@ -158,6 +165,9 @@ const validKey = (k) => typeof k === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(k)
 const humans = () => { let n = 0; for (const p of players.values()) if (!p.bot) n++; return n; };
 function freeColor() { const used = new Set([...players.values()].map((p) => p.color)); return COLORS.find((c) => !used.has(c)) || COLORS[nextId % COLORS.length]; }
 function send(ws, m) { if (ws && ws.readyState === 1) ws.send(typeof m === 'string' ? m : JSON.stringify(m)); }
+let altName = false; // 비밀코드로 바뀐 이름인지 (사람이 모두 나가면 원래대로)
+const nameMsg = () => ({ t: 'gname', n: altName ? ALT_NAME : GAME_NAME });
+function setAltName(on) { if (altName === on) return; altName = on; const s = JSON.stringify(nameMsg()); for (const ws of wss.clients) send(ws, s); }
 
 // 시범 봇. 사람이 들어와 자리가 모자라면 봇이 빠져요.
 // - 시험 동굴: 정해진 길을 계속 도는 길잡이 봇
@@ -320,6 +330,7 @@ function dropPlayer(p) {
   if (stg && stg.vote) stg.vote.votes.delete(p.id);
   if (!world.players.length) { if (trip && (trip.floors.length || trip.vote)) startTrip(trip.seed, trip.start); else resetAll(); } // 모두 나갔으면 다음에 올 사람은 처음부터 (원정도 처음 층부터)
   if (p.ws) { p.ws.player = null; send(p.ws, { t: 'you', id: null }); }
+  if (!humans()) setAltName(false); // (그 판이 끝났으니 게임 이름은 원래대로)
   syncBots(); pushAll();
 }
 
@@ -778,6 +789,13 @@ function onPhone(ws, m) {
     if (ws.player && isFinite(m.rtt)) { const v = Math.max(0, Math.min(9999, Math.round(m.rtt))); if (v !== ws.player.rtt) { ws.player.rtt = v; pushAll(); } }
     return;
   }
+  if (m.t === 'code') { // 게임 이름 비밀코드 (참가 전 첫 화면에서도). 너무 빨리 거듭 넣으면 무시
+    const now = Date.now(); if (now - (ws.codeAt || 0) < 500) return send(ws, { t: 'codeAns', ok: 0, wait: 1 }); ws.codeAt = now;
+    const ok = typeof m.c === 'string' && m.c.length <= 40 && codeHash(m.c) === CODE_HASH;
+    send(ws, { t: 'codeAns', ok: ok ? 1 : 0 });
+    if (ok && !altName) { console.log('  비밀코드: 게임 이름이 바뀌었어요'); setAltName(true); }
+    return;
+  }
   if (m.t === 'hello') {
     const p = validKey(m.key) ? players.get(m.key) : null;
     if (p && !p.bot) attach(ws, p); else send(ws, { t: 'you', id: null, full: humans() >= MAX_PLAYERS });
@@ -959,6 +977,7 @@ wss.on('connection', (ws, req) => {
   try { req.socket.setNoDelay(true); } catch { /* 무시 */ }
   ws.on('pong', () => { ws.isAlive = true; });
   ws.on('error', () => {});
+  send(ws, nameMsg()); // 지금 게임 이름 (큰 화면 · 폰 모두)
   ws.on('message', (raw) => {
     let m; try { m = JSON.parse(String(raw)); } catch { return; }
     if (!m || typeof m.t !== 'string') return;

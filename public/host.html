@@ -269,7 +269,7 @@
 <canvas id="dk"></canvas>
 <canvas id="ui"></canvas>
 
-<div class="panel" id="title">동굴 <span>탐험대</span><small id="stage">4단계</small></div>
+<div class="panel" id="title"><b id="gname">동굴 <span>탐험대</span></b><small id="stage">4단계</small></div>
 <div class="panel" id="hallMini" title="명예의 전당 (K)"></div>
 <div class="panel" id="side">
   <img id="qr" alt="QR" src="/qr.svg">
@@ -594,6 +594,7 @@ function connect() {
     if (m.t === 'vote') return onVote(m.v); // (8단계) 층 사이 투표가 바뀜 · (스테이지) 다음 · 한 번 더 투표
     if (m.t === 'stages') { stageList = m.list; stageOpenNow = m.open; return paintStages(); } // (스테이지) 깸 · 시험용 모두 열기
     if (m.t === 'hall') { hallData = m; return paintHall(); }
+    if (m.t === 'gname') return paintName(m.n); // 게임 이름 (폰에서 비밀코드를 넣으면 바뀜)
     if (m.t === 'cave') {
       cave = S.parseCave(m.cave); tuneRange = m.tuneRange; tuneDef = m.tuneDef; caveList = m.caves; caveName = m.cave.name || ''; caveSeed = m.seed || 0;
       $('stage').textContent = m.stage ? `${m.stage.zone}구역 ${m.stage.zname} · 스테이지 ${m.stage.id} ${m.stage.name}` : `${caveName}${caveSeed ? ` · ${m.trip ? '원정 ' : ''}${caveSeed}번` : ''}`;
@@ -620,6 +621,13 @@ function connect() {
   };
   ws.onclose = () => { retry = Math.min(retry + 1, 6); setTimeout(connect, 500 * retry); };
   ws.onerror = () => { try { ws.close(); } catch { /* 무시 */ } };
+}
+let gameName = '동굴 탐험대';
+function paintName(n) {
+  if (!Array.isArray(n) || n.length !== 2) return;
+  const el = $('gname'), b = document.createElement('span'); b.textContent = String(n[1]);
+  el.textContent = String(n[0]) + ' '; el.appendChild(b);
+  gameName = document.title = `${n[0]} ${n[1]}`;
 }
 let firstState = true;
 function joined(p) { if (firstState) return; if (!p.bot) { feed(`${tag(p.id)} 들어옴`); sfx.join(); } }
@@ -2268,7 +2276,7 @@ function stageHtml(sg, r) {
 }
 // (엔딩) 마지막 스테이지까지 모두 깸: 구역마다 별, 모든 스테이지 가장 빠른 시간의 합
 function endingHtml(a, first) {
-  return `<div class="ending"><b>${first ? '🏆 동굴 탐험대 완주!' : '🏆 모든 구역을 깬 탐험대'}</b><small>세 구역 ${a.of}개 스테이지를 모두 깼어요${a.stars < a.of * 3 ? ' · 별이 모자란 스테이지를 다시 해서 별을 모아 봐요' : ' · 별까지 모두 모았어요!'}</small>`
+  return `<div class="ending"><b>${first ? `🏆 ${esc(gameName)} 완주!` : '🏆 모든 구역을 깬 탐험대'}</b><small>세 구역 ${a.of}개 스테이지를 모두 깼어요${a.stars < a.of * 3 ? ' · 별이 모자란 스테이지를 다시 해서 별을 모아 봐요' : ' · 별까지 모두 모았어요!'}</small>`
     + `<div class="zs">${a.zones.map((z) => `<span>${esc(z.name)} <i>★ ${z.stars}/${z.of * 3}</i></span>`).join('')}<span class="all">별 <i>${a.stars}/${a.of * 3}</i> · 가장 빠른 시간 합 <i>${clock(a.t)}</i></span></div></div>`;
 }
 // (엔딩) 보석 · 별이 화면 위에서 쏟아짐 (DOM, 6초 뒤 치움)
