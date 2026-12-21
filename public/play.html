@@ -210,6 +210,14 @@
   #pad.short #res.vote #resVote .vn { font-size: 10.5px; }
   #net { position: fixed; left: 0; right: 0; bottom: 0; padding: 6px; text-align: center; font-size: 13px; background: var(--red); display: none; z-index: 9; }
   #net.on { display: block; }
+  /* 게임 이름 비밀코드 칸 (첫 화면 제목이나 내 이름을 빠르게 5번 누르면 나옴). 조작 화면이 돌아가 있어도 똑바로 */
+  #codeBox { position: fixed; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); z-index: 20; display: none; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; width: min(92vw, 360px); padding: 10px; border-radius: 14px; background: rgba(12,14,30,.96); border: 1px solid rgba(255,255,255,.22); }
+  #codeBox.on { display: flex; }
+  #codeIn { flex: 1; min-width: 0; padding: 10px 12px; font: inherit; font-size: 18px; text-align: center; border-radius: 10px; border: 2px solid rgba(255,255,255,.25); background: rgba(255,255,255,.08); color: #fff; outline: none; -webkit-user-select: text; user-select: text; }
+  #codeBox button { padding: 10px 12px; font: inherit; font-size: 15px; font-weight: 800; border: 0; border-radius: 10px; background: #3d7dff; color: #fff; }
+  #codeBox #codeX { background: rgba(255,255,255,.14); }
+  #codeMsg { flex-basis: 100%; margin: 0; text-align: center; font-size: 13px; font-weight: 700; color: var(--red); }
+  #codeMsg:empty { display: none; }
 
   /* ---------- 전체화면 · 홈 화면 앱: 노치 · 홈바 · 둥근 모서리를 피하는 여백 ----------
      조작 화면 기준 왼쪽 · 오른쪽 · 위 · 아래. 세로로 든 폰은 조작 화면을 90도 돌려 그리므로
@@ -320,7 +328,7 @@
 <body>
 <section class="screen on" id="join">
   <div id="joinMain">
-    <h1>동굴 <span>탐험대</span></h1>
+    <h1 id="gname">동굴 <span>탐험대</span></h1>
     <p>다 같이 동굴을 내려가요</p>
     <input id="name" maxlength="12" placeholder="닉네임" autocomplete="off">
     <button id="go">참가하기</button>
@@ -352,6 +360,7 @@
 </div>
 <div id="recs"><div id="recsHead"><b>내 기록 · 칭호</b><span id="recsId"></span><span id="recsCnt"></span><button id="recsX">닫기</button></div><div id="recsBody"></div></div>
 <div id="net">다시 연결하는 중…</div>
+<div id="codeBox"><input id="codeIn" maxlength="40" placeholder="비밀코드" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button id="codeOk">확인</button><button id="codeX">닫기</button><p id="codeMsg"></p></div>
 
 <script src="/hub.js"></script>
 <script>
@@ -382,6 +391,8 @@
   var ERR = { full: '자리가 다 찼어요 (최대 4명)', bad_name: '닉네임을 적어 주세요', acct_in_use: '이 계정은 다른 폰에서 이미 참가 중이에요' };
   function onMsg(m) {
     if (m.t === 'pong') { if (typeof m.c === 'number') gotPong(performance.now() - m.c); return; }
+    if (m.t === 'gname') { paintName(m.n); return; }  // 게임 이름 (누군가 비밀코드를 넣으면 바뀜)
+    if (m.t === 'codeAns') { gotCode(m); return; }
     if (m.t === 'you') {
       if (m.id == null) { // 아직 참가 전 (또는 빠짐)
         me = null; show('join');
@@ -783,7 +794,7 @@
   }
   window.addEventListener('keydown', function (e) {
     if (recsOn) { if (e.key === 'Escape') closeRecs(); return; }
-    if (!me || e.target === $('name')) return;
+    if (!me || e.target === $('name') || e.target === $('codeIn')) return;
     if (e.key === ' ') { e.preventDefault(); if (!e.repeat) jump(); return; }
     if (e.key === 'r' || e.key === 'R') { send({ t: 're' }); return; }
     if (e.key === 'e' || e.key === 'E') { if (!e.repeat) toolDown('key'); return; }
@@ -962,6 +973,25 @@
   fsBtn.addEventListener('click', function () { fsTried = true; if (!fs.supported) $('fsTip').classList.add('on'); else if (fs.now()) fs.exit(); else fs.enter(); });
   $('fsTip').addEventListener('click', function (e) { if (e.target === this || e.target.id === 'fsTipX') this.classList.remove('on'); });
   $('pad').addEventListener('pointerup', function (e) { if (stickId === null && !(e.target.closest && e.target.closest('button'))) fullOnce(); }); // 허브에서 바로 넘어와 참가 버튼을 안 누른 폰: 조작 화면을 처음 누를 때
+
+  // ---------- 게임 이름 비밀코드: 첫 화면의 제목이나 조작 화면의 내 이름을 빠르게 5번 누르면 코드 칸이 나옴 ----------
+  // 맞으면 서버가 이 판의 게임 이름을 바꿔 큰 화면 · 모든 폰에 보냄 (사람이 모두 나가면 원래대로)
+  function paintName(n) {
+    if (!n || n.length !== 2) return;
+    var h = $('gname'), b = document.createElement('span'); b.textContent = String(n[1]);
+    h.textContent = String(n[0]) + ' '; h.appendChild(b);
+    document.title = n[0] + ' ' + n[1];
+  }
+  var taps = 0, tapAt = 0;
+  function secretTap() { var t = Date.now(); taps = t - tapAt < 700 ? taps + 1 : 1; tapAt = t; if (taps >= 5) { taps = 0; openCode(); } }
+  $('gname').addEventListener('pointerdown', secretTap);
+  $('myname').addEventListener('pointerdown', secretTap);
+  function openCode() { $('codeMsg').textContent = ''; $('codeIn').value = ''; $('codeBox').classList.add('on'); try { $('codeIn').focus(); } catch (e) { /* 무시 */ } }
+  function closeCode() { $('codeBox').classList.remove('on'); try { $('codeIn').blur(); } catch (e) { /* 무시 */ } }
+  function sendCode() { var c = $('codeIn').value.trim(); if (c) send({ t: 'code', c: c }); }
+  function gotCode(m) { if (m.ok) { closeCode(); return; } $('codeMsg').textContent = m.wait ? '잠깐 뒤에 다시 눌러 주세요' : '맞는 코드가 아니에요'; }
+  $('codeOk').onclick = sendCode; $('codeX').onclick = closeCode;
+  $('codeIn').addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') sendCode(); else if (e.key === 'Escape') closeCode(); });
 
   paintAcct();
   connect();
