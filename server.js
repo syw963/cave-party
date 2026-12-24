@@ -892,10 +892,11 @@ function onPhone(ws, m) {
 }
 function jumpNow(ws, sp, m) { ws.jumps = m.n; ws.quiet = 0; ws.late = null; S.setInput(sp, Number(m.x), Number(m.y)); S.pressJump(sp); }
 function attach(ws, p) {
-  if (p.ws && p.ws !== ws) { p.ws.player = null; try { p.ws.close(); } catch { /* 무시 */ } }
+  const sp = S.getPlayer(world, p.id);
+  if (p.ws && p.ws !== ws) { p.ws.player = null; try { p.ws.close(4001); } catch { /* 무시 */ } if (sp) S.toolUp(world, sp); } // (4001: 같은 폰의 다른 화면이 이어받음. 방패는 내림: 끊긴 동안 손을 뗐을 수 있고, 아직 누르고 있으면 폰이 'you'를 받고 다시 듦)
   p.ws = ws; p.up = true; p.lastSent = ''; ws.player = p;
   if (ws.acct) p.acct = ws.acct;
-  const sp = S.getPlayer(world, p.id); if (sp) sp.away = false;
+  if (sp) sp.away = false;
   send(ws, { t: 'you', id: p.id, name: p.name, color: p.color, net: NET_MS });
   sendRec(ws);
   if (shown) send(ws, resultMsg());
@@ -1046,8 +1047,7 @@ wss.on('connection', (ws, req) => {
       if (shown) send(ws, resultMsg());
       return;
     }
-    if (ws.role === 'host') return onHost(ws, m);
-    onPhone(ws, m);
+    try { if (ws.role === 'host') onHost(ws, m); else onPhone(ws, m); } catch (e) { console.error('메시지 처리 오류:', e && e.message); } // 메시지 하나가 잘못돼도 서버는 계속
   });
   ws.on('close', () => {
     hosts.delete(ws);
