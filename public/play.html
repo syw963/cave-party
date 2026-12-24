@@ -391,7 +391,7 @@
   // 같은 폰에서 QR을 또 찍어 탭이 둘이면 서버가 앞의 것을 끊음(4001). 뒤에 숨은 탭까지 바로 다시 붙으면 둘이 1초마다 서로를 끊으니, 숨은 쪽은 다시 보일 때 이음
   function whenSeen(f) { document.addEventListener('visibilitychange', function on() { if (document.hidden) return; document.removeEventListener('visibilitychange', on); f(); }); }
   function connect() {
-    var w, url = 'ws://' + location.host + '/ws'; miss = 0;
+    var w, url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'; miss = 0;
     try { w = ws = window.PartyLink ? window.PartyLink.open(url) : new WebSocket(url); } catch (e) { return; }
     w.onopen = function () { if (w !== ws) return; retry = 0; jumps = 0; $('net').classList.remove('on'); if (HUB && HUB.token) send({ t: 'auth', hub: HUB.token }); else send({ t: 'rec' }); send({ t: 'hello', key: key, beat: 1 }); ping(); }; // (로그인 안 했으면 'rec'로 기록 안내만 받아 옴. beat: 스틱을 되풀이해 보내는 화면이라 조용하면 놓은 것으로 봐 달라고)
     w.onmessage = function (ev) { if (w !== ws) return; miss = 0; var m; try { m = JSON.parse(ev.data); } catch (e) { return; } onMsg(m); };
