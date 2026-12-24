@@ -1,7 +1,7 @@
 // 동굴 탐험대 서버: 컴퓨터는 큰 화면(서버 · 판정), 폰은 조작기.
 // - 메인 화면(이 컴퓨터): http://localhost:PORT/host
-// - 폰: http://<컴퓨터 주소>:PORT/  (터치만 쓰니까 웹소켓으로 주고받음. HTTPS 경고 없음)
-// - 판정은 전부 서버가 함. 폰은 스틱 방향과 '점프를 눌렀다'만 보냄. 규칙 · 물리 숫자는 sim.js에 모여 있어요.
+// - 폰: http://<컴퓨터 주소>:PORT/  (터치만 쓰니까 웹소켓으로 주고받음. HTTPS 경고 없음. 허브로 켜면 스틱은 허브의 빠른 길로, 아래 LINK)
+// - 판정은 전부 서버가 함. 폰은 스틱 방향(되풀이해서)과 '점프를 눌렀다'만 보냄. 규칙 · 물리 숫자는 sim.js에 모여 있어요.
 // 지금은 5단계: 수정 동굴 1층을 처음부터 끝까지 해요. 평소에는 줄 없이 흩어져 다니고, 밧줄 방 입구의 상자에서 밧줄을 집어
 // 폰의 밧줄 버튼으로 가까운 동료와 40초 동안 묶여 밧줄 방(내려가기 · 틈 건너기 · 구덩이)을 건너요. 목표는 모두 승강기까지 도착하는 것:
 // 구덩이 밑 · 독가스 굴 끝의 열쇠 수정을 가져와야 잠긴 쇠창살이 열리고, 독가스 굴 · 숨 가쁜 구역에서는 산소가 빨리 줄어요.
@@ -25,6 +25,7 @@ const http = require('http');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const zlib = require('zlib');
 const { exec } = require('child_process');
 const crypto = require('crypto');
 const { Worker } = require('worker_threads');
@@ -53,6 +54,13 @@ const AGAIN_BOT_MS = 12000;
 const AGAIN_PHONE_MS = 4000; // 결과가 나오고 이만큼 지나야 폰의 '다시 하기'가 먹힘 (결과를 볼 틈)
 const LOOP_MS = 4;          // 이 간격으로 깨어나 밀린 계산(초당 120번)을 함
 const GONE_MS = 30000;      // 끊긴 폰을 이만큼 기다렸다가 뺌
+// 폰과 주고받는 박자
+const NET_MS = Math.max(10, Number(process.env.NET_MS) || 33); // 폰이 스틱을 보내는 간격(바뀌는 동안). 그대로 밀고 있으면 0.066초마다 (play.html HOLD). 견줘 보려면 NET_MS=50
+const QUIET_MS = 250;       // 스틱 소식이 이만큼 끊기면 놓은 것으로 봄: 폰 전파가 잠깐 끊겨도 탐험가가 혼자 계속 걸어가지 않게 (스틱을 되풀이해 보내는 폰만)
+const QUIET_WS = 450;       // 빠른 길이 안 열린 폰은 이만큼: 웹소켓은 하나만 사라져도 다시 보내느라 0.2~0.3초쯤 멈추므로, 그때마다 멈칫하지 않게
+const JUMP_OLD_MS = 400;    // 끊겼다 이어진 폰이 '아까 점프를 눌렀다'고 할 때, 누른 지 이보다 오래면 뛰지 않음 (이미 지나간 자리라서)
+const JUMP_WAIT_MS = 100;   // 조용하던 폰의 점프는 같이 보낸 스틱을 이만큼까지 기다려 봄 (보통 0.001초 안에 옴)
+const ME_MS = 66;           // 폰의 상태 글자(산소 · 도구)는 이보다 자주 안 보냄 (곡괭이로 부수는 동안 초당 60번 넘게 바뀜)
 // 게임 이름 비밀코드: 폰에서 한 명이라도 비밀코드를 맞게 넣으면 그 판은 게임 이름이 바뀜 (큰 화면 · 모든 폰).
 // 사람이 모두 나가면 원래 이름으로. 코드는 저장소에 그대로 적지 않고 해시만 둠. 바꾸려면 CAVE_CODE=새코드 로 켜기 (허브로 켜도 넘어감)
 const GAME_NAME = ['동굴', '탐험대'], ALT_NAME = ['동굴', '보지 탐험']; // (앞 · 뒤: 뒤쪽이 금색)
@@ -72,6 +80,9 @@ for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(0));
 // ---------- 허브(party-hub) ----------
 // 허브로 켜지면 HUB_URL이 넘어옴. 로그인은 허브에서 하고, 여기는 폰이 가져온 표(token)를 허브에 물어 누구인지 앎.
 const HUB_URL = process.env.HUB_URL || null, HUB_PORT = Number(process.env.HUB_PORT) || 0, HUB_DIR = process.env.HUB_DIR || null;
+// 빠른 길 (허브의 link/server.js): 스틱 · 지연 재기처럼 새것이 오면 옛것은 쓸모없는 소식을, 하나가 사라져도 뒤의 것이 기다리지 않게 주고받음.
+// 허브 없이 켰거나 옛 허브면 null → 예전처럼 웹소켓으로만
+const LINK = (() => { try { return require(path.join(HUB_DIR, 'link', 'server.js')); } catch { return null; } })();
 function hubWho(token, cb) {
   if (!HUB_URL || typeof token !== 'string' || token.length < 10 || token.length > 100) return cb(null);
   let done = false; const fin = (v) => { if (!done) { done = true; cb(v); } };
@@ -167,6 +178,12 @@ const validKey = (k) => typeof k === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(k)
 const humans = () => { let n = 0; for (const p of players.values()) if (!p.bot) n++; return n; };
 function freeColor() { const used = new Set([...players.values()].map((p) => p.color)); return COLORS.find((c) => !used.has(c)) || COLORS[nextId % COLORS.length]; }
 function send(ws, m) { if (ws && ws.readyState === 1) ws.send(typeof m === 'string' ? m : JSON.stringify(m)); }
+// 늦거나 사라져도 되는 소식 (참가 · 점수 · 결과처럼 빠지면 안 되는 것은 send)
+function fast(ws, m) {
+  const s = JSON.stringify(m); if (LINK) return LINK.fast(ws, s);
+  if (!ws || ws.readyState !== 1 || ws.bufferedAmount > 4096) return false; // (폰이 못 받고 있으면 새로 안 쌓음)
+  ws.send(s); return true;
+}
 let altName = false; // 비밀코드로 바뀐 이름인지 (사람이 모두 나가면 원래대로)
 const nameMsg = () => ({ t: 'gname', n: altName ? ALT_NAME : GAME_NAME });
 function setAltName(on) { if (altName === on) return; altName = on; const s = JSON.stringify(nameMsg()); for (const ws of wss.clients) send(ws, s); }
@@ -341,6 +358,7 @@ let lastReal = performance.now(), acc = 0;
 let strandT = 0;
 function tick() {
   const now = performance.now();
+  quietSticks(Math.min(20, now - lastReal)); // (서버가 잠깐 멈췄던 시간은 폰이 조용했던 것으로 안 침: 그동안 온 소식은 이 다음에 읽음)
   acc += Math.min(0.1, (now - lastReal) / 1000); lastReal = now;
   let n = 0;
   while (acc >= S.P.H) {
@@ -361,6 +379,16 @@ function tick() {
   for (const p of players.values()) if (p.ws) phoneState(p);
 }
 setInterval(tick, LOOP_MS);
+const quietMs = (ws) => (LINK && LINK.path(ws) === 'fast' ? QUIET_MS : QUIET_WS);
+// 스틱을 되풀이해 보내기로 한 폰(ws.beat)이 QUIET_MS 동안 조용하면 스틱을 놓은 것으로. 이어지면 다음 스틱 소식부터 다시 걸음
+function quietSticks(dt) {
+  for (const p of players.values()) {
+    const c = p.ws; if (!c || !c.beat || (c.quiet += dt) <= quietMs(c)) continue;
+    const sp = S.getPlayer(world, p.id); if (!sp) continue;
+    if (sp.ix || sp.iy) S.setInput(sp, 0, 0);
+    if (c.late && (c.lateT += dt) > JUMP_WAIT_MS) jumpNow(c, sp, c.late); // (점프만 오고 스틱은 안 옴: 그냥 뜀)
+  }
+}
 // 사람이 들어와 있는데 아직 아무도 움직이지 않음: 봇은 출발 자리에서 기다림 (봇이 먼저 멀리 가 버려 사람이 혼자 남지 않게).
 // 사람이 없으면(봇만) 그냥 감
 function waitPeople() {
@@ -685,9 +713,10 @@ function pushAll() { // 참가자가 바뀌었을 때 (모아서)
 }
 // 큰 화면에서 이 사람의 화면 자리: 사람(봇 빼고) 들어온 차례. 큰 화면도 같은 차례로 나눔
 function viewOf(p) { let i = 0, n = 0; for (const q of players.values()) { if (q.bot) continue; if (q === p) i = n; n++; } return { v: i, nv: n }; }
-// 폰: 바뀐 게 있을 때만 보냄
+// 폰: 바뀐 게 있을 때만 보냄. 너무 자주거나(ME_MS) 폰이 못 받고 있으면 지금은 건너뛰고, 다음에 그때의 것으로 (lastSent가 비었으면 = 막 붙었거나 새 동굴이면 바로)
 function phoneState(p) {
   const sp = S.getPlayer(world, p.id); if (!sp) return;
+  const at = performance.now(); if (p.lastSent && (at - p.meAt < ME_MS || p.ws.bufferedAmount > 4096)) return;
   const view = viewOf(p);
   const m = { t: 'me', n: players.size, v: view.v, nv: view.nv, stun: sp.stun > 0 ? Math.ceil(sp.stun) : 0, rev: sp.stun > 0 && sp.revive > 0,
     dead: sp.dead ? 1 : 0, wiped: world.wiped ? 1 : 0, o2: Math.ceil(sp.o2), o2m: S.P.O2_MAX, low: sp.low && !sp.dead ? 1 : 0, go: sp.go ? 1 : 0,
@@ -721,7 +750,7 @@ function phoneState(p) {
   if (toolsOn()) gearState(p, sp, m);
   if (world.keys.length) { m.ky = world.keys.filter((k) => k.taken).length; m.kyn = world.keys.length; }
   const s = JSON.stringify(m);
-  if (s !== p.lastSent) { p.lastSent = s; send(p.ws, s); }
+  if (s !== p.lastSent) { p.lastSent = s; p.meAt = at; send(p.ws, s); }
 }
 
 // 폰의 도구 (7단계): tl 든 도구, ta · tk 도구마다 (아래), tc 지금 고를 수 있음, th 고르기 칸에 보일 도구마다 든 사람 [이름, 0 없음 · 1 나 · 2 사람 · 3 봇]
@@ -787,7 +816,7 @@ function onPhone(ws, m) {
   if (m.t === 'rec') { sendRec(ws); return; } // 내 기록 다시 보내 줘
   if (m.t === 'wear') { if (ws.acct && typeof m.id === 'string' && REC.wear(ws.acct, m.id)) pushAll(); sendRec(ws); return; } // 대표 칭호 고르기 ('' = 자동)
   if (m.t === 'ping') { // 지연 재기: 폰이 보낸 시각을 그대로 돌려줌. 폰이 잰 값은 큰 화면에도 보여 줌
-    send(ws, { t: 'pong', c: m.c });
+    fast(ws, { t: 'pong', c: m.c });
     if (ws.player && isFinite(m.rtt)) { const v = Math.max(0, Math.min(9999, Math.round(m.rtt))); if (v !== ws.player.rtt) { ws.player.rtt = v; pushAll(); } }
     return;
   }
@@ -799,6 +828,7 @@ function onPhone(ws, m) {
     return;
   }
   if (m.t === 'hello') {
+    ws.beat = !!m.beat; ws.quiet = 0; // (beat: 스틱을 밀고 있는 동안 되풀이해 보내는 화면. 옛 화면 · 큰 화면의 키보드는 바뀔 때만 보내니 QUIET_MS를 안 씀)
     const p = validKey(m.key) ? players.get(m.key) : null;
     if (p && !p.bot) attach(ws, p); else send(ws, { t: 'you', id: null, full: humans() >= MAX_PLAYERS });
     return;
@@ -829,8 +859,20 @@ function onPhone(ws, m) {
   }
   const p = ws.player; if (!p) return;
   const sp = S.getPlayer(world, p.id); if (!sp) return;
-  if (m.t === 'in') { S.setInput(sp, Number(m.x), Number(m.y)); return; }
-  if (m.t === 'j') { S.pressJump(sp); return; }
+  // 스틱과 점프. 스틱은 빠른 길로 와서 빠질 수 있으니, 폰은 '지금 스틱 + 지금까지 점프를 누른 횟수(j) + 마지막으로 누른 지 몇 ms(a)'를 되풀이해 보냄.
+  // 점프는 확실한 길('j', n = 몇 번째)로도 옴 → 먼저 온 쪽으로 한 번만 뜀. 'j'가 먼저 왔으면 같이 온 스틱이 가장 새것 (사다리에서 옆으로 뛸 때 방향이 맞게)
+  // 조용하던 폰의 'j'는 끊긴 동안 밀려 있던 옛 점프일 수도 있으니, 같이 보낸 스틱(누른 지 몇 ms인지 앎)이 올 때까지 잠깐(JUMP_WAIT_MS) 기다림
+  if (m.t === 'in') {
+    ws.quiet = 0; S.setInput(sp, Number(m.x), Number(m.y)); if (ws.late && m.j >= ws.late.n) ws.late = null;
+    if (m.j > ws.jumps) { ws.jumps = m.j; if (!(m.a > JUMP_OLD_MS)) S.pressJump(sp); }
+    return;
+  }
+  if (m.t === 'j') {
+    if (m.n == null) { S.pressJump(sp); return; } // (옛 화면 · 큰 화면의 키보드)
+    if (!(m.n > ws.jumps)) return;
+    if (ws.beat && ws.quiet > quietMs(ws)) { ws.late = m; ws.lateT = 0; } else jumpNow(ws, sp, m);
+    return;
+  }
   if (m.t === 'tool') { S.useRope(world, sp); return; }          // 밧줄 버튼: 들고 있는 밧줄로 가장 가까운 동료와 묶기
   if (m.t === 'untie') { S.untieAll(world, sp, 'self'); return; } // 밧줄 버튼 길게: 내 줄을 풂
   if (m.t === 'use') { if (toolsOn()) S.toolDown(world, sp); return; } // 도구 버튼 (7단계): 누름 · 뗌 (방패는 누르고 있는 동안)
@@ -850,12 +892,14 @@ function onPhone(ws, m) {
   }
   if (m.t === 'leave') { console.log(`  - ${p.name}`); dropPlayer(p); }
 }
+function jumpNow(ws, sp, m) { ws.jumps = m.n; ws.quiet = 0; ws.late = null; S.setInput(sp, Number(m.x), Number(m.y)); S.pressJump(sp); }
 function attach(ws, p) {
-  if (p.ws && p.ws !== ws) { p.ws.player = null; try { p.ws.close(); } catch { /* 무시 */ } }
+  const sp = S.getPlayer(world, p.id);
+  if (p.ws && p.ws !== ws) { p.ws.player = null; try { p.ws.close(4001); } catch { /* 무시 */ } if (sp) S.toolUp(world, sp); } // (4001: 같은 폰의 다른 화면이 이어받음. 방패는 내림: 끊긴 동안 손을 뗐을 수 있고, 아직 누르고 있으면 폰이 'you'를 받고 다시 듦)
   p.ws = ws; p.up = true; p.lastSent = ''; ws.player = p;
   if (ws.acct) p.acct = ws.acct;
-  const sp = S.getPlayer(world, p.id); if (sp) sp.away = false;
-  send(ws, { t: 'you', id: p.id, name: p.name, color: p.color });
+  if (sp) sp.away = false;
+  send(ws, { t: 'you', id: p.id, name: p.name, color: p.color, net: NET_MS });
   sendRec(ws);
   if (shown) send(ws, resultMsg());
   pushAll();
@@ -863,35 +907,47 @@ function attach(ws, p) {
 
 // ---------- HTTP ----------
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png' };
-function sendFile(res, file) {
-  fs.readFile(file, (err, buf) => {
-    if (err) { res.writeHead(404); return res.end(); }
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
-    res.end(buf);
+// 글자 파일은 gzip으로 줄여 보내고(폰 화면 90KB → 30KB), 폰은 받은 것을 갖고 있다가 다음에 열 때 '그대로인지'만 물어봄(ETag).
+// no-cache = 늘 물어보고 쓰라는 뜻이라, 파일을 고치면 바로 새것이 나감 (Paintball-party와 같은 방식)
+const zipped = new Map(); // 파일 → { tag, gz: 줄인 것(Promise) }
+const ZIP = /^(text|application\/json)|svg/;
+function sendFile(req, res, file) {
+  const no = () => { res.writeHead(404); res.end(); };
+  fs.stat(file, (e, st) => {
+    if (e || !st.isFile()) return no();
+    const type = TYPES[path.extname(file)] || 'application/octet-stream', tag = '"' + st.size.toString(36) + '-' + Math.round(st.mtimeMs).toString(36) + '"';
+    const head = { 'Content-Type': type, 'Cache-Control': 'no-cache', ETag: tag, Vary: 'Accept-Encoding' };
+    if (req.headers['if-none-match'] === tag) { res.writeHead(304, head); return res.end(); }
+    const plain = () => fs.readFile(file, (err, buf) => { if (err) return no(); res.writeHead(200, head); res.end(buf); });
+    if (!ZIP.test(type) || !/\bgzip\b/.test(req.headers['accept-encoding'] || '')) return plain();
+    let z = zipped.get(file);
+    if (!z && zipped.size >= 100) zipped.clear(); // (대소문자를 안 가리는 컴퓨터에서 이름을 이리저리 바꿔 불러도 끝없이 쌓이지 않게)
+    if (!z || z.tag !== tag) zipped.set(file, z = { tag, gz: new Promise((ok, bad) => fs.readFile(file, (err, buf) => (err ? bad(err) : zlib.gzip(buf, (er, gz) => (er ? bad(er) : ok(gz)))))) });
+    z.gz.then((gz) => { res.writeHead(200, Object.assign({ 'Content-Encoding': 'gzip' }, head)); res.end(gz); }, () => { zipped.delete(file); plain(); });
   });
 }
 const server = http.createServer((req, res) => {
   let p;
   try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
   if (p.includes('\0')) { res.writeHead(400); return res.end(); }
-  if (p === '/') return sendFile(res, path.join(PUBLIC_DIR, 'play.html'));
+  if (p === '/') return sendFile(req, res, path.join(PUBLIC_DIR, 'play.html'));
   if (p === '/host') {
     if (!isLocal(req.socket.remoteAddress)) { res.writeHead(302, { Location: '/' }); return res.end(); }
-    return sendFile(res, path.join(PUBLIC_DIR, 'host.html'));
+    return sendFile(req, res, path.join(PUBLIC_DIR, 'host.html'));
   }
   if (p === '/edit') { // 방 조각 편집 화면 (이 컴퓨터에서만)
     if (!isLocal(req.socket.remoteAddress)) { res.writeHead(302, { Location: '/' }); return res.end(); }
-    return sendFile(res, path.join(PUBLIC_DIR, 'edit.html'));
+    return sendFile(req, res, path.join(PUBLIC_DIR, 'edit.html'));
   }
   if (p === '/api/pieces') return apiPieces(req, res);
   if (p === '/api/stages') return apiStages(req, res);
   if (p === '/favicon.ico') { res.writeHead(204); return res.end(); }
-  if (p === '/sim.js') return sendFile(res, path.join(__dirname, 'sim.js')); // 큰 화면도 같은 규칙 파일로 지형을 읽음
-  if (p === '/rope.js') return sendFile(res, path.join(__dirname, 'rope.js')); // (sim.js가 씀)
-  if (p === '/light.js') return sendFile(res, path.join(__dirname, 'light.js')); // 등불 빛 · 그림자 계산
-  if (p === '/caveplan.js' || p === '/cavegen.js') return sendFile(res, path.join(__dirname, p.slice(1))); // 길 찾기 · 동굴 만들기 (조각 편집 화면이 씀)
-  if (p === '/pieces/floor1.js' || p === '/pieces/floor2.js' || p === '/pieces/floor3.js') return sendFile(res, path.join(__dirname, p.slice(1)));
-  if (p === '/hazards.js' || p === '/floors.js') return sendFile(res, path.join(__dirname, p.slice(1))); // (8단계) 층별 위험 규칙 (sim.js가 씀) · 층마다 무작위 동굴
+  if (p === '/sim.js') return sendFile(req, res, path.join(__dirname, 'sim.js')); // 큰 화면도 같은 규칙 파일로 지형을 읽음
+  if (p === '/rope.js') return sendFile(req, res, path.join(__dirname, 'rope.js')); // (sim.js가 씀)
+  if (p === '/light.js') return sendFile(req, res, path.join(__dirname, 'light.js')); // 등불 빛 · 그림자 계산
+  if (p === '/caveplan.js' || p === '/cavegen.js') return sendFile(req, res, path.join(__dirname, p.slice(1))); // 길 찾기 · 동굴 만들기 (조각 편집 화면이 씀)
+  if (p === '/pieces/floor1.js' || p === '/pieces/floor2.js' || p === '/pieces/floor3.js') return sendFile(req, res, path.join(__dirname, p.slice(1)));
+  if (p === '/hazards.js' || p === '/floors.js') return sendFile(req, res, path.join(__dirname, p.slice(1))); // (8단계) 층별 위험 규칙 (sim.js가 씀) · 층마다 무작위 동굴
   if (p === '/hub.js') { // 허브 연결 스크립트 (허브 없이 켰으면 window.HUB = null)
     res.writeHead(200, { 'Content-Type': TYPES['.js'], 'Cache-Control': 'no-store' });
     if (!HUB_URL) return res.end('window.HUB = null;');
@@ -905,7 +961,7 @@ const server = http.createServer((req, res) => {
   }
   const file = path.normalize(path.join(PUBLIC_DIR, p));
   if (!file.startsWith(PUBLIC_DIR + path.sep)) { res.writeHead(403); return res.end(); }
-  sendFile(res, file);
+  sendFile(req, res, file);
 });
 
 // 방 조각 읽기 · 저장 (편집 화면). 저장은 이 컴퓨터에서만, pieces/custom.json에. 저장하면 다음 무작위 동굴부터 씀
@@ -975,7 +1031,9 @@ function apiStages(req, res) {
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
 wss.on('error', () => {});
 wss.on('connection', (ws, req) => {
+  if (LINK) LINK.attach(ws, req); // (폰이 빠른 길로 보낸 것도 아래 'message'로 똑같이 옴. 큰 화면은 대답을 안 해서 예전 그대로)
   ws.local = isLocal(req.socket.remoteAddress); ws.isAlive = true; ws.player = null; ws.role = null; ws.acct = null;
+  ws.beat = false; ws.quiet = 0; ws.jumps = 0; ws.late = null; ws.lateT = 0; // 스틱을 되풀이해 보내는 폰인지 · 조용한 지 몇 ms · 이 연결에서 받은 점프 횟수 · 스틱을 기다리는 점프
   try { req.socket.setNoDelay(true); } catch { /* 무시 */ }
   ws.on('pong', () => { ws.isAlive = true; });
   ws.on('error', () => {});
@@ -991,15 +1049,14 @@ wss.on('connection', (ws, req) => {
       if (shown) send(ws, resultMsg());
       return;
     }
-    if (ws.role === 'host') return onHost(ws, m);
-    onPhone(ws, m);
+    try { if (ws.role === 'host') onHost(ws, m); else onPhone(ws, m); } catch (e) { console.error('메시지 처리 오류:', e && e.message); } // 메시지 하나가 잘못돼도 서버는 계속
   });
   ws.on('close', () => {
     hosts.delete(ws);
     const p = ws.player;
     if (!p || p.ws !== ws) return;
     p.ws = null; p.up = false; p.lostAt = Date.now();
-    const sp = S.getPlayer(world, p.id); if (sp) { sp.away = true; S.setInput(sp, 0, 0); } // 그 자리에 멈춰 서 있음
+    const sp = S.getPlayer(world, p.id); if (sp) { sp.away = true; S.setInput(sp, 0, 0); S.toolUp(world, sp); } // 그 자리에 멈춰 서 있음 (방패도 내림: 끊긴 동안 손을 뗀 소식은 못 오니까)
     setTimeout(() => { // 계속 끊겨 있으면 뺌
       if (p.up || players.get(p.key) !== p) return;
       console.log(`  - ${p.name} (연결 끊김)`); dropPlayer(p);
