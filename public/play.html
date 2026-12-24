@@ -381,13 +381,22 @@
 
   // ---------- 서버 ----------
   function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
-  function connect() {
-    try { ws = new WebSocket('ws://' + location.host + '/ws'); } catch (e) { return; }
-    ws.onopen = function () { retry = 0; $('net').classList.remove('on'); if (HUB && HUB.token) send({ t: 'auth', hub: HUB.token }); else send({ t: 'rec' }); send({ t: 'hello', key: key }); ping(); }; // (로그인 안 했으면 'rec'로 기록 안내만 받아 옴)
-    ws.onmessage = function (ev) { var m; try { m = JSON.parse(ev.data); } catch (e) { return; } onMsg(m); };
-    ws.onclose = function () { $('net').classList.add('on'); retry = Math.min(retry + 1, 6); setTimeout(connect, 400 * retry); };
-    ws.onerror = function () { try { ws.close(); } catch (e) { /* 무시 */ } };
+  // 스틱 · 지연 재기처럼 새것이 오면 옛것은 쓸모없는 소식은 빠른 길로 (hub.js의 PartyLink). 사라질 수 있고, 밀려 있으면 안 보내고 false. 허브 없이 켰으면 예전처럼 웹소켓으로
+  function fast(m) {
+    if (!ws || ws.readyState !== 1) return false;
+    var s = JSON.stringify(m); if (ws.fast) return ws.fast(s);
+    if (ws.bufferedAmount > 4096) return false;
+    ws.send(s); return true;
   }
+  function connect() {
+    var w, url = 'ws://' + location.host + '/ws'; miss = 0;
+    try { w = ws = window.PartyLink ? window.PartyLink.open(url) : new WebSocket(url); } catch (e) { return; }
+    w.onopen = function () { if (w !== ws) return; retry = 0; jumps = 0; $('net').classList.remove('on'); if (HUB && HUB.token) send({ t: 'auth', hub: HUB.token }); else send({ t: 'rec' }); send({ t: 'hello', key: key, beat: 1 }); ping(); }; // (로그인 안 했으면 'rec'로 기록 안내만 받아 옴. beat: 스틱을 되풀이해 보내는 화면이라 조용하면 놓은 것으로 봐 달라고)
+    w.onmessage = function (ev) { if (w !== ws) return; miss = 0; var m; try { m = JSON.parse(ev.data); } catch (e) { return; } onMsg(m); };
+    w.onclose = function () { if (w === ws) lost(); };
+    w.onerror = function () { try { w.close(); } catch (e) { /* 무시 */ } };
+  }
+  function lost() { $('net').classList.add('on'); retry = Math.min(retry + 1, 6); setTimeout(connect, 400 * retry); }
   var ERR = { full: '자리가 다 찼어요 (최대 4명)', bad_name: '닉네임을 적어 주세요', acct_in_use: '이 계정은 다른 폰에서 이미 참가 중이에요' };
   function onMsg(m) {
     if (m.t === 'pong') { if (typeof m.c === 'number') gotPong(performance.now() - m.c); return; }
@@ -402,7 +411,8 @@
       }
       me = m;
       document.documentElement.style.setProperty('--me', m.color);
-      $('myname').textContent = m.name; show('pad'); layout(); sendStick(true);
+      $('myname').textContent = m.name; show('pad'); layout(); if (m.net >= 10) NET = m.net; putStick();
+      if (gearId !== null && st && st.tl === 'shield') send({ t: 'use' }); // (끊긴 동안 서버가 내려놓은 방패: 아직 누르고 있으면 다시 듦)
       return;
     }
     if (m.t === 'me') { st = m; paint(); return; }
@@ -471,8 +481,14 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden && me) keepAwake(); });
 
   // ---------- 지연 재기: 2초마다 서버에 다녀오는 시간을 잼 (누른 점프가 늦게 먹히는지 볼 때 참고) ----------
-  var rtt = -1;
-  function ping() { send({ t: 'ping', c: performance.now(), rtt: rtt < 0 ? undefined : rtt }); }
+  // miss: 마지막으로 무엇이든 받은 뒤에 물어본 횟수. 두 번 답이 없으면 확실한 길로도 물어보고, 8초쯤 아무것도 안 오면 끊긴 것으로 보고 새로 이음
+  // (와이파이를 옮겨 타거나 하면 브라우저가 끊긴 줄을 한참 모를 때가 있음. 시계가 아니라 횟수라서 화면을 껐다 켠 것은 안 셈)
+  var rtt = -1, miss = 0;
+  function ping() {
+    if (ws && ws.readyState < 2 && ++miss > 4) { var w = ws; ws = null; try { w.close(); } catch (e) { /* 무시 */ } lost(); return; }
+    var m = { t: 'ping', c: performance.now(), rtt: rtt < 0 ? undefined : rtt };
+    if (miss > 2) { $('ping').classList.add('slow'); send(m); } else fast(m);
+  }
   setInterval(ping, 2000);
   function gotPong(ms) {
     rtt = rtt < 0 ? ms : rtt * 0.6 + ms * 0.4;
@@ -720,21 +736,37 @@
 
   // ---------- 스틱 ----------
   // 엄지를 댄 자리가 중심. 좌우는 걷기, 위아래는 사다리 (위로 밀면 올라감)
-  var RADIUS = 56, stickId = null, origin = null, sx = 0, sy = 0, sentX = 0, sentY = 0, sentAt = 0, kx = 0, ky = 0;
+  var RADIUS = 56, stickId = null, origin = null, sx = 0, sy = 0, kx = 0, ky = 0;
   var zl = $('zl'), zr = $('zr'), base = $('base'), knob = $('knob');
   function setStick(x, y) {
     sx = x; sy = y;
     knob.style.transform = 'translate(' + (x * 43) + 'px,' + (y * 43) + 'px)';
-    sendStick(false);
+    // 놓기 · 방향 바꾸기 · 빨리 밀기(QUICK)는 박자를 안 기다리고 바로 (놓기 말고는 0.012초 사이를 둠). 살짝 떨리는 것만 박자대로
+    var a = cent(x), b = cent(y), big = way(a) !== way(sentX) || way(b) !== way(sentY) || Math.abs(a - sentX) > QUICK || Math.abs(b - sentY) > QUICK;
+    if (!a && !b ? sentX || sentY : big && performance.now() - sentAt >= 12) putStick();
   }
-  function sendStick(force) {
-    var now = performance.now();
-    if (!force && now - sentAt < 16 && (sx !== 0 || sy !== 0)) return; // 1초에 60번까지 (놓을 때는 바로)
-    var x = Math.round(sx * 100) / 100, y = Math.round(sy * 100) / 100;
-    if (!force && x === sentX && y === sentY) return;
-    sentX = x; sentY = y; sentAt = now; send({ t: 'in', x: x, y: y });
+  function way(v) { return v > 0.2 ? 1 : v < -0.2 ? -1 : 0; } // 서버가 '밀었다'로 치는 쪽 (sim.js DEAD)
+  // 보내기: 빠른 길로 가서 하나쯤 사라질 수 있으니 '지금 스틱'을 되풀이해 보냄. 바뀌는 동안(+ 바뀐 뒤 0.2초)은 NET마다, 그대로 밀고 있으면 HOLD마다,
+  // 놓았으면 1.5초 뒤부터 조용히. 서버는 0.25초 동안 소식이 없으면 놓은 것으로 봄 (server.js QUIET_MS) → 전파가 끊겨도 탐험가가 혼자 걸어가지 않음
+  // 점프를 누른 횟수(j)와 누른 지 몇 ms(a)도 같이 실음 → 점프 소식 하나가 늦어도 다음 스틱이 바로 메움
+  var NET = 33, HOLD = 66, QUICK = 0.06, nextAt = 0, sentX = 0, sentY = 0, sentAt = -1e9, newAt = -1e9, jumps = 0, jumpAt = 0; // (NET은 서버가 정해 줌)
+  function cent(v) { return Math.round(v * 100) / 100; }
+  function putStick() {
+    var now = performance.now(), x = cent(sx), y = cent(sy), m = { t: 'in', x: x, y: y };
+    if (x !== sentX || y !== sentY) newAt = now;
+    if (jumps) { m.j = jumps; m.a = Math.min(9999, Math.round(now - jumpAt)); }
+    if (fast(m)) { sentX = x; sentY = y; sentAt = now; } // (밀려서 못 보냈으면 다음 박자에 그때의 스틱으로)
   }
-  setInterval(function () { if (me) sendStick(false); }, 40); // (움직임이 멈춘 뒤 마지막 값이 빠지지 않게)
+  function beat() { // 박자 (화면 그리기와 상관없이). 밀렸으면 몰아 보내지 않고 그때부터 다시
+    var now = performance.now(), gone = now - sentAt;
+    if (me && gone > NET / 2) {
+      if (cent(sx) !== sentX || cent(sy) !== sentY || now - newAt < 200) putStick();
+      else if (gone >= HOLD - NET / 2 && (sentX || sentY || now - newAt < 1500)) putStick();
+    }
+    nextAt += NET; if (nextAt <= now) nextAt = now + NET;
+    setTimeout(beat, nextAt - now);
+  }
+  beat();
   zl.addEventListener('pointerdown', function (e) {
     if (stickId !== null) return;
     e.preventDefault(); stickId = e.pointerId; try { zl.setPointerCapture(e.pointerId); } catch (err) { /* 일부 브라우저 */ }
@@ -752,14 +784,18 @@
     }
     setStick(dx, dy);
   });
-  function endStick(e) { if (e.pointerId !== stickId) return; stickId = null; setStick(0, 0); sendStick(true); base.style.left = ''; base.style.top = ''; }
+  function endStick(e) { if (e.pointerId !== stickId) return; stickId = null; setStick(0, 0); base.style.left = ''; base.style.top = ''; }
   zl.addEventListener('pointerup', endStick); zl.addEventListener('pointercancel', endStick);
 
   // ---------- 점프 · 도구 ----------
   // 오른쪽 절반의 위 3분의 1은 도구(밧줄), 나머지는 전부 점프. 점프는 누르는 순간 바로 보냄
   // 밧줄: 안 묶여 있으면 누르는 순간 묶기. 묶여 있으면 떼면 (셋째 사람과) 묶기, 0.6초 누르고 있으면 풀기
   var jumpEl = $('jump'), toolEl = $('tool'), toolId = null, toolT = null, toolLong = false;
-  function jump() { send({ t: 'j' }); jumpEl.classList.add('hit'); setTimeout(function () { jumpEl.classList.remove('hit'); }, 90); vibe(8); }
+  function jump() {
+    jumps++; jumpAt = newAt = performance.now();
+    send({ t: 'j', n: jumps, x: cent(sx), y: cent(sy) }); putStick(); // 확실한 길과 빠른 길로 같이: 서버는 먼저 온 쪽으로 한 번만 뜀
+    jumpEl.classList.add('hit'); setTimeout(function () { jumpEl.classList.remove('hit'); }, 90); vibe(8);
+  }
   function toolDown(id) {
     toolEl.classList.add('hit'); setTimeout(function () { toolEl.classList.remove('hit'); }, 90);
     if (!st || !st.tied) { send({ t: 'tool' }); vibe(12); return; }
@@ -790,7 +826,7 @@
   var keys = {};
   function keyStick() {
     var x = (keys.ArrowRight || keys.d ? 1 : 0) - (keys.ArrowLeft || keys.a ? 1 : 0), y = (keys.ArrowDown || keys.s ? 1 : 0) - (keys.ArrowUp || keys.w ? 1 : 0);
-    if (x !== kx || y !== ky) { kx = x; ky = y; setStick(x, y); sendStick(true); }
+    if (x !== kx || y !== ky) { kx = x; ky = y; setStick(x, y); }
   }
   window.addEventListener('keydown', function (e) {
     if (recsOn) { if (e.key === 'Escape') closeRecs(); return; }
@@ -835,7 +871,7 @@
 
   function openRecs() {
     if (!rec) return;
-    if (me && stickId !== null) { stickId = null; setStick(0, 0); sendStick(true); base.style.left = ''; base.style.top = ''; } // 잡고 있던 스틱은 놓음
+    if (me && stickId !== null) { stickId = null; setStick(0, 0); base.style.left = ''; base.style.top = ''; } // 잡고 있던 스틱은 놓음
     recsOn = true; renderRecs(); $('recs').classList.add('on'); layoutRecs(); $('recsBody').scrollTop = 0;
     send({ t: 'rec' }); // 최신 기록을 다시 받아 옴
   }
