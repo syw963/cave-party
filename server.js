@@ -57,6 +57,7 @@ const GONE_MS = 30000;      // 끊긴 폰을 이만큼 기다렸다가 뺌
 // 폰과 주고받는 박자
 const NET_MS = Math.max(10, Number(process.env.NET_MS) || 33); // 폰이 스틱을 보내는 간격(바뀌는 동안). 그대로 밀고 있으면 0.066초마다 (play.html HOLD). 견줘 보려면 NET_MS=50
 const QUIET_MS = 250;       // 스틱 소식이 이만큼 끊기면 놓은 것으로 봄: 폰 전파가 잠깐 끊겨도 탐험가가 혼자 계속 걸어가지 않게 (스틱을 되풀이해 보내는 폰만)
+const QUIET_WS = 450;       // 빠른 길이 안 열린 폰은 이만큼: 웹소켓은 하나만 사라져도 다시 보내느라 0.2~0.3초쯤 멈추므로, 그때마다 멈칫하지 않게
 const JUMP_OLD_MS = 400;    // 끊겼다 이어진 폰이 '아까 점프를 눌렀다'고 할 때, 누른 지 이보다 오래면 뛰지 않음 (이미 지나간 자리라서)
 const JUMP_WAIT_MS = 100;   // 조용하던 폰의 점프는 같이 보낸 스틱을 이만큼까지 기다려 봄 (보통 0.001초 안에 옴)
 const ME_MS = 66;           // 폰의 상태 글자(산소 · 도구)는 이보다 자주 안 보냄 (곡괭이로 부수는 동안 초당 60번 넘게 바뀜)
@@ -378,10 +379,11 @@ function tick() {
   for (const p of players.values()) if (p.ws) phoneState(p);
 }
 setInterval(tick, LOOP_MS);
+const quietMs = (ws) => (LINK && LINK.path(ws) === 'fast' ? QUIET_MS : QUIET_WS);
 // 스틱을 되풀이해 보내기로 한 폰(ws.beat)이 QUIET_MS 동안 조용하면 스틱을 놓은 것으로. 이어지면 다음 스틱 소식부터 다시 걸음
 function quietSticks(dt) {
   for (const p of players.values()) {
-    const c = p.ws; if (!c || !c.beat || (c.quiet += dt) <= QUIET_MS) continue;
+    const c = p.ws; if (!c || !c.beat || (c.quiet += dt) <= quietMs(c)) continue;
     const sp = S.getPlayer(world, p.id); if (!sp) continue;
     if (sp.ix || sp.iy) S.setInput(sp, 0, 0);
     if (c.late && (c.lateT += dt) > JUMP_WAIT_MS) jumpNow(c, sp, c.late); // (점프만 오고 스틱은 안 옴: 그냥 뜀)
@@ -868,7 +870,7 @@ function onPhone(ws, m) {
   if (m.t === 'j') {
     if (m.n == null) { S.pressJump(sp); return; } // (옛 화면 · 큰 화면의 키보드)
     if (!(m.n > ws.jumps)) return;
-    if (ws.beat && ws.quiet > QUIET_MS) { ws.late = m; ws.lateT = 0; } else jumpNow(ws, sp, m);
+    if (ws.beat && ws.quiet > quietMs(ws)) { ws.late = m; ws.lateT = 0; } else jumpNow(ws, sp, m);
     return;
   }
   if (m.t === 'tool') { S.useRope(world, sp); return; }          // 밧줄 버튼: 들고 있는 밧줄로 가장 가까운 동료와 묶기
